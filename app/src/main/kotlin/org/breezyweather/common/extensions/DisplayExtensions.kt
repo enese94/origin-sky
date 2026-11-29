@@ -207,11 +207,11 @@ fun Context.getColorResource(@ColorRes id: Int): androidx.compose.ui.graphics.Co
 fun Window.setSystemBarStyle(
     lightStatus: Boolean,
 ) {
-    var newLightStatus = lightStatus
+    val newLightStatus = lightStatus
 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        // Use default dark and light platform colors from EdgeToEdge
-        val colorSystemBarDark = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+        // Use transparent status bar and translucent navigation bar for full-bleed atmospheric rendering
+        val colorSystemBarDark = Color.argb(0x66, 0x0f, 0x17, 0x2a)
         val colorSystemBarLight = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
 
         statusBarColor = Color.TRANSPARENT
@@ -222,8 +222,10 @@ fun Window.setSystemBarStyle(
             colorSystemBarDark
         }
     } else {
+        statusBarColor = Color.TRANSPARENT
+        navigationBarColor = Color.TRANSPARENT
         isStatusBarContrastEnforced = false
-        isNavigationBarContrastEnforced = true
+        isNavigationBarContrastEnforced = false
     }
 
     // Contrary to the documentation FALSE applies a light foreground color and TRUE a dark foreground color

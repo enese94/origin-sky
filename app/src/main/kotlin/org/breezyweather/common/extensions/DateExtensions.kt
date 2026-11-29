@@ -91,6 +91,15 @@ fun Date.getFormattedDate(
     withBestPattern: Boolean = false,
 ): String {
     val locale = context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
+    return getFormattedDate(pattern, location, locale, withBestPattern)
+}
+
+fun Date.getFormattedDate(
+    pattern: String,
+    location: Location? = null,
+    locale: Locale,
+    withBestPattern: Boolean = false,
+): String {
     return SimpleDateFormat(
         if (withBestPattern) {
             DateTimePatternGenerator.getInstance(locale).getBestPattern(pattern)
@@ -112,6 +121,18 @@ fun Date.getFormattedTime(
         getFormattedDate("h:mm a", location, context, withBestPattern = true)
     } else {
         getFormattedDate("HH:mm", location, context)
+    }
+}
+
+fun Date.getFormattedTime(
+    location: Location? = null,
+    locale: Locale,
+    twelveHour: Boolean,
+): String {
+    return if (twelveHour) {
+        getFormattedDate("h:mm a", location, locale = locale, withBestPattern = true)
+    } else {
+        getFormattedDate("HH:mm", location, locale = locale)
     }
 }
 

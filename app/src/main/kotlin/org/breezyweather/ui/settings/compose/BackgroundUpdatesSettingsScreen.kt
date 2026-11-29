@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -44,15 +45,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.delay
 import org.breezyweather.R
+import org.breezyweather.background.weather.OriginBackgroundSyncManager
 import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatTime
 import org.breezyweather.common.extensions.getFormattedDate
 import org.breezyweather.common.extensions.plus
 import org.breezyweather.common.extensions.powerManager
+import org.breezyweather.common.options.LocationUpdateInterval
 import org.breezyweather.common.options.UpdateInterval
 import org.breezyweather.common.utils.helpers.SnackbarHelper
 import org.breezyweather.domain.settings.SettingsManager
@@ -83,6 +87,7 @@ fun BackgroundSettingsScreen(
     updateInterval: UpdateInterval,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    locationUpdateInterval: LocationUpdateInterval = SettingsManager.getInstance(context).locationUpdateInterval,
 ) {
     val uriHandler = LocalUriHandler.current
     val scrollBehavior = generateCollapsedScrollBehavior()
@@ -146,6 +151,7 @@ fun BackgroundSettingsScreen(
                     }
                     AlertDialog(
                         onDismissRequest = { dialogNeverRefreshOpenState.value = false },
+                        shape = RoundedCornerShape(26.dp),
                         text = {
                             Column(
                                 modifier = Modifier
@@ -215,6 +221,15 @@ fun BackgroundSettingsScreen(
                 }
             }
             smallSeparatorItem()
+            listPreferenceItem(R.string.origin_location_update_interval_title) {
+                LocationUpdateIntervalPreferenceCard(
+                    context = context,
+                    locationUpdateInterval = locationUpdateInterval,
+                    isFirst = false,
+                    isLast = false
+                )
+            }
+            smallSeparatorItem()
             switchPreferenceItem(R.string.settings_background_updates_refresh_skip_when_battery_low) { id ->
                 SwitchPreferenceView(
                     titleId = id,
@@ -230,6 +245,42 @@ fun BackgroundSettingsScreen(
                 )
             }
             sectionFooterItem(R.string.settings_background_updates_section_general)
+
+            largeSeparatorItem()
+
+            sectionHeaderItem(R.string.origin_power_section_title)
+            switchPreferenceItem(R.string.origin_power_resilient_sync_title) { id ->
+                SwitchPreferenceView(
+                    titleId = id,
+                    summaryOnId = R.string.origin_power_resilient_sync_summary,
+                    summaryOffId = R.string.origin_power_resilient_sync_summary,
+                    checked = SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled,
+                    isFirst = true,
+                    isLast = false,
+                    onValueChanged = {
+                        SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled = it
+                    }
+                )
+            }
+            smallSeparatorItem()
+            clickablePreferenceItem(R.string.origin_power_vivo_settings_title) { id ->
+                val isUnrestricted = context.powerManager.isIgnoringBatteryOptimizations(context.packageName)
+                PreferenceViewWithCard(
+                    title = stringResource(id),
+                    summary = stringResource(
+                        if (isUnrestricted) {
+                            R.string.origin_power_status_unrestricted
+                        } else {
+                            R.string.origin_power_status_restricted
+                        }
+                    ),
+                    isFirst = false,
+                    isLast = true
+                ) {
+                    OriginBackgroundSyncManager.openOriginBatterySettings(context)
+                }
+            }
+            sectionFooterItem(R.string.origin_power_section_title)
 
             largeSeparatorItem()
 

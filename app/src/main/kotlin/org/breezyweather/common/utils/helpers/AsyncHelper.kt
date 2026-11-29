@@ -35,16 +35,21 @@ object AsyncHelper {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .doOnNext { data: Data<T> -> callback(data.t, data.done) }
-                .subscribe()
+                .subscribe({}, { it.printStackTrace() })
         )
     }
 
     fun runOnIO(runnable: Runnable): Controller {
         return Controller(
-            Observable.create { _: ObservableEmitter<Any>? -> runnable.run() }
+            Observable.create { emitter: ObservableEmitter<Any> ->
+                runnable.run()
+                if (!emitter.isDisposed) {
+                    emitter.onComplete()
+                }
+            }
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe()
+                .subscribe({}, { it.printStackTrace() })
         )
     }
 
@@ -54,7 +59,7 @@ object AsyncHelper {
                 .subscribeOn(AndroidSchedulers.mainThread())
                 .observeOn(Schedulers.io())
                 .doOnComplete { runnable.run() }
-                .subscribe()
+                .subscribe({}, { it.printStackTrace() })
         )
     }
 
@@ -64,7 +69,7 @@ object AsyncHelper {
                 .subscribeOn(AndroidSchedulers.mainThread())
                 .observeOn(AndroidSchedulers.mainThread())
                 .doOnComplete { runnable.run() }
-                .subscribe()
+                .subscribe({}, { it.printStackTrace() })
         )
     }
 
@@ -77,7 +82,11 @@ object AsyncHelper {
     class Data<T> internal constructor(val t: T, val done: Boolean)
     class Emitter<T> internal constructor(val inner: ObservableEmitter<Data<T>>) {
         fun send(t: T, done: Boolean) {
+            if (inner.isDisposed) return
             inner.onNext(Data(t, done))
+            if (done && !inner.isDisposed) {
+                inner.onComplete()
+            }
         }
     }
 }

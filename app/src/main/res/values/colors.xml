@@ -87,7 +87,7 @@
 
     <color name="colorNotificationSecondary">@color/secondary_text_default_material_light</color>
 
-    <color name="colorSplashScreen">#5F96D0</color>
+    <color name="colorSplashScreen">#F2F6FC</color>
 
     <!-- widget. -->
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Hourly
@@ -72,9 +74,9 @@ import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.getBeaufortScaleColor
-import org.breezyweather.common.extensions.getBeaufortScaleStrength
-import org.breezyweather.common.extensions.getColorResource
+import org.breezyweather.common.extensions.formatMeasureCompose
+import org.breezyweather.common.extensions.getBeaufortScaleColorCompose
+import org.breezyweather.common.extensions.getBeaufortScaleStrengthCompose
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
@@ -189,13 +191,14 @@ fun WindHeader(
     activeItem: Pair<Date, Wind>?,
     defaultValue: Pair<Date, Wind>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         WindItem(
             {
                 TextFixedHeight(
-                    text = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+                    text = activeItem.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -207,7 +210,7 @@ fun WindHeader(
         WindItem(
             {
                 TextFixedHeight(
-                    text = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour) ?: "",
+                    text = defaultValue?.first?.getFormattedTime(location, locale, is12Hour) ?: "",
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -261,7 +264,25 @@ private fun WindItem(
     wind: Wind?,
     modifier: Modifier = Modifier,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
+    val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context)
+
+    // Pre-compute semantic strings to avoid @Composable calls in clearAndSetSemantics lambdas
+    val speedContentDesc = wind?.speed?.let { speed ->
+        speed.formatMeasureCompose(locale, speedUnit, unitWidth = UnitWidth.LONG) +
+            (
+                wind.arrow?.let {
+                    stringResource(org.breezyweather.unit.R.string.locale_separator) +
+                        wind.getDirection(context, short = false)!!
+                } ?: ""
+            )
+    }
+    val gustsContentDesc = if (wind?.gusts != null && wind.speed != null && wind.gusts!! > wind.speed!!) {
+        stringResource(R.string.wind_gusts_short) +
+            stringResource(R.string.colon_separator) +
+            wind.gusts!!.formatMeasureCompose(locale, speedUnit, unitWidth = UnitWidth.LONG)
+    } else null
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -272,7 +293,7 @@ private fun WindItem(
                 wind?.speed?.let { speed ->
                     append(
                         UnitUtils.formatUnitsDifferentFontSize(
-                            formattedMeasure = speed.formatMeasure(context),
+                            formattedMeasure = speed.formatMeasureCompose(locale, speedUnit),
                             fontSize = MaterialTheme.typography.headlineSmall.fontSize
                         )
                     )
@@ -285,30 +306,20 @@ private fun WindItem(
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier
                 .clearAndSetSemantics {
-                    wind?.speed?.let { speed ->
-                        contentDescription = speed.formatMeasure(context, unitWidth = UnitWidth.LONG) +
-                            (
-                                wind.arrow?.let {
-                                    context.getString(org.breezyweather.unit.R.string.locale_separator) +
-                                        wind.getDirection(context, short = false)!!
-                                } ?: ""
-                                )
-                    }
+                    speedContentDesc?.let { contentDescription = it }
                 }
         )
         if (wind?.gusts != null && wind.speed != null && wind.gusts!! > wind.speed!!) {
             TextFixedHeight(
                 text = stringResource(R.string.wind_gusts_short) +
                     stringResource(R.string.colon_separator) +
-                    wind.gusts!!.formatMeasure(context),
+                    wind.gusts!!.formatMeasureCompose(locale, speedUnit),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 overflow = TextOverflow.StartEllipsis,
                 modifier = Modifier
                     .clearAndSetSemantics {
-                        contentDescription = context.getString(R.string.wind_gusts_short) +
-                            context.getString(R.string.colon_separator) +
-                            wind.gusts!!.formatMeasure(context, unitWidth = UnitWidth.LONG)
+                        gustsContentDesc?.let { contentDescription = it }
                     }
             )
         } else {
@@ -328,6 +339,7 @@ private fun WindChart(
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
 
     val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context)
@@ -365,6 +377,37 @@ private fun WindChart(
         }
     }
 
+    // Pre-compute formatters to avoid context usage in lambdas
+    val endAxisFormatter = remember(context, locale, speedUnit) {
+        { value: Double ->
+            value.toSpeed(speedUnit).formatMeasure(context)
+        }
+    }
+    val beaufort7Strength = 7.beaufort.getBeaufortScaleStrengthCompose(locale)
+    val beaufort3Strength = 3.beaufort.getBeaufortScaleStrengthCompose(locale)
+
+    // Pre-compute wind strength colors using ContextCompat (non-composable)
+    val windStrengthColors = remember(context) {
+        mapOf(
+            R.color.windStrength_bf12 to ContextCompat.getColor(context, R.color.windStrength_bf12),
+            R.color.windStrength_bf11 to ContextCompat.getColor(context, R.color.windStrength_bf11),
+            R.color.windStrength_bf10 to ContextCompat.getColor(context, R.color.windStrength_bf10),
+            R.color.windStrength_bf9 to ContextCompat.getColor(context, R.color.windStrength_bf9),
+            R.color.windStrength_bf8 to ContextCompat.getColor(context, R.color.windStrength_bf8),
+            R.color.windStrength_bf7 to ContextCompat.getColor(context, R.color.windStrength_bf7),
+            R.color.windStrength_bf6 to ContextCompat.getColor(context, R.color.windStrength_bf6),
+            R.color.windStrength_bf5 to ContextCompat.getColor(context, R.color.windStrength_bf5),
+            R.color.windStrength_bf4 to ContextCompat.getColor(context, R.color.windStrength_bf4),
+            R.color.windStrength_bf3 to ContextCompat.getColor(context, R.color.windStrength_bf3),
+            R.color.windStrength_bf2 to ContextCompat.getColor(context, R.color.windStrength_bf2),
+            R.color.windStrength_bf1 to ContextCompat.getColor(context, R.color.windStrength_bf1),
+            R.color.windStrength_bf0 to ContextCompat.getColor(context, R.color.windStrength_bf0),
+        )
+    }
+    val windStrengthColorsAlpha = remember(windStrengthColors) {
+        windStrengthColors.mapValues { (_, color) -> Color(color).copy(alpha = 160f / 255f) }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -386,88 +429,62 @@ private fun WindChart(
                 }
             }
         },
-        endAxisValueFormatter = { _, value, _ -> value.toSpeed(speedUnit).formatMeasure(context) },
-        colors = remember {
+        endAxisValueFormatter = { _, value, _ -> endAxisFormatter(value) },
+        colors = remember(windStrengthColors, windStrengthColorsAlpha) {
             persistentListOf(
                 persistentMapOf(
                     104.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(128, 128, 128),
                     77.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(205, 202, 112),
                     51.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(219, 212, 135),
                     46.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(231, 215, 215),
-                    36.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf12),
-                    30.5.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf11),
-                    26.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf10),
+                    36.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf12]!!),
+                    30.5.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf11]!!),
+                    26.4.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf10]!!),
                     24.475.metersPerSecond.toDouble(speedUnit).toFloat() to Color(109, 97, 163),
-                    22.55.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf9),
-                    18.9.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf8),
+                    22.55.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf9]!!),
+                    18.9.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf8]!!),
                     17.175.metersPerSecond.toDouble(speedUnit).toFloat() to Color(129, 58, 78),
-                    15.45.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf7),
+                    15.45.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf7]!!),
                     13.85.metersPerSecond.toDouble(speedUnit).toFloat() to Color(159, 127, 58),
-                    12.25.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf6),
-                    9.3.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf5),
-                    6.7.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf4),
-                    4.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf3),
-                    2.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf2),
-                    1.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf1),
-                    0.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf0)
+                    12.25.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf6]!!),
+                    9.3.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf5]!!),
+                    6.7.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf4]!!),
+                    4.4.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf3]!!),
+                    2.4.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf2]!!),
+                    1.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf1]!!),
+                    0.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(windStrengthColors[R.color.windStrength_bf0]!!)
                 ),
                 persistentMapOf(
                     104.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(128, 128, 128, 160),
                     77.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(205, 202, 112, 160),
                     51.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(219, 212, 135, 160),
                     46.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(231, 215, 215, 160),
-                    36.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf12).copy(alpha = 160f.div(255f)),
-                    30.5.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf11).copy(alpha = 160f.div(255f)),
-                    26.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf10).copy(alpha = 160f.div(255f)),
+                    36.0.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf12]!!,
+                    30.5.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf11]!!,
+                    26.4.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf10]!!,
                     24.475.metersPerSecond.toDouble(speedUnit).toFloat() to Color(109, 97, 163, 160),
-                    22.55.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf9).copy(alpha = 160f.div(255f)),
-                    18.9.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf8).copy(alpha = 160f.div(255f)),
+                    22.55.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf9]!!,
+                    18.9.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf8]!!,
                     17.175.metersPerSecond.toDouble(speedUnit).toFloat() to Color(129, 58, 78, 160),
-                    15.45.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf7).copy(alpha = 160f.div(255f)),
+                    15.45.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf7]!!,
                     13.85.metersPerSecond.toDouble(speedUnit).toFloat() to Color(159, 127, 58, 160),
-                    12.25.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf6).copy(alpha = 160f.div(255f)),
-                    9.3.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf5).copy(alpha = 160f.div(255f)),
-                    6.7.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf4).copy(alpha = 160f.div(255f)),
-                    4.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf3).copy(alpha = 160f.div(255f)),
-                    2.4.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf2).copy(alpha = 160f.div(255f)),
-                    1.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf1).copy(alpha = 160f.div(255f)),
-                    0.0.metersPerSecond.toDouble(speedUnit).toFloat() to
-                        context.getColorResource(R.color.windStrength_bf0).copy(alpha = 160f.div(255f))
+                    12.25.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf6]!!,
+                    9.3.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf5]!!,
+                    6.7.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf4]!!,
+                    4.4.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf3]!!,
+                    2.4.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf2]!!,
+                    1.0.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf1]!!,
+                    0.0.metersPerSecond.toDouble(speedUnit).toFloat() to windStrengthColorsAlpha[R.color.windStrength_bf0]!!
                 )
             )
         },
         trendHorizontalLines = buildMap {
             if (maxY > 7.beaufort.toDouble(speedUnit)) {
-                put(7.beaufort.toDouble(speedUnit), 7.beaufort.getBeaufortScaleStrength(context)!!)
+                put(7.beaufort.toDouble(speedUnit), beaufort7Strength!!)
             }
             // TODO: Make this a const:
             if (maxY < (7.beaufort.inMetersPerSecond + 5.0).metersPerSecond.toDouble(speedUnit)) {
-                put(3.beaufort.toDouble(speedUnit), 3.beaufort.getBeaufortScaleStrength(context)!!)
+                put(3.beaufort.toDouble(speedUnit), beaufort3Strength!!)
             }
         }.toImmutableMap(),
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
@@ -481,9 +498,19 @@ fun WindScale(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context).let {
-        if (it == SpeedUnit.BEAUFORT_SCALE) SpeedUnit.getDefaultUnit(context.currentLocale) else it
+    val locale = currentLocale()
+    val settings = SettingsManager.getInstance(context)
+    val speedUnit = settings.getSpeedUnit(context).let {
+        if (it == SpeedUnit.BEAUFORT_SCALE) SpeedUnit.getDefaultUnit(locale) else it
     }
+
+    // Pre-compute display names to avoid context usage in lambdas
+    val beaufortDisplayName = SpeedUnit.BEAUFORT_SCALE.getDisplayName(context, locale)
+    val speedUnitDisplayName = speedUnit.getDisplayName(
+        context,
+        locale,
+        useMeasureFormat = settings.useMeasureFormat
+    )
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -502,7 +529,7 @@ fun WindScale(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    SpeedUnit.BEAUFORT_SCALE.getDisplayName(context, context.currentLocale),
+                    beaufortDisplayName,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
@@ -512,11 +539,7 @@ fun WindScale(
                     modifier = Modifier.weight(1.5f)
                 )
                 Text(
-                    speedUnit.getDisplayName(
-                        context,
-                        context.currentLocale,
-                        useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
-                    ),
+                    speedUnitDisplayName,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1.5f)
@@ -525,19 +548,21 @@ fun WindScale(
             (0..12).forEach { index ->
                 val beaufort = index.beaufort
                 val nextBeaufort = if (index < 12) (index + 1).beaufort else null
+
+                // Pre-compute formatters for this index (inline, not in remember)
                 val startingValueFormatted = beaufort.formatValue(
                     unit = speedUnit,
-                    locale = context.currentLocale,
-                    useNumberFormatter = SettingsManager.getInstance(context).useNumberFormatter,
-                    useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
+                    locale = locale,
+                    useNumberFormatter = settings.useNumberFormatter,
+                    useMeasureFormat = settings.useMeasureFormat
                 )
                 val endingValueFormatted = nextBeaufort?.let {
                     " – ${
                         it.toDouble(speedUnit).minus(0.1).toSpeed(speedUnit).formatValue(
                             unit = speedUnit,
-                            locale = context.currentLocale,
-                            useNumberFormatter = SettingsManager.getInstance(context).useNumberFormatter,
-                            useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
+                            locale = locale,
+                            useNumberFormatter = settings.useNumberFormatter,
+                            useMeasureFormat = settings.useMeasureFormat
                         )
                     }"
                 } ?: "+"
@@ -558,14 +583,14 @@ fun WindScale(
                                 .size(dimensionResource(R.dimen.material_icon_size)),
                             painter = painterResource(R.drawable.ic_circle),
                             contentDescription = null,
-                            tint = Color(index.beaufort.getBeaufortScaleColor(context))
+                            tint = Color(index.beaufort.getBeaufortScaleColorCompose(locale))
                         )
                         Text(
-                            text = index.format(decimals = 0, locale = context.currentLocale)
+                            text = index.format(decimals = 0, locale = locale)
                         )
                     }
                     Text(
-                        text = beaufort.getBeaufortScaleStrength(context)!!,
+                        text = index.beaufort.getBeaufortScaleStrengthCompose(locale)!!,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(

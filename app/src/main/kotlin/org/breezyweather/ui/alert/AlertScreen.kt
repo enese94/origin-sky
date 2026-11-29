@@ -18,22 +18,37 @@ package org.breezyweather.ui.alert
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,11 +72,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import breezyweather.domain.location.model.Location
+import breezyweather.domain.weather.model.Alert
+import breezyweather.domain.weather.reference.AlertSeverity
 import org.breezyweather.R
 import org.breezyweather.common.actionmodecallback.BreezySelectionContainer
+import androidx.compose.foundation.isSystemInDarkTheme
 import org.breezyweather.common.extensions.plus
 import org.breezyweather.common.extensions.setSystemBarStyle
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.domain.weather.model.getFormattedDates
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.Material3Scaffold
@@ -70,6 +92,10 @@ import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.common.widgets.insets.bottomInsetItem
 import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.OriginWeatherTheme
+import org.breezyweather.ui.theme.originos.components.OriginGlassCard
+import org.breezyweather.ui.theme.originos.components.OriginGlassPill
 
 @Composable
 internal fun AlertScreen(
@@ -79,12 +105,8 @@ internal fun AlertScreen(
     val alertUiState by alertViewModel.uiState.collectAsState()
 
     val listState = rememberLazyListState()
-    val context = LocalContext.current
     val activity = LocalActivity.current
 
-    val scrollBehavior = generateCollapsedScrollBehavior()
-
-    val isLightTheme = ThemeManager.isLightTheme(context, alertUiState.location)
     LaunchedEffect(alertUiState.location) {
         alertUiState.location?.weather?.alertList?.let { alerts ->
             if (alerts.isNotEmpty()) {
@@ -101,127 +123,187 @@ internal fun AlertScreen(
             }
         }
 
-        // re-setting the status bar color once the location is fetched
+        // Keep light status bar icons over the atmospheric OriginOS backdrop
         if (alertUiState.location != null && activity != null) {
-            activity.window.setSystemBarStyle(isLightTheme)
+            activity.window.setSystemBarStyle(false)
         }
     }
 
-    BreezyWeatherTheme(!isLightTheme) {
-        Material3Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-            topBar = {
-                FitStatusBarTopAppBar(
-                    title = stringResource(R.string.alerts),
-                    onBackPressed = onBackPressed,
-                    scrollBehavior = scrollBehavior
-                )
-            }
+    OriginAlertSpaceScreen(
+        location = alertUiState.location,
+        alerts = alertUiState.location?.weather?.alertList ?: emptyList(),
+        listState = listState,
+        onBackPressed = onBackPressed
+    )
+}
+
+@Composable
+private fun OriginAlertSpaceScreen(
+    location: Location?,
+    alerts: List<Alert>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onBackPressed: () -> Unit,
+) {
+    val context = LocalContext.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    OriginWeatherTheme(
+        location = location,
+        darkTheme = isSystemInDarkTheme()
+    ) {
+        val colors = OriginTheme.colors
+        val typography = OriginTheme.typography
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.skyBackdropBrush)
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxHeight(),
-                contentPadding = it.plus(
-                    PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))
-                ),
-                state = listState
-            ) {
-                itemsIndexed(alertUiState.location?.weather?.alertList ?: emptyList()) { index, alert ->
-                    Material3ExpressiveCardListItem(isFirst = true, isLast = true) {
-                        Column(
-                            modifier = Modifier
-                                .padding(dimensionResource(R.dimen.normal_margin))
-                                .fillMaxWidth()
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = statusTop + 8.dp, start = 8.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBackPressed) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = colors.onGlassPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.alerts),
+                        style = typography.cityTitle.copy(fontSize = 22.sp, lineHeight = 26.sp),
+                        color = colors.onGlassPrimary
+                    )
+                }
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = navBottom + 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(alerts) { _, alert ->
+                        val alertColor = Color(alert.color)
+                        val severityLabel = when (alert.severity) {
+                            AlertSeverity.EXTREME -> stringResource(R.string.origin_alert_severity_extreme)
+                            AlertSeverity.SEVERE -> stringResource(R.string.origin_alert_severity_severe)
+                            AlertSeverity.MODERATE -> stringResource(R.string.origin_alert_severity_moderate)
+                            AlertSeverity.MINOR -> stringResource(R.string.origin_alert_severity_minor)
+                            else -> stringResource(R.string.alert)
+                        }
+
+                        OriginGlassCard(
+                            elevated = true,
+                            contentPadding = PaddingValues(20.dp)
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(dimensionResource(R.dimen.material_icon_size))
-                                        .aspectRatio(ratio = 1F)
-                                        .clip(shape = MaterialShapes.Triangle.toShape())
-                                        .background(Color(alert.color))
-                                ) {}
-                                Spacer(modifier = Modifier.width(dimensionResource(R.dimen.normal_margin)))
-                                Column {
-                                    BreezySelectionContainer {
+                                OriginGlassPill(
+                                    text = severityLabel,
+                                    leadingVector = Icons.Outlined.WarningAmber,
+                                    accentColor = alertColor,
+                                    containerColor = alertColor.copy(alpha = 0.22f)
+                                )
+                                location?.let { loc ->
+                                    val dates = alert.getFormattedDates(loc, context)
+                                    if (dates.isNotEmpty()) {
                                         Text(
-                                            text = alert.headline?.ifEmpty {
-                                                stringResource(R.string.alert)
-                                            } ?: stringResource(R.string.alert),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.titleMedium
+                                            text = dates,
+                                            style = typography.captionTabular,
+                                            color = colors.onGlassSecondary,
+                                            modifier = Modifier.padding(start = 8.dp)
                                         )
                                     }
-                                    alert.getFormattedDates(alertUiState.location!!, context)
-                                        .takeUnless { dates -> dates.isEmpty() }
-                                        ?.let { dates ->
-                                            Text(
-                                                text = dates,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                modifier = Modifier
-                                                    .clearAndSetSemantics {
-                                                        contentDescription = alert.getFormattedDates(
-                                                            alertUiState.location!!,
-                                                            context,
-                                                            full = true
-                                                        )
-                                                    }
-                                            )
-                                        }
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             BreezySelectionContainer {
                                 Column {
+                                    Text(
+                                        text = alert.headline?.ifEmpty {
+                                            stringResource(R.string.alert)
+                                        } ?: stringResource(R.string.alert),
+                                        style = typography.cityTitle.copy(fontSize = 20.sp, lineHeight = 25.sp),
+                                        color = colors.onGlassPrimary
+                                    )
+
                                     if (!alert.description.isNullOrBlank()) {
-                                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                                        Spacer(modifier = Modifier.height(10.dp))
                                         Text(
                                             text = AnnotatedString.fromHtml(
                                                 alert.description!!.replace("\n", "<br />")
                                             ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    }
-                                    if (!alert.instruction.isNullOrBlank()) {
-                                        if (!alert.description.isNullOrBlank()) {
-                                            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-                                            HorizontalDivider()
-                                        }
-                                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-                                        Text(
-                                            text = alert.instruction!!,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = typography.bodyCompact.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                                            color = colors.onGlassSecondary
                                         )
                                     }
                                 }
                             }
-                            if (!alert.source.isNullOrBlank()) {
-                                if (!alert.description.isNullOrBlank() || !alert.instruction.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-                                    HorizontalDivider()
+
+                            if (!alert.instruction.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(alertColor.copy(alpha = 0.14f))
+                                        .border(0.8.dp, alertColor.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                        .padding(14.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Shield,
+                                            contentDescription = null,
+                                            tint = alertColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.origin_alert_safety_instructions),
+                                            style = typography.cardHeader,
+                                            color = colors.onGlassPrimary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    BreezySelectionContainer {
+                                        Text(
+                                            text = alert.instruction!!,
+                                            style = typography.bodyCompact.copy(lineHeight = 20.sp),
+                                            color = colors.onGlassPrimary
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                            }
+
+                            if (!alert.source.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(thickness = 0.6.dp, color = colors.glassDivider)
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = stringResource(R.string.alert_source, alert.source!!),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = typography.captionTabular,
+                                    color = colors.onGlassMuted
                                 )
                             }
                         }
                     }
-                    if (index != alertUiState.location!!.weather!!.alertList.lastIndex) {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-                    }
                 }
-
-                bottomInsetItem(
-                    extraHeight = getCardListItemMarginDp(context).dp
-                )
             }
         }
     }

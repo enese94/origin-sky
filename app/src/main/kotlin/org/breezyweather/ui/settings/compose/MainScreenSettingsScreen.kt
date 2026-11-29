@@ -31,8 +31,6 @@ import org.breezyweather.common.extensions.isMotionReduced
 import org.breezyweather.common.extensions.plus
 import org.breezyweather.common.options.appearance.BackgroundAnimationMode
 import org.breezyweather.common.options.appearance.CardDisplay
-import org.breezyweather.common.options.appearance.DailyTrendDisplay
-import org.breezyweather.common.options.appearance.HourlyTrendDisplay
 import org.breezyweather.common.utils.helpers.IntentHelper
 import org.breezyweather.common.utils.helpers.SnackbarHelper
 import org.breezyweather.domain.settings.SettingsManager
@@ -57,8 +55,6 @@ fun MainScreenSettingsScreen(
     context: Context,
     onNavigateBack: () -> Unit,
     cardDisplayList: ImmutableList<CardDisplay>,
-    dailyTrendDisplayList: ImmutableList<DailyTrendDisplay>,
-    hourlyTrendDisplayList: ImmutableList<HourlyTrendDisplay>,
     updateWidgetIfNecessary: (Context) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,37 +81,11 @@ fun MainScreenSettingsScreen(
                 PreferenceViewWithCard(
                     title = stringResource(it),
                     summary = CardDisplay.getSummary(context, cardDisplayList),
-                    isFirst = true
-                ) {
-                    (context as? Activity)?.let { a ->
-                        IntentHelper.startCardDisplayManageActivity(a)
-                    }
-                }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(
-                R.string.settings_main_daily_trends_title
-            ) {
-                PreferenceViewWithCard(
-                    title = stringResource(it),
-                    summary = DailyTrendDisplay.getSummary(context, dailyTrendDisplayList)
-                ) {
-                    (context as? Activity)?.let { a ->
-                        IntentHelper.startDailyTrendDisplayManageActivity(a)
-                    }
-                }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(
-                R.string.settings_main_hourly_trends_title
-            ) {
-                PreferenceViewWithCard(
-                    title = stringResource(it),
-                    summary = HourlyTrendDisplay.getSummary(context, hourlyTrendDisplayList),
+                    isFirst = true,
                     isLast = true
                 ) {
                     (context as? Activity)?.let { a ->
-                        IntentHelper.startHourlyTrendDisplayManageActivity(a)
+                        IntentHelper.startCardDisplayManageActivity(a)
                     }
                 }
             }
@@ -206,27 +176,6 @@ fun MainScreenSettingsScreen(
             smallSeparatorItem()
 
             val animationsEnabled = !context.isMotionReduced
-            switchPreferenceItem(R.string.settings_main_cards_fade_in_switch) { id ->
-                SwitchPreferenceView(
-                    titleId = id,
-                    summaryOnId = if (animationsEnabled) {
-                        R.string.settings_enabled
-                    } else {
-                        R.string.settings_unavailable_no_animations
-                    },
-                    summaryOffId = if (animationsEnabled) {
-                        R.string.settings_disabled
-                    } else {
-                        R.string.settings_unavailable_no_animations
-                    },
-                    checked = SettingsManager.getInstance(context).isCardsFadeInEnabled && animationsEnabled,
-                    onValueChanged = {
-                        SettingsManager.getInstance(context).isCardsFadeInEnabled = it
-                    },
-                    enabled = animationsEnabled
-                )
-            }
-            smallSeparatorItem()
             switchPreferenceItem(R.string.settings_main_cards_other_element_animations_switch) { id ->
                 SwitchPreferenceView(
                     titleId = id,

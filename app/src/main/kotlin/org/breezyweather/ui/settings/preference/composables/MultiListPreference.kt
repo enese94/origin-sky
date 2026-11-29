@@ -64,6 +64,7 @@ import org.breezyweather.ui.common.composables.AlertDialogNoPadding
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.components.OriginPillSwitch
 import java.text.Collator
 
 data class PreferenceItem(
@@ -133,9 +134,11 @@ fun MultiListPreferenceView(
             stringResource(R.string.settings_disabled)
         }
 
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+
     ListItem(
-        colors = colors,
-        tonalElevation = if (card && enabled) defaultCardListItemElevation else 0.dp,
+        colors = if (card || isOriginAtmospheric) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
+        tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.5f)
@@ -145,14 +148,14 @@ fun MultiListPreferenceView(
                 onClick = { dialogOpenState.value = true },
                 enabled = enabled
             )
-            .padding(PaddingValues(vertical = 8.dp)),
+            .padding(PaddingValues(vertical = if (isOriginAtmospheric) 3.dp else 8.dp)),
         leadingContent = if (iconId != null) {
             {
                 Icon(
                     painter = painterResource(iconId),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
                 )
             }
         } else {
@@ -168,7 +171,7 @@ fun MultiListPreferenceView(
                 ) {
                     Text(
                         text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -176,11 +179,11 @@ fun MultiListPreferenceView(
         },
         supportingContent = {
             Column {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                 Text(
                     text = currentSummary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -329,11 +332,9 @@ internal fun Switch(
             }
         },
         trailingContent = {
-            androidx.compose.material3.Switch(
+            OriginPillSwitch(
                 checked = selected,
-                onCheckedChange = {
-                    onClick()
-                }
+                onCheckedChange = { onClick() }
             )
         }
     )

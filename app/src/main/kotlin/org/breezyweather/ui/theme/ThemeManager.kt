@@ -20,17 +20,21 @@ import android.app.UiModeManager
 import android.content.Context
 import android.os.Build
 import breezyweather.domain.location.model.Location
+import org.breezyweather.BreezyWeather
 import org.breezyweather.common.extensions.uiModeManager
 import org.breezyweather.common.options.DarkMode
 import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.weatherView.WeatherThemeDelegate
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherThemeDelegate
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.OriginWeatherThemeDelegate
 import java.time.LocalTime
 
-class ThemeManager private constructor(
-    val weatherThemeDelegate: WeatherThemeDelegate,
-) {
+class ThemeManager private constructor() {
+
+    private val originWeatherThemeDelegate: WeatherThemeDelegate = OriginWeatherThemeDelegate()
+
+    val weatherThemeDelegate: WeatherThemeDelegate
+        get() = originWeatherThemeDelegate
 
     companion object {
 
@@ -41,9 +45,7 @@ class ThemeManager private constructor(
             if (instance == null) {
                 synchronized(ThemeManager::class) {
                     if (instance == null) {
-                        instance = ThemeManager(
-                            weatherThemeDelegate = MaterialWeatherThemeDelegate()
-                        )
+                        instance = ThemeManager()
                     }
                 }
             }

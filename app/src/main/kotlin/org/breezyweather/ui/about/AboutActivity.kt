@@ -20,7 +20,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import dagger.hilt.android.AndroidEntryPoint
 import org.breezyweather.common.activities.BreezyActivity
-import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 
 @AndroidEntryPoint
 class AboutActivity : BreezyActivity() {
@@ -29,7 +29,7 @@ class AboutActivity : BreezyActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            BreezyWeatherTheme {
+            OriginSettingsTheme {
                 AboutScreen(
                     onBackPressed = {
                         finish()

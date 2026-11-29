@@ -20,18 +20,9 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class org.breezyweather.common.activities.models.** { *; }
--keep class org.breezyweather.db.entities.** { *; }
--keep interface org.breezyweather.sources.**.* { *; }
--keep class org.breezyweather.sources.**.json.** { *; }
-
--keep public class * extends android.app.Service
--keep public class * extends android.content.BroadcastReceiver
-
--keep class androidx.lifecycle.** {*;}
--keep class android.arch.lifecycle.** {*;}
-
--keep class **.R$* {*;}
+# Retrofit service interfaces, kotlinx.serialization models, AndroidX Lifecycle,
+# and manifest-registered Services/BroadcastReceivers are covered by official consumer
+# rules and AAPT2-generated keep rules.
 
 -keepclassmembers enum * {
     public static **[] values();

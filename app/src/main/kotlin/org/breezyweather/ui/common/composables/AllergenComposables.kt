@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -39,7 +40,6 @@ import breezyweather.domain.weather.model.Pollen
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentSetOf
 import org.breezyweather.R
-import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.source.PollenIndexSource
 import org.breezyweather.domain.weather.index.PollenIndex
@@ -49,6 +49,7 @@ import org.breezyweather.domain.weather.model.getIndexName
 import org.breezyweather.domain.weather.model.validPollens
 import org.breezyweather.unit.pollen.PollenConcentrationUnit
 import java.text.Collator
+import java.util.Locale
 
 @Composable
 fun PollenGrid(
@@ -59,7 +60,13 @@ fun PollenGrid(
     maxItemsInEachRow: Int = 2,
 ) {
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales.get(0)
     val unit = PollenConcentrationUnit.PER_CUBIC_METER
+
+    // Pre-load string resources for sorting (stringResource is @Composable, can't be called in sortedWith lambda)
+    val pollenNames = specificPollens.ifEmpty { pollen.validPollens }
+        .associateWith { stringResource(it.pollenName) }
+
     FlowRow(
         maxItemsInEachRow = maxItemsInEachRow,
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.normal_margin)),
@@ -68,15 +75,15 @@ fun PollenGrid(
     ) {
         specificPollens.ifEmpty { pollen.validPollens }
             .sortedWith { va1, va2 ->
-                Collator.getInstance(context.currentLocale)
+                Collator.getInstance(locale)
                     .compare(
-                        context.getString(va1.pollenName),
-                        context.getString(va2.pollenName)
+                        pollenNames[va1] ?: "",
+                        pollenNames[va2] ?: ""
                     )
             }
             .forEach { validPollen ->
                 PollenItem(
-                    title = stringResource(validPollen.pollenName),
+                    title = pollenNames[validPollen] ?: "",
                     subtitle = if (pollenIndexSource != null) {
                         pollen.getIndexName(context, validPollen, pollenIndexSource) ?: ""
                     } else {

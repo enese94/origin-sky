@@ -18,11 +18,13 @@ package org.breezyweather.ui.common.composables
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -37,10 +39,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.isSystemInDarkTheme
 import org.breezyweather.R
+import org.breezyweather.domain.settings.SettingsManager
 import kotlin.math.max
 
 @Composable
@@ -62,8 +68,20 @@ fun AlertDialogConfirmOnly(
     @DrawableRes iconId: Int? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val dialogSpec = if (isOriginAtmospheric) {
+        org.breezyweather.ui.theme.originos.OriginGlassSpecs.resolve(
+            style = org.breezyweather.ui.theme.originos.OriginTheme.glassStyle,
+            colors = org.breezyweather.ui.theme.originos.OriginTheme.colors,
+            role = org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole.DIALOG
+        )
+    } else {
+        null
+    }
     AlertDialog(
         modifier = modifier,
+        containerColor = dialogSpec?.modalContainerColor ?: AlertDialogDefaults.containerColor,
+        shape = if (isOriginAtmospheric) RoundedCornerShape(26.dp) else AlertDialogDefaults.shape,
         onDismissRequest = {
             onDismiss?.invoke()
         },
@@ -105,8 +123,20 @@ fun AlertDialogLink(
     linkToOpen: String,
 ) {
     val uriHandler = LocalUriHandler.current
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val dialogSpec = if (isOriginAtmospheric) {
+        org.breezyweather.ui.theme.originos.OriginGlassSpecs.resolve(
+            style = org.breezyweather.ui.theme.originos.OriginTheme.glassStyle,
+            colors = org.breezyweather.ui.theme.originos.OriginTheme.colors,
+            role = org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole.DIALOG
+        )
+    } else {
+        null
+    }
 
     AlertDialog(
+        containerColor = dialogSpec?.modalContainerColor ?: AlertDialogDefaults.containerColor,
+        shape = if (isOriginAtmospheric) RoundedCornerShape(26.dp) else AlertDialogDefaults.shape,
         /*title = {
             Text(
                 text = stringResource(R.string.about_open_link_title),
@@ -220,11 +250,49 @@ internal fun AlertDialogNoPaddingContent(
     textContentColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val isDark = isOriginAtmospheric || isSystemInDarkTheme()
+    val effectiveShape = RoundedCornerShape(26.dp)
+    val dialogSpec = if (isOriginAtmospheric) {
+        org.breezyweather.ui.theme.originos.OriginGlassSpecs.resolve(
+            style = org.breezyweather.ui.theme.originos.OriginTheme.glassStyle,
+            colors = org.breezyweather.ui.theme.originos.OriginTheme.colors,
+            role = org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole.DIALOG
+        )
+    } else {
+        null
+    }
+    val effectiveContainer = when {
+        dialogSpec != null -> dialogSpec.modalContainerColor
+        isDark -> Color(0xF5111C34)
+        else -> Color(0xF7FFFFFF)
+    }
+    val borderMod = when {
+        dialogSpec != null && dialogSpec.borderWidthDp > 0f -> {
+            modifier.border(
+                width = dialogSpec.borderWidthDp.dp,
+                brush = dialogSpec.borderBrush,
+                shape = effectiveShape
+            )
+        }
+        dialogSpec != null -> modifier
+        else -> {
+            modifier.border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    if (isDark) listOf(Color(0x42FFFFFF), Color(0x12FFFFFF))
+                    else listOf(Color(0xFFFFFFFF), Color(0x55CBD5E1))
+                ),
+                shape = effectiveShape
+            )
+        }
+    }
+
     Surface(
-        modifier = modifier,
-        shape = shape,
-        color = containerColor,
-        tonalElevation = tonalElevation
+        modifier = borderMod,
+        shape = effectiveShape,
+        color = effectiveContainer,
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier.padding(DialogPadding)

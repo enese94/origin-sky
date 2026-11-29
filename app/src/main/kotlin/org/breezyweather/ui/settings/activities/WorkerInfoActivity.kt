@@ -58,6 +58,7 @@ import org.breezyweather.ui.common.widgets.insets.bottomInsetItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
 import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 import javax.inject.Inject
 
 /**
@@ -74,7 +75,7 @@ class WorkerInfoActivity : BreezyActivity() {
         initModel()
 
         setContent {
-            BreezyWeatherTheme {
+            OriginSettingsTheme {
                 ContentView()
             }
         }

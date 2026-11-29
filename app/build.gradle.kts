@@ -23,7 +23,7 @@ configure<ApplicationExtension> {
     namespace = "org.breezyweather"
 
     defaultConfig {
-        applicationId = "org.breezyweather"
+        applicationId = "io.github.enese94.originsky"
         versionCode = 60203
         versionName = "6.2.3"
 
@@ -452,6 +452,13 @@ aboutLibraries {
 }
 
 dependencies {
+    // Force error_prone_annotations version to resolve transitive dependency conflicts
+    constraints {
+        implementation("com.google.errorprone:error_prone_annotations:2.18.0") {
+            because("resolve transitive dependency conflict")
+        }
+    }
+
     implementation(projects.data)
     implementation(projects.domain)
     implementation(projects.mapsUtils)
@@ -485,6 +492,13 @@ dependencies {
 
     testImplementation(libs.bundles.test)
     testRuntimeOnly(libs.junit.platform)
+
+    // androidTest - Instrumented tests (Espresso, UI Automator, Compose UI Test)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.bundles.androidTest)
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+    androidTestUtil(libs.androidx.test.orchestrator)
 
     // preference.
     implementation(libs.preference.ktx)
@@ -532,6 +546,7 @@ dependencies {
     // ui.
     implementation(libs.vico.compose.m3)
     implementation(libs.vico.views)
+    implementation(libs.kyant.backdrop)
     implementation(libs.adaptiveiconview)
     implementation(libs.activity)
 

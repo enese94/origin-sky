@@ -22,22 +22,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.RemoteViews
-import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import breezyweather.domain.location.model.Location
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.breezyweather.R
 import org.breezyweather.background.receiver.widget.WidgetTrendHourlyProvider
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.getCalendarMonth
 import org.breezyweather.common.extensions.getHour
 import org.breezyweather.common.extensions.getTabletListAdaptiveWidth
-import org.breezyweather.common.utils.helpers.AsyncHelper
 import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.Widgets
@@ -54,43 +56,50 @@ import kotlin.math.min
 
 object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
 
+    private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     fun updateWidgetView(
         context: Context,
         location: Location?,
     ) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            innerUpdateWidget(context, location)
-            return
+        widgetScope.launch {
+            updateWidgetViewAsync(context, location)
         }
-        AsyncHelper.runOnIO { innerUpdateWidget(context, location) }
     }
 
-    @WorkerThread
-    private fun innerUpdateWidget(
+    suspend fun updateWidgetViewAsync(
         context: Context,
         location: Location?,
     ) {
-        val config = getWidgetConfig(
-            context,
-            context.getString(R.string.sp_widget_hourly_trend_setting)
-        )
-        if (config.cardStyle == "none") {
-            config.cardStyle = "auto"
+        val (config, width) = withContext(Dispatchers.IO) {
+            val widgetConfig = getWidgetConfig(
+                context,
+                context.getString(R.string.sp_widget_hourly_trend_setting)
+            )
+            if (widgetConfig.cardStyle == "none") {
+                widgetConfig.cardStyle = "auto"
+            }
+            val adaptiveWidth = context.getTabletListAdaptiveWidth(context.resources.displayMetrics.widthPixels)
+            widgetConfig to adaptiveWidth
         }
-        AppWidgetManager.getInstance(context).updateAppWidget(
-            ComponentName(context, WidgetTrendHourlyProvider::class.java),
+        val views = withContext(Dispatchers.Main.immediate) {
             getRemoteViews(
                 context,
                 location,
-                context.getTabletListAdaptiveWidth(context.resources.displayMetrics.widthPixels),
+                width,
                 config.cardStyle,
                 config.cardAlpha
             )
-        )
+        }
+        withContext(Dispatchers.IO) {
+            AppWidgetManager.getInstance(context).updateAppWidget(
+                ComponentName(context, WidgetTrendHourlyProvider::class.java),
+                views
+            )
+        }
     }
 
-    @WorkerThread
-    @SuppressLint("InflateParams", "WrongThread")
+    @SuppressLint("InflateParams")
     private fun getDrawableView(
         context: Context,
         location: Location?,
@@ -119,10 +128,12 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
         run {
             var i = 1
             while (i < temperatures.size) {
-                if (temperatures[i - 1] != null && temperatures[i + 1] != null) {
-                    temperatures[i] = (temperatures[i - 1]!! + temperatures[i + 1]!!) * 0.5f
+                val prev = temperatures[i - 1]
+                val next = temperatures[i + 1]
+                temperatures[i] = if (prev != null && next != null) {
+                    (prev + next) * 0.5f
                 } else {
-                    temperatures[i] = null
+                    null
                 }
                 i += 2
             }
@@ -132,7 +143,7 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
             lowestTemperature = normals.nighttimeTemperature?.value?.toFloat()
         }
         for (i in 0 until itemCount) {
-            weather.nextHourlyForecast[i].temperature?.temperature?.value?.let {
+            weather.nextHourlyForecast.getOrNull(i)?.temperature?.temperature?.value?.let {
                 if (highestTemperature == null || it > highestTemperature) {
                     highestTemperature = it.toFloat()
                 }
@@ -145,16 +156,18 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
         val drawableView = LayoutInflater.from(context)
             .inflate(R.layout.widget_trend_hourly, null, false)
         weather.normals.getOrElse(Date().getCalendarMonth(location)) { null }?.let { normals ->
-            if (normals.daytimeTemperature != null &&
-                normals.nighttimeTemperature != null &&
+            val normalDay = normals.daytimeTemperature
+            val normalNight = normals.nighttimeTemperature
+            if (normalDay != null &&
+                normalNight != null &&
                 highestTemperature != null &&
                 lowestTemperature != null
             ) {
                 val trendParent = drawableView.findViewById<TrendLinearLayout>(R.id.widget_trend_hourly)
                 trendParent.setData(
                     arrayOf(
-                        normals.daytimeTemperature!!.value.toFloat(),
-                        normals.nighttimeTemperature!!.value.toFloat()
+                        normalDay.value.toFloat(),
+                        normalNight.value.toFloat()
                     ),
                     highestTemperature,
                     lowestTemperature,
@@ -248,7 +261,6 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
         return drawableView
     }
 
-    @WorkerThread
     fun getRemoteViews(
         context: Context,
         location: Location?,
@@ -259,7 +271,7 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
         val views = RemoteViews(context.packageName, R.layout.widget_remote)
         val color = WidgetColor(
             context,
-            cardStyle!!,
+            cardStyle ?: "auto",
             "auto",
             location?.isDaylight ?: true
         )
@@ -286,6 +298,7 @@ object HourlyTrendWidgetIMP : AbstractRemoteViewsPresenter() {
             drawableView.measuredWidth,
             drawableView.measuredHeight
         )
+        if (drawableView.measuredWidth <= 0 || drawableView.measuredHeight <= 0) return views
         val cache = createBitmap(drawableView.measuredWidth, drawableView.measuredHeight)
         val canvas = Canvas(cache)
         drawableView.draw(canvas)

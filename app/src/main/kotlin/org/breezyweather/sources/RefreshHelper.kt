@@ -92,6 +92,13 @@ import org.breezyweather.remoteviews.presenters.HourlyTrendWidgetIMP
 import org.breezyweather.remoteviews.presenters.MaterialYouCurrentWidgetIMP
 import org.breezyweather.remoteviews.presenters.MaterialYouForecastWidgetIMP
 import org.breezyweather.remoteviews.presenters.MultiCityWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginAqiWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginClockHourlyWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginClockWeatherWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginLargeWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginMultiCityWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginSkyWindowWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginUvWidgetIMP
 import org.breezyweather.remoteviews.presenters.TextWidgetIMP
 import org.breezyweather.remoteviews.presenters.WeekWidgetIMP
 import org.breezyweather.remoteviews.presenters.notification.WidgetNotificationIMP
@@ -129,19 +136,16 @@ class RefreshHelper @Inject constructor(
         if (!context.isOnline()) {
             errors.add(RefreshError(RefreshErrorType.NETWORK_UNAVAILABLE))
         }
-        if (locationService.permissions.isNotEmpty()) {
-            // if needs any location permission.
+        val needsLocationPermission = locationService.permissions.isNotEmpty()
+        val missingBackgroundPermission = background &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            !context.hasPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
+        if (needsLocationPermission) {
             if (!context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION) &&
                 !context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
             ) {
                 errors.add(RefreshError(RefreshErrorType.ACCESS_LOCATION_PERMISSION_MISSING))
-            }
-            if (background) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                    !context.hasPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                ) {
-                    errors.add(RefreshError(RefreshErrorType.ACCESS_BACKGROUND_LOCATION_PERMISSION_MISSING))
-                }
             }
             if (!LocationManagerCompat.isLocationEnabled(context.locationManager)) {
                 errors.add(RefreshError(RefreshErrorType.LOCATION_ACCESS_OFF))
@@ -169,15 +173,20 @@ class RefreshHelper @Inject constructor(
                 longitude = result.longitude.roundDecimals(6)!!.toFloat(),
                 latitude = result.latitude.roundDecimals(6)!!.toFloat()
             )
+            SettingsManager.getInstance(context).locationUpdateLastTimestamp = System.currentTimeMillis()
 
             return emptyList()
         } catch (e: Throwable) {
-            listOf(
-                RefreshError(
-                    RefreshErrorType.getTypeFromThrowable(context, e, RefreshErrorType.LOCATION_FAILED),
-                    locationService.name
+            if (missingBackgroundPermission) {
+                listOf(RefreshError(RefreshErrorType.ACCESS_BACKGROUND_LOCATION_PERMISSION_MISSING))
+            } else {
+                listOf(
+                    RefreshError(
+                        RefreshErrorType.getTypeFromThrowable(context, e, RefreshErrorType.LOCATION_FAILED),
+                        locationService.name
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -517,11 +526,31 @@ class RefreshHelper @Inject constructor(
         return permissions
     }
 
+    suspend fun previewWeather(
+        context: Context,
+        location: Location,
+    ): Pair<Location, WeatherResult> {
+        val resolvedLocation = if (location.isTimeZoneInvalid) {
+            location.copy(timeZone = getTimeZoneForLocation(context, location))
+        } else {
+            location
+        }
+        val weatherResult = getWeather(
+            context = context,
+            location = resolvedLocation,
+            coordinatesChanged = false,
+            ignoreCaching = true,
+            persist = false
+        )
+        return Pair(resolvedLocation.copy(weather = weatherResult.weather), weatherResult)
+    }
+
     suspend fun getWeather(
         context: Context,
         location: Location,
         coordinatesChanged: Boolean,
         ignoreCaching: Boolean = false,
+        persist: Boolean = true,
     ): WeatherResult {
         try {
             if (!location.isUsable || location.needsGeocodeRefresh) {
@@ -1012,8 +1041,10 @@ class RefreshHelper @Inject constructor(
                 alertList = weatherWrapperCompleted.alertList ?: emptyList(),
                 normals = weatherWrapperCompleted.normals ?: emptyMap()
             )
-            locationRepository.insertParameters(location.formattedId, locationParameters)
-            weatherRepository.insert(location, weather)
+            if (persist) {
+                locationRepository.insertParameters(location.formattedId, locationParameters)
+                weatherRepository.insert(location, weather)
+            }
             return WeatherResult(weather, errors)
         } catch (e: Throwable) {
             e.printStackTrace()
@@ -1113,6 +1144,27 @@ class RefreshHelper @Inject constructor(
         }
         if (MultiCityWidgetIMP.isInUse(context)) {
             MultiCityWidgetIMP.updateWidgetView(context, locationList)
+        }
+        if (OriginSkyWindowWidgetIMP.isEnabled(context)) {
+            OriginSkyWindowWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginClockWeatherWidgetIMP.isEnabled(context)) {
+            OriginClockWeatherWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginClockHourlyWidgetIMP.isEnabled(context)) {
+            OriginClockHourlyWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginUvWidgetIMP.isEnabled(context)) {
+            OriginUvWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginAqiWidgetIMP.isEnabled(context)) {
+            OriginAqiWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginLargeWidgetIMP.isEnabled(context)) {
+            OriginLargeWidgetIMP.updateWidgetView(context, locationList[0])
+        }
+        if (OriginMultiCityWidgetIMP.isEnabled(context)) {
+            OriginMultiCityWidgetIMP.updateWidgetView(context, locationList)
         }
     }
 

@@ -17,6 +17,9 @@
 package org.breezyweather.ui.main
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -24,6 +27,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -48,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
+import androidx.core.animation.doOnEnd
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.isVisible
@@ -70,6 +75,7 @@ import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.Migrations
 import org.breezyweather.R
+import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.conditional
@@ -83,7 +89,9 @@ import org.breezyweather.common.utils.helpers.IntentHelper
 import org.breezyweather.common.utils.helpers.LogHelper
 import org.breezyweather.common.utils.helpers.SnackbarHelper
 import org.breezyweather.databinding.ActivityMainBinding
+import org.breezyweather.domain.location.model.applyDefaultPreset
 import org.breezyweather.domain.settings.SettingsChangedMessage
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.SourceManager
 import org.breezyweather.ui.common.composables.AlertDialogConfirmOnly
 import org.breezyweather.ui.common.composables.AlertDialogNoPadding
@@ -205,6 +213,25 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
         return viewModel.locationListSize()
     }
 
+    fun enableCurrentLocationAndRefresh(closeManagementDrawer: Boolean = true) {
+        val alreadyHasCurrent = viewModel.validLocationList.value.firstOrNull { it.isCurrentPosition }
+        val target = if (alreadyHasCurrent != null) {
+            alreadyHasCurrent
+        } else {
+            Location(isCurrentPosition = true).applyDefaultPreset(sourceManager).also { newCurrent ->
+                viewModel.addLocation(newCurrent, 0, this)
+            }
+        }
+        viewModel.setLocation(target.formattedId)
+        if (closeManagementDrawer && isOrWillManagementFragmentVisible) {
+            setManagementFragmentVisibility(false)
+        }
+        viewModel.updateWithUpdatingChecking(
+            triggeredByUser = true,
+            checkPermissions = true
+        )
+    }
+
     private val fragmentsLifecycleCallback = object : FragmentManager.FragmentLifecycleCallbacks() {
 
         override fun onFragmentViewCreated(
@@ -222,7 +249,29 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setOnExitAnimationListener { splashScreenView ->
+            val fadeOut = ObjectAnimator.ofFloat(splashScreenView.view, View.ALPHA, 1f, 0f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator()
+            }
+            val animators = mutableListOf<Animator>(fadeOut)
+            runCatching { splashScreenView.iconView }.getOrNull()?.let { icon ->
+                animators += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.08f).apply {
+                    duration = 260L
+                    interpolator = DecelerateInterpolator()
+                }
+                animators += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.08f).apply {
+                    duration = 260L
+                    interpolator = DecelerateInterpolator()
+                }
+            }
+            AnimatorSet().apply {
+                playTogether(animators)
+                doOnEnd { splashScreenView.remove() }
+                start()
+            }
+        }
 
         val isLaunch = savedInstanceState == null
 
@@ -254,6 +303,8 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
             // Force refresh but with latest location used
             viewModel.init(viewModel.currentLocation.value?.location?.formattedId)
 
+            updateDayNightColors()
+            binding.root.requestApplyInsets()
             findHomeFragment()?.updateViews()
 
             viewModel.refreshBackgroundViews(viewModel.validLocationList.value)
@@ -262,7 +313,8 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        consumeIntentAction(getIntent())
+        setIntent(intent)
+        consumeIntentAction(intent)
     }
 
     override fun onActivityReenter(resultCode: Int, data: Intent) {
@@ -286,23 +338,15 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
             viewModel.emptyLocationListFake()
             LicenseComplianceDialog.show(this)
         } else {
+            WeatherUpdateJob.setupTask(this)
             viewModel.checkToUpdate()
         }
 
-        binding.root.doOnApplyWindowInsets { view, insets ->
-            if (this.getResources().configuration.orientation == 2) {
-                // Apply root insets in landscape mode for a consistent look across different
-                // device types and navigation modes.
-                view.updatePadding(
-                    left = insets.left,
-                    right = insets.right
-                )
-            } else {
-                view.updatePadding(
-                    left = 0,
-                    right = 0
-                )
-            }
+        binding.root.doOnApplyWindowInsets { view, _ ->
+            view.updatePadding(
+                left = 0,
+                right = 0
+            )
         }
     }
 
@@ -624,7 +668,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
                 },
                 text = {
                     LazyColumn {
-                        items(viewModel.snackbarError.value!!) {
+                        items(viewModel.snackbarError.value.orEmpty()) {
                             val source = it.getSourceWithOptionalFeature(this@MainActivity, sourceManager)
                             val message = this@MainActivity.getString(it.error.shortMessage)
 
@@ -634,7 +678,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
                                 ),
                                 modifier = Modifier
                                     .conditional(it.error.showDialogAction != null, {
-                                        clickable { it.error.showDialogAction!!(this@MainActivity) }
+                                        clickable { it.error.showDialogAction?.invoke(this@MainActivity) }
                                     })
                                     .padding(vertical = dimensionResource(R.dimen.small_margin)),
                                 headlineContent = {
@@ -745,6 +789,9 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
         if (action.isNullOrEmpty()) return
         val formattedId = intent.getStringExtra(KEY_MAIN_ACTIVITY_LOCATION_FORMATTED_ID)
         when (action) {
+            ACTION_MAIN -> {
+                formattedId?.let { viewModel.setLocation(it) }
+            }
             ACTION_SHOW_ALERTS -> {
                 val alertId = intent.getStringExtra(KEY_MAIN_ACTIVITY_ALERT_ID)
                 if (!alertId.isNullOrEmpty()) {
@@ -802,13 +849,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
     }
 
     private fun updateDayNightColors() {
-        if (this.getResources().configuration.orientation == 2) {
-            // Set a black background to keep the background of the system bars black when root
-            // insets are applied in landscape mode.
-            binding.root.setBackgroundColor(Color.BLACK)
-        } else {
-            binding.root.setBackgroundColor(getThemeColor(android.R.attr.colorBackground))
-        }
+        binding.root.setBackgroundColor(getThemeColor(android.R.attr.colorBackground))
     }
 
     private val isOrWillManagementFragmentVisible: Boolean

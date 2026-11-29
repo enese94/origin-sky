@@ -35,6 +35,7 @@ import org.breezyweather.common.source.LocationPositionWrapper
 import org.breezyweather.common.source.LocationSource
 import org.breezyweather.common.utils.helpers.LogHelper
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @SuppressLint("MissingPermission")
@@ -71,6 +72,16 @@ class AndroidLocationService @Inject constructor() : LocationSource {
         }
 
         return rxObservable {
+            // Fast battery-safe cache check: reuse recent (< 5 min, <= 1500m) system fix
+            getLastKnownLocation(locationManager)?.let { cached ->
+                val ageMs = System.currentTimeMillis() - cached.time
+                val accurateEnough = !cached.hasAccuracy() || cached.accuracy <= 1500f
+                if (ageMs in 0..FRESH_CACHE_MILLIS && accurateEnough) {
+                    send(LocationPositionWrapper(longitude = cached.longitude, latitude = cached.latitude))
+                    return@rxObservable
+                }
+            }
+
             locationListener = LocationListenerCompat {
                 clearLocationUpdates(locationListener)
                 val result = trySend(LocationPositionWrapper(longitude = it.longitude, latitude = it.latitude))
@@ -79,21 +90,29 @@ class AndroidLocationService @Inject constructor() : LocationSource {
                 }
             }
 
-            LocationManagerCompat.requestLocationUpdates(
-                locationManager,
-                bestProvider,
-                LocationRequestCompat.Builder(1000).apply {
-                    setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
-                }.build(),
-                locationListener,
-                Looper.getMainLooper()
-            )
+            try {
+                LocationManagerCompat.requestLocationUpdates(
+                    locationManager,
+                    bestProvider,
+                    LocationRequestCompat.Builder(1000).apply {
+                        setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+                    }.build(),
+                    locationListener,
+                    Looper.getMainLooper()
+                )
+            } catch (e: SecurityException) {
+                getLastKnownLocation(locationManager)?.let { cached ->
+                    send(LocationPositionWrapper(longitude = cached.longitude, latitude = cached.latitude))
+                    return@rxObservable
+                }
+                throw e
+            }
             delay(TIMEOUT_MILLIS)
 
             // Fall back to the last known location if it failed to find the location in the given time frame
             clearLocationUpdates(locationListener)
             getLastKnownLocation(locationManager)?.let {
-                send(LocationPositionWrapper(it.latitude, it.longitude))
+                send(LocationPositionWrapper(longitude = it.longitude, latitude = it.latitude))
             } ?: run {
                 // Actually it’s a timeout, but it is more reasonable to say it failed to find location
                 throw LocationException()
@@ -116,7 +135,8 @@ class AndroidLocationService @Inject constructor() : LocationSource {
         )
 
     companion object {
-        private val TIMEOUT_MILLIS = 15.seconds.inWholeMilliseconds
+        private val TIMEOUT_MILLIS = 10.seconds.inWholeMilliseconds
+        private val FRESH_CACHE_MILLIS = 5.minutes.inWholeMilliseconds
 
         private fun getLastKnownLocation(
             locationManager: LocationManager,

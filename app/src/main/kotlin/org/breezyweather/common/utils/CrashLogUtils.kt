@@ -23,7 +23,7 @@ import org.breezyweather.BuildConfig
 import org.breezyweather.R
 import org.breezyweather.background.receiver.NotificationReceiver
 import org.breezyweather.common.extensions.cancelNotification
-import org.breezyweather.common.extensions.createFileInCacheDir
+import org.breezyweather.common.extensions.createFileInCacheLogsDir
 import org.breezyweather.common.extensions.getUriCompat
 import org.breezyweather.common.extensions.notify
 import org.breezyweather.common.extensions.withNonCancellableContext
@@ -44,7 +44,7 @@ class CrashLogUtils(
 
     suspend fun dumpLogs() = withNonCancellableContext {
         try {
-            val file = context.createFileInCacheDir("breezyweather_crash_logs.txt")
+            val file = context.createFileInCacheLogsDir("breezyweather_crash_logs.txt")
             Runtime.getRuntime().exec("logcat *:E -d -f ${file.absolutePath}").waitFor()
             file.appendText(getDebugInfo())
 

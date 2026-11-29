@@ -18,6 +18,7 @@ package org.breezyweather.remoteviews.presenters.notification
 
 import android.content.Context
 import android.graphics.drawable.Icon
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
 import breezyweather.domain.location.model.Location
@@ -26,18 +27,22 @@ import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.getFormattedMediumDayAndMonthInAdditionalCalendar
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.common.extensions.notificationBuilder
 import org.breezyweather.common.extensions.notify
 import org.breezyweather.common.extensions.toBitmap
 import org.breezyweather.common.options.appearance.CalendarHelper
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.domain.weather.model.getName
 import org.breezyweather.domain.weather.model.getStrength
 import org.breezyweather.remoteviews.Notifications
 import org.breezyweather.remoteviews.presenters.AbstractRemoteViewsPresenter
+import org.breezyweather.ui.theme.originos.OriginColorTokens
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
+import org.breezyweather.unit.formatting.UnitWidth
 import java.util.Date
 
 object NativeWidgetNotificationIMP : AbstractRemoteViewsPresenter() {
@@ -110,12 +115,29 @@ object NativeWidgetNotificationIMP : AbstractRemoteViewsPresenter() {
             }
             setSubText(subtitle.toString())
             setContentTitle(contentTitle.toString())
-            if (current.airQuality?.isIndexValid == true) {
-                setContentText(context.getString(R.string.air_quality) + " – " + current.airQuality!!.getName(context))
-            } else {
-                current.wind?.getStrength(context)?.let { strength ->
-                    setContentText(context.getString(R.string.wind) + " – " + strength)
-                }
+            val scheme = OriginColorTokens.fromWeather(current.weatherCode, daytime, context.isDarkMode)
+            setColor(scheme.skyMid.toArgb())
+            val today = location.weather?.today
+            val hi = today?.day?.temperature?.temperature?.formatMeasure(
+                context,
+                temperatureUnit,
+                valueWidth = UnitWidth.NARROW,
+                unitWidth = UnitWidth.NARROW
+            )
+            val lo = today?.night?.temperature?.temperature?.formatMeasure(
+                context,
+                temperatureUnit,
+                valueWidth = UnitWidth.NARROW,
+                unitWidth = UnitWidth.NARROW
+            )
+            val hl = if (hi != null && lo != null) "H:$hi L:$lo" else null
+            val aqi = current.airQuality?.takeIf { it.isIndexValid }?.let {
+                "AQI ${it.getIndex() ?: ""} ${it.getName(context) ?: ""}".trim()
+            }
+            val wind = current.wind?.getStrength(context)?.let { "${context.getString(R.string.wind)} $it" }
+            val originLine = listOfNotNull(hl, aqi ?: wind).joinToString("  ·  ")
+            if (originLine.isNotEmpty()) {
+                setContentText(originLine)
             }
             setOngoing(persistent)
             setOnlyAlertOnce(true)

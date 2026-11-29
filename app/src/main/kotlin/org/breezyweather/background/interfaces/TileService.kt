@@ -101,6 +101,7 @@ class TileService : TileService(), CoroutineScope {
                 )
             )
             locationRefreshed.weather?.current?.let { current ->
+                val settings = SettingsManager.getInstance(context)
                 tile.apply {
                     current.weatherCode?.let {
                         icon = ResourceHelper.getMinimalIcon(
@@ -109,11 +110,14 @@ class TileService : TileService(), CoroutineScope {
                             locationRefreshed.isDaylight
                         )
                     }
-                    tile.label = current.temperature?.temperature?.formatMeasure(
+                    label = current.temperature?.temperature?.formatMeasure(
                         context,
-                        SettingsManager.getInstance(context).getTemperatureUnit(context)
+                        settings.getTemperatureUnit(context)
                     )
-                    state = Tile.STATE_INACTIVE
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        subtitle = current.weatherText
+                    }
+                    state = Tile.STATE_ACTIVE
                 }
                 tile.updateTile()
             }

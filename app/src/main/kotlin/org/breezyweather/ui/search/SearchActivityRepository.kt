@@ -27,6 +27,7 @@ import org.breezyweather.BuildConfig
 import org.breezyweather.common.rxjava.ObserverContainer
 import org.breezyweather.common.rxjava.SchedulerTransformer
 import org.breezyweather.common.source.LocationSearchSource
+import org.breezyweather.common.source.WeatherResult
 import org.breezyweather.domain.location.model.applyDefaultPreset
 import org.breezyweather.domain.settings.ConfigStore
 import org.breezyweather.domain.settings.SettingsManager
@@ -193,6 +194,13 @@ class SearchActivityRepository @Inject internal constructor(
             return mConfig.getString(KEY_LAST_DEFAULT_SOURCE, null)
                 ?: BuildConfig.DEFAULT_LOCATION_SEARCH_SOURCE
         }
+
+    suspend fun previewWeather(
+        context: Context,
+        location: Location,
+    ): Pair<Location, WeatherResult> {
+        return mRefreshHelper.previewWeather(context, location)
+    }
 
     fun cancel() {
         mCompositeDisposable.clear()

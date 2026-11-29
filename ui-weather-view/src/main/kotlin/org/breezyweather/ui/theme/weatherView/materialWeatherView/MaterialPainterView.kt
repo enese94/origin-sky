@@ -19,6 +19,11 @@ package org.breezyweather.ui.theme.weatherView.materialWeatherView
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -28,6 +33,7 @@ import android.view.View
 import androidx.annotation.FloatRange
 import androidx.annotation.Size
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withTranslation
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 import org.breezyweather.ui.theme.weatherView.isLandscape
@@ -48,14 +54,31 @@ class MaterialPainterView(
 
     var gravitySensorEnabled: Boolean,
     var animatable: Boolean,
+    var isOriginStyle: Boolean = true,
 ) : View(context) {
 
     private var intervalComputer: IntervalComputer? = null
 
     private var impl: MaterialWeatherView.WeatherAnimationImplementor? = null
+    private var implWeatherKind = Int.MIN_VALUE
+    private var implDaylight = false
+    private var implAnimatable = false
+    private var implOriginStyle = false
+    private var implWidth = -1
+    private var implHeight = -1
     private var rotators: Array<MaterialWeatherView.RotateController>? = null
 
+    private val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val horizonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var skyLinearShader: LinearGradient? = null
+    private var horizonGlowShader: RadialGradient? = null
+    private var cachedSkyWidth = -1
+    private var cachedSkyHeight = -1
+    private var cachedSkyKind = -1
+    private var cachedSkyDaylight = false
+
     private var gravitySensor: Sensor? = null
+    private var sensorsRegistered = false
 
     @Size(2)
     private var canvasSize = IntArray(2)
@@ -68,9 +91,10 @@ class MaterialPainterView(
     @FloatRange(from = 0.0)
     var scrollRate = 0f
         set(value) {
+            if (field == value) return
             field = value
 
-            if (lastScrollRate >= 1 && field < 1) {
+            if (drawable && ((lastScrollRate >= 1f && field < 1f) || (!animatable && (field < 1f || lastScrollRate < 1f)))) {
                 postInvalidate()
             }
         }
@@ -87,8 +111,7 @@ class MaterialPainterView(
                 return
             }
 
-            context.sensorManager?.unregisterListener(mGravityListener, gravitySensor)
-            orientationListener.disable()
+            unregisterSensors()
         }
 
     private var hasDrawn = false
@@ -114,8 +137,8 @@ class MaterialPainterView(
                 val aY = ev.values[1]
                 val aZ = ev.values[2]
 
-                val g2D = sqrt((aX * aX + aY * aY).toDouble())
-                val g3D = sqrt((aX * aX + aY * aY + aZ * aZ).toDouble())
+                val g2D = sqrt((aX * aX + aY * aY).toDouble()).coerceAtLeast(1e-6)
+                val g3D = sqrt((aX * aX + aY * aY + aZ * aZ).toDouble()).coerceAtLeast(1e-6)
 
                 val cos2D = 1.0.coerceAtMost(aY / g2D).coerceAtLeast(-1.0)
                 val cos3D = 1.0.coerceAtMost(g2D / g3D).coerceAtLeast(-1.0)
@@ -200,27 +223,46 @@ class MaterialPainterView(
         scrollRate = currentScrollRate
         mDeviceOrientation = DeviceOrientation.TOP
 
-        background = getWeatherBackgroundDrawable(weatherKind, daylight)
+        background = if (isOriginStyle) {
+            null
+        } else {
+            getWeatherBackgroundDrawable(weatherKind, daylight)
+        }
     }
 
+    @JvmOverloads
     fun update(
         @WeatherKindRule weatherKind: Int,
         daylight: Boolean,
         gravitySensorEnabled: Boolean,
         animate: Boolean,
+        originStyle: Boolean = this.isOriginStyle,
     ) {
         this.weatherKind = weatherKind
         this.daylight = daylight
         this.gravitySensorEnabled = gravitySensorEnabled
         this.animatable = animate
+        this.isOriginStyle = originStyle
+        cachedSkyKind = -1
+
+        syncSensors()
 
         if (drawable) {
-            setWeatherImplementor()
+            ensureWeatherImplementor()
             setIntervalComputer()
             postInvalidate()
         }
 
-        background = getWeatherBackgroundDrawable(weatherKind, daylight)
+        background = if (isOriginStyle) {
+            null
+        } else {
+            getWeatherBackgroundDrawable(weatherKind, daylight)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        drawable = false
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -233,7 +275,7 @@ class MaterialPainterView(
             if (canvasSize[0] != width || canvasSize[1] != height) {
                 canvasSize[0] = width
                 canvasSize[1] = height
-                setWeatherImplementor()
+                ensureWeatherImplementor()
             }
         }
     }
@@ -243,6 +285,10 @@ class MaterialPainterView(
     // maybe use TextureView/SurfaceView or save to bitmap?
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+
+        if (isOriginStyle) {
+            drawOriginSkyBackdrop(canvas)
+        }
 
         if (intervalComputer == null || rotators == null || impl == null) {
             return
@@ -293,26 +339,51 @@ class MaterialPainterView(
         }
         lastScrollRate = scrollRate
 
+        if (!animatable && hasDrawn) {
+            return
+        }
+
         postInvalidate()
     }
 
     private fun resetDrawer() {
-        rotation2D = 0f
-        rotation3D = 0f
+        syncSensors()
 
-        context.sensorManager?.registerListener(
-            mGravityListener,
-            gravitySensor,
-            SensorManager.SENSOR_DELAY_FASTEST
-        )
-
-        if (orientationListener.canDetectOrientation()) {
-            orientationListener.enable()
-        }
-
-        setWeatherImplementor()
+        ensureWeatherImplementor()
         setIntervalComputer()
         postInvalidate()
+    }
+
+    private fun syncSensors() {
+        if (drawable && gravitySensorEnabled && animatable) {
+            gravitySensor?.let { sensor ->
+                if (!sensorsRegistered) {
+                    context.sensorManager?.registerListener(
+                        mGravityListener,
+                        sensor,
+                        SensorManager.SENSOR_DELAY_GAME
+                    )
+                    if (orientationListener.canDetectOrientation()) {
+                        orientationListener.enable()
+                    }
+                    sensorsRegistered = true
+                }
+            }
+        } else {
+            unregisterSensors()
+        }
+    }
+
+    private fun unregisterSensors() {
+        if (sensorsRegistered) {
+            context.sensorManager?.unregisterListener(mGravityListener, gravitySensor)
+            orientationListener.disable()
+            sensorsRegistered = false
+        }
+        if (!gravitySensorEnabled || !animatable) {
+            rotation2D = 0f
+            rotation3D = 0f
+        }
     }
 
     private fun getWeatherBackgroundDrawable(
@@ -324,14 +395,73 @@ class MaterialPainterView(
         null
     )
 
-    private fun setWeatherImplementor() {
+    private fun drawOriginSkyBackdrop(canvas: Canvas) {
+        val w = width.coerceAtLeast(canvasSize[0]).coerceAtLeast(1)
+        val h = height.coerceAtLeast(canvasSize[1]).coerceAtLeast(1)
+        if (skyLinearShader == null ||
+            cachedSkyWidth != w ||
+            cachedSkyHeight != h ||
+            cachedSkyKind != weatherKind ||
+            cachedSkyDaylight != daylight
+        ) {
+            val spec = OriginAtmosphericPalette.getSpec(weatherKind, daylight)
+            skyLinearShader = LinearGradient(
+                0f,
+                0f,
+                0f,
+                h.toFloat(),
+                intArrayOf(spec.skyTop, spec.skyMid, spec.skyBottom),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            val midGlow = ColorUtils.setAlphaComponent(
+                spec.horizonGlow,
+                (Color.alpha(spec.horizonGlow) * 0.35f).toInt()
+            )
+            horizonGlowShader = RadialGradient(
+                w * 0.5f,
+                h * 0.44f,
+                (maxOf(w, h) * 0.92f).coerceAtLeast(1f),
+                intArrayOf(spec.horizonGlow, midGlow, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            skyPaint.shader = skyLinearShader
+            horizonGlowPaint.shader = horizonGlowShader
+            cachedSkyWidth = w
+            cachedSkyHeight = h
+            cachedSkyKind = weatherKind
+            cachedSkyDaylight = daylight
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), skyPaint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), horizonGlowPaint)
+    }
+
+    private fun ensureWeatherImplementor() {
+        if (impl != null &&
+            implWeatherKind == weatherKind &&
+            implDaylight == daylight &&
+            implAnimatable == animatable &&
+            implOriginStyle == isOriginStyle &&
+            implWidth == canvasSize[0] &&
+            implHeight == canvasSize[1]
+        ) {
+            return
+        }
         hasDrawn = false
+        implWeatherKind = weatherKind
+        implDaylight = daylight
+        implAnimatable = animatable
+        implOriginStyle = isOriginStyle
+        implWidth = canvasSize[0]
+        implHeight = canvasSize[1]
         impl = WeatherImplementorFactory.getWeatherImplementor(
             context,
             weatherKind,
             daylight,
             canvasSize,
-            animatable
+            animatable,
+            isOriginStyle
         )
         rotators = arrayOf(
             DelayRotateController(

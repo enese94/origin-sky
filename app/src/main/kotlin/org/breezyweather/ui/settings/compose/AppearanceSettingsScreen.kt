@@ -38,9 +38,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -61,6 +63,7 @@ import org.breezyweather.common.extensions.toBitmap
 import org.breezyweather.common.extensions.uiModeManager
 import org.breezyweather.common.options.DarkMode
 import org.breezyweather.common.options.DarkModeLocation
+import org.breezyweather.common.options.appearance.OriginGlassStyle
 import org.breezyweather.common.utils.helpers.IntentHelper
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.composables.AlertDialogLink
@@ -76,6 +79,7 @@ import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceViewWithCard
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
 import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
 import org.breezyweather.ui.settings.preference.listPreferenceItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
@@ -91,6 +95,8 @@ fun AppearanceSettingsScreen(
     onNavigateTo: (route: String) -> Unit,
     onNavigateBack: () -> Unit,
     darkMode: DarkMode,
+    originGlassStyle: OriginGlassStyle,
+    updateWidgetIfNecessary: (Context) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
@@ -137,6 +143,27 @@ fun AppearanceSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.settings_appearance_section_theme)
+            listPreferenceItem(R.string.settings_appearance_glass_style_title) { id ->
+                val valueArray = stringArrayResource(R.array.origin_glass_style_values)
+                val nameArray = stringArrayResource(R.array.origin_glass_styles)
+                ListPreferenceViewWithCard(
+                    title = stringResource(id),
+                    summary = { ctx, value ->
+                        val style = OriginGlassStyle.getInstance(value)
+                        "${ctx.getString(style.nameId)} · ${ctx.getString(style.summaryId)}"
+                    },
+                    selectedKey = originGlassStyle.id,
+                    valueArray = valueArray,
+                    nameArray = nameArray,
+                    isFirst = true,
+                    onValueChanged = { newValue ->
+                        SettingsManager.getInstance(context).originGlassStyle =
+                            OriginGlassStyle.getInstance(newValue)
+                        updateWidgetIfNecessary(context)
+                    }
+                )
+            }
+            smallSeparatorItem()
             listPreferenceItem(R.string.settings_appearance_dark_mode_title) { id ->
                 val valueArray = stringArrayResource(R.array.dark_mode_values)
                 val nameArray = stringArrayResource(R.array.dark_modes).mapIndexed { index, string ->
@@ -184,7 +211,7 @@ fun AppearanceSettingsScreen(
                     selectedKey = darkMode.id,
                     valueArray = valueArray,
                     nameArray = nameArray,
-                    isFirst = true,
+                    isFirst = false,
                     withState = false,
                     onValueChanged = {
                         val newDarkMode = DarkMode.getInstance(it)

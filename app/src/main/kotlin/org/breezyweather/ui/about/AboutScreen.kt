@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.dimensionResource
@@ -59,7 +60,6 @@ import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
 import org.breezyweather.background.updater.interactor.GetApplicationRelease
-import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.plus
 import org.breezyweather.common.extensions.withIOContext
 import org.breezyweather.common.extensions.withUIContext
@@ -76,6 +76,7 @@ import org.breezyweather.ui.common.widgets.insets.bottomInsetItem
 import org.breezyweather.ui.settings.preference.SmallSeparatorItem
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
 import org.breezyweather.ui.theme.compose.themeRipple
+import java.util.Locale
 
 internal class AboutAppLinkItem(
     @DrawableRes val iconId: Int,
@@ -95,12 +96,13 @@ internal fun AboutScreen(
 
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales.get(0)
 
     val uriHandler = LocalUriHandler.current
     val linkToOpen = rememberSaveable { mutableStateOf("") }
     val dialogLinkOpenState = rememberSaveable { mutableStateOf(false) }
 
-    val locale = context.currentLocale
     val language = locale.language
     val languageWithCountry = locale.language + (if (!locale.country.isNullOrEmpty()) "_r" + locale.country else "")
     var filteredTranslators = appTranslators.filter {
@@ -172,6 +174,11 @@ internal fun AboutScreen(
             )
         }
     ) {
+        val notificationUpdateAvailable = stringResource(R.string.notification_app_update_available)
+        val actionDownload = stringResource(R.string.action_download)
+        val aboutNoNewUpdates = stringResource(R.string.about_no_new_updates)
+        val aboutUpdateCheckEol = stringResource(R.string.about_update_check_eol)
+
         LazyColumn(
             modifier = Modifier.fillMaxHeight(),
             contentPadding = it.plus(
@@ -181,6 +188,7 @@ internal fun AboutScreen(
             item {
                 Header()
             }
+
             if (isUpdateCheckerEnabled) {
                 item {
                     AboutAppLink(
@@ -231,10 +239,8 @@ internal fun AboutScreen(
                                                 ) {
                                                     is GetApplicationRelease.Result.NewUpdate -> {
                                                         SnackbarHelper.showSnackbar(
-                                                            context.getString(
-                                                                R.string.notification_app_update_available
-                                                            ),
-                                                            context.getString(R.string.action_download)
+                                                            notificationUpdateAvailable,
+                                                            actionDownload
                                                         ) {
                                                             uriHandler.openUri(result.release.releaseLink)
                                                         }
@@ -242,15 +248,13 @@ internal fun AboutScreen(
 
                                                     is GetApplicationRelease.Result.NoNewUpdate -> {
                                                         SnackbarHelper.showSnackbar(
-                                                            context.getString(R.string.about_no_new_updates)
+                                                            aboutNoNewUpdates
                                                         )
                                                     }
 
                                                     is GetApplicationRelease.Result.OsTooOld -> {
                                                         SnackbarHelper.showSnackbar(
-                                                            context.getString(
-                                                                R.string.about_update_check_eol
-                                                            )
+                                                            aboutUpdateCheckEol
                                                         )
                                                     }
 
@@ -402,11 +406,15 @@ private fun Header() {
 
 @Composable
 private fun SectionTitle(title: String) {
+    val isOrigin = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     Text(
         text = title,
-        modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin)),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium
+        modifier = Modifier.padding(
+            horizontal = if (isOrigin) 20.dp else dimensionResource(R.dimen.normal_margin),
+            vertical = if (isOrigin) 8.dp else dimensionResource(R.dimen.normal_margin)
+        ),
+        color = if (isOrigin) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = if (isOrigin) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
     )
 }
 

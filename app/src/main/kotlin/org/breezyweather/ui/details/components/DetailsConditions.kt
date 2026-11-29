@@ -16,10 +16,13 @@
 
 package org.breezyweather.ui.details.components
 
+import android.content.res.Configuration
 import android.view.View
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,9 +31,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Check
@@ -56,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
@@ -87,10 +94,11 @@ import kotlinx.coroutines.launch
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
+import org.breezyweather.common.extensions.formatMeasureCompose
+import org.breezyweather.common.extensions.formatTimeCompose
 import org.breezyweather.common.extensions.getCalendarMonth
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
-import org.breezyweather.common.extensions.isLandscape
 import org.breezyweather.common.extensions.roundDownToNearestMultiplier
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toBitmap
@@ -110,6 +118,7 @@ import org.breezyweather.unit.temperature.Temperature.Companion.deciCelsius
 import org.breezyweather.unit.temperature.TemperatureUnit
 import org.breezyweather.unit.temperature.toTemperature
 import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -124,7 +133,9 @@ fun DetailsConditions(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val temperatureUnit = remember {
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
+    val temperatureUnit = remember(context) {
         SettingsManager.getInstance(context).getTemperatureUnit(context)
     }
     val mappedValues = remember(hourlyList, selectedChart) {
@@ -194,6 +205,10 @@ fun DetailsConditions(
 
     val tooltipState = rememberTooltipState(isPersistent = true)
     val coroutineScope = rememberCoroutineScope()
+    val heatingPrefix = stringResource(R.string.temperature_degree_day_heating) +
+        stringResource(R.string.colon_separator)
+    val coolingPrefix = stringResource(R.string.temperature_degree_day_cooling) +
+        stringResource(R.string.colon_separator)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -281,10 +296,24 @@ fun DetailsConditions(
         }
         // TODO: Make a better design for degree day
         if (daily.degreeDay?.isValid == true) {
+            // Pre-compute degree day content descriptions to avoid composable calls in clearAndSetSemantics
+            val heatingContentDesc = daily.degreeDay?.heating?.let {
+                heatingPrefix +
+                    it.toDoubleDeviation(temperatureUnit)
+                        .toTemperature(temperatureUnit)
+                        .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+            }
+            val coolingContentDesc = daily.degreeDay?.cooling?.let {
+                coolingPrefix +
+                    it.toDoubleDeviation(temperatureUnit)
+                        .toTemperature(temperatureUnit)
+                        .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+            }
+
             item {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            if ((daily.degreeDay!!.heating?.value ?: 0) > 0) {
+            if ((daily.degreeDay?.heating?.value ?: 0) > 0) {
                 item {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -299,16 +328,12 @@ fun DetailsConditions(
                             headlineText = stringResource(R.string.temperature_degree_day_heating),
                             supportingText = daily.degreeDay!!.heating!!.toDoubleDeviation(temperatureUnit)
                                 .toTemperature(temperatureUnit)
-                                .formatMeasure(context, temperatureUnit),
+                                .formatMeasure(LocalContext.current, temperatureUnit),
                             icon = R.drawable.ic_mode_heat,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {}
                                 .clearAndSetSemantics {
-                                    contentDescription = context.getString(R.string.temperature_degree_day_heating) +
-                                        context.getString(R.string.colon_separator) +
-                                        daily.degreeDay!!.heating!!.toDoubleDeviation(temperatureUnit)
-                                            .toTemperature(temperatureUnit)
-                                            .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+                                    contentDescription = heatingContentDesc ?: ""
                                 }
                                 .clickable {
                                     coroutineScope.launch {
@@ -319,7 +344,7 @@ fun DetailsConditions(
                         )
                     }
                 }
-            } else if ((daily.degreeDay!!.cooling?.value ?: 0) > 0) {
+            } else if ((daily.degreeDay?.cooling?.value ?: 0) > 0) {
                 item {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -334,16 +359,12 @@ fun DetailsConditions(
                             headlineText = stringResource(R.string.temperature_degree_day_cooling),
                             supportingText = daily.degreeDay!!.cooling!!.toDoubleDeviation(temperatureUnit)
                                 .toTemperature(temperatureUnit)
-                                .formatMeasure(context, temperatureUnit),
+                                .formatMeasure(LocalContext.current, temperatureUnit),
                             icon = R.drawable.ic_mode_cool,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {}
                                 .clearAndSetSemantics {
-                                    contentDescription = context.getString(R.string.temperature_degree_day_cooling) +
-                                        context.getString(R.string.colon_separator) +
-                                        daily.degreeDay!!.heating!!.toDoubleDeviation(temperatureUnit)
-                                            .toTemperature(temperatureUnit)
-                                            .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+                                    contentDescription = coolingContentDesc ?: ""
                                 }
                                 .clickable {
                                     coroutineScope.launch {
@@ -416,13 +437,14 @@ fun TemperatureHeader(
     normals: Normals?,
     temperatureUnit: TemperatureUnit,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     activeItem?.let {
         WeatherConditionItem(
             header = {
                 TextFixedHeight(
-                    text = it.first.getFormattedTime(location, context, context.is12Hour),
+                    text = it.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -441,7 +463,7 @@ fun TemperatureHeader(
         daily,
         showRealTemp,
         normals,
-        daily.date.getCalendarMonth(location).getDisplayName(context.currentLocale),
+        daily.date.getCalendarMonth(location).getDisplayName(locale),
         temperatureUnit
     )
 }
@@ -451,38 +473,50 @@ private fun TemperatureSwitcher(
     onRealTempSwitch: (Boolean) -> Unit,
     showRealTemp: Boolean,
 ) {
+    val trackColor = Color(0x16FFFFFF)
     Row(
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(trackColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        ToggleButton(
-            checked = showRealTemp,
-            onCheckedChange = { onRealTempSwitch(true) },
-            modifier = Modifier.weight(1f),
-            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (showRealTemp) Color(0x2EFFFFFF) else Color.Transparent)
+                .clickable { onRealTempSwitch(true) }
+                .padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (showRealTemp) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.settings_enabled)
-                )
-                Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-            }
-            Text(stringResource(R.string.temperature_real))
+            Text(
+                text = stringResource(R.string.temperature_real),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (showRealTemp) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = if (showRealTemp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
         }
-        ToggleButton(
-            checked = !showRealTemp,
-            onCheckedChange = { onRealTempSwitch(false) },
-            modifier = Modifier.weight(1f),
-            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (!showRealTemp) Color(0x2EFFFFFF) else Color.Transparent)
+                .clickable { onRealTempSwitch(false) }
+                .padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (!showRealTemp) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.settings_enabled)
-                )
-                Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-            }
-            Text(stringResource(R.string.temperature_feels_like))
+            Text(
+                text = stringResource(R.string.temperature_feels_like),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (!showRealTemp) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = if (!showRealTemp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
         }
     }
 }
@@ -562,7 +596,20 @@ private fun WeatherConditionItem(
     temperatureUnit: TemperatureUnit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = currentLocale()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Note: LocalConfiguration.current.orientation is safe to use (not a resource call)
+
+    // Pre-compute content descriptions to avoid composable calls in clearAndSetSemantics
+    // Use non-composable formatMeasure with Context to avoid @Composable in remember
     val context = LocalContext.current
+    val tempContentDesc = temperature?.temperature?.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+    val feelsLikeContentDesc = temperature?.feelsLikeTemperature?.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+    val realTempContentDesc = temperature?.temperature?.let {
+        stringResource(R.string.temperature_real) +
+            stringResource(R.string.colon_separator) +
+            it.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -572,17 +619,11 @@ private fun WeatherConditionItem(
             Column {
                 (if (showRealTemp) temperature?.temperature else temperature?.feelsLikeTemperature).let { temp ->
                     TextFixedHeight(
-                        text = temp?.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.NARROW) ?: "",
+                        text = temp?.formatMeasureCompose(locale, temperatureUnit, unitWidth = UnitWidth.NARROW) ?: "",
                         style = MaterialTheme.typography.displaySmall,
                         modifier = Modifier
                             .clearAndSetSemantics {
-                                temp?.let {
-                                    contentDescription = it.formatMeasure(
-                                        context,
-                                        temperatureUnit,
-                                        unitWidth = UnitWidth.LONG
-                                    )
-                                }
+                                contentDescription = if (showRealTemp) (tempContentDesc ?: "") else (feelsLikeContentDesc ?: "")
                             }
                     )
                 }
@@ -591,21 +632,13 @@ private fun WeatherConditionItem(
                         text = temperature?.temperature?.let {
                             stringResource(R.string.temperature_real) +
                                 stringResource(R.string.colon_separator) +
-                                it.formatMeasure(context, temperatureUnit)
+                                it.formatMeasureCompose(locale, temperatureUnit)
                         } ?: "",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .clearAndSetSemantics {
-                                if (temperature?.temperature != null) {
-                                    contentDescription = context.getString(R.string.temperature_real) +
-                                        context.getString(R.string.colon_separator) +
-                                        temperature.temperature!!.formatMeasure(
-                                            context,
-                                            temperatureUnit,
-                                            unitWidth = UnitWidth.LONG
-                                        )
-                                }
+                                contentDescription = realTempContentDesc ?: ""
                             }
                     )
                 } else {
@@ -619,12 +652,12 @@ private fun WeatherConditionItem(
                     )
                 }
             }
-            if (context.isLandscape) {
+            if (isLandscape) {
                 Spacer(Modifier.width(dimensionResource(R.dimen.large_margin)))
                 WeatherCondition(weatherCode, weatherText, isDaytime = isDaytime, animated = animated)
             }
         }
-        if (!context.isLandscape) {
+        if (!isLandscape) {
             Spacer(Modifier.height(dimensionResource(R.dimen.small_margin)))
             WeatherCondition(weatherCode, weatherText, isDaytime = isDaytime, animated = animated)
         }
@@ -642,9 +675,9 @@ fun NormalsDepartureLabel(
     modifier: Modifier = Modifier,
 ) {
     val normal = if (isDaytime) normals?.daytimeTemperature else normals?.nighttimeTemperature
+    val locale = currentLocale()
 
     if (halfDayTemperature != null && normal != null) {
-        val context = LocalContext.current
         val tooltipState = rememberTooltipState(isPersistent = true)
         val coroutineScope = rememberCoroutineScope()
         val departure = remember(halfDayTemperature, normal) {
@@ -688,12 +721,7 @@ fun NormalsDepartureLabel(
                     text = stringResource(R.string.temperature_normals_deviation) +
                         stringResource(R.string.colon_separator) +
                         "" +
-                        departure.toTemperature(temperatureUnit).formatMeasure(
-                            context,
-                            temperatureUnit,
-                            unitWidth = UnitWidth.NARROW,
-                            showSign = true
-                        ),
+                        departure.toTemperature(temperatureUnit).formatMeasure(LocalContext.current, temperatureUnit, unitWidth = UnitWidth.NARROW, showSign = true),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1
                 )
@@ -768,8 +796,9 @@ fun WeatherCondition(
         ) {
             TextFixedHeight(
                 text = weatherText ?: "",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 modifier = Modifier
                     .clickable {
@@ -792,7 +821,8 @@ private fun TemperatureChart(
     temperatureUnit: TemperatureUnit,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val normalShortLabel = stringResource(R.string.temperature_normal_short)
 
     val provider = ResourcesProviderFactory.newInstance
     val step = temperatureUnit.chartStep
@@ -827,6 +857,7 @@ private fun TemperatureChart(
 
     val modelProducer = remember { CartesianChartModelProducer() }
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
+    val context = LocalContext.current
 
     LaunchedEffect(mappedValues, showRealTemp) {
         modelProducer.runTransaction {
@@ -853,6 +884,14 @@ private fun TemperatureChart(
         }
     }
 
+    // Pre-compute formatter - use non-composable formatMeasure to avoid @Composable calls in remember blocks
+    val endAxisFormatter = remember(locale, temperatureUnit) {
+        { value: Double ->
+            value.toTemperature(temperatureUnit)
+                .format(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW, locale = locale)
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -870,10 +909,7 @@ private fun TemperatureChart(
                 }
             }
         },
-        endAxisValueFormatter = { _, value, _ ->
-            value.toTemperature(temperatureUnit)
-                .formatMeasure(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW)
-        },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -902,13 +938,13 @@ private fun TemperatureChart(
                 it.daytimeTemperature?.let { normal ->
                     put(
                         normal.toDouble(temperatureUnit),
-                        context.getString(R.string.temperature_normal_short)
+                        normalShortLabel
                     )
                 }
                 it.nighttimeTemperature?.let { normal ->
                     put(
                         normal.toDouble(temperatureUnit),
-                        context.getString(R.string.temperature_normal_short)
+                        normalShortLabel
                     )
                 }
             }

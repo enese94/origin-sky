@@ -16,11 +16,16 @@
 
 package org.breezyweather.ui.common.charts.compose
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -29,9 +34,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originGlassSurface
 import breezyweather.domain.location.model.Location
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.Axis
@@ -133,6 +145,8 @@ fun BreezyLineChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener? = null,
 ) {
     val context = LocalContext.current
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val originColors = OriginTheme.colors
 
     val isTrendHorizontalLinesEnabled = SettingsManager.getInstance(context).isTrendHorizontalLinesEnabled
 
@@ -147,10 +161,42 @@ fun BreezyLineChart(
         minY = minY,
         maxY = maxY
     )
-    val lineColor = Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
-    val labelColor = colorResource(
-        if (ThemeManager.isLightTheme(context, location)) R.color.colorTextGrey else R.color.colorTextGrey2nd
-    )
+    val lineColor = if (isOrigin) {
+        originColors.glassDivider
+    } else {
+        Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+    }
+    val guidelineColor = if (isOrigin) {
+        originColors.glassDivider.copy(alpha = 0.65f)
+    } else {
+        lineColor
+    }
+    val verticalGuidelineColor = if (isOrigin) {
+        originColors.glassDivider.copy(alpha = 0.28f)
+    } else {
+        lineColor
+    }
+    val labelColor = if (isOrigin) {
+        originColors.onGlassMuted
+    } else {
+        colorResource(
+            if (ThemeManager.isLightTheme(context, location)) R.color.colorTextGrey else R.color.colorTextGrey2nd
+        )
+    }
+    val axisLabelStyle = if (isOrigin) {
+        TextStyle(
+            color = labelColor,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontFeatureSettings = "tnum"
+        )
+    } else {
+        TextStyle(color = labelColor)
+    }
+    val strokeThickness = if (isOrigin) ORIGIN_LINE_THICKNESS_DP.dp else LINE_THICKNESS_DP.dp
+    val areaAlpha = if (isOrigin) 0.22f else 0.5f
+
     val marker = rememberDefaultCartesianMarker(
         label = if (markerFormatter == null) {
             // TODO: Report upstream to have a way to hide it
@@ -162,27 +208,48 @@ fun BreezyLineChart(
         } else {
             rememberTextComponent(
                 style = TextStyle(
-                    color = Color(context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary)),
+                    color = if (isOrigin) {
+                        originColors.onGlassPrimary
+                    } else {
+                        Color(context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary))
+                    },
+                    fontSize = if (isOrigin) 11.5.sp else 12.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
                     textAlign = TextAlign.Center
                 ),
                 background = rememberShapeComponent(
-                    fill = Fill(Color(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))),
+                    fill = Fill(
+                        if (isOrigin) {
+                            originColors.glassSurfaceElevated
+                        } else {
+                            Color(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
+                        }
+                    ),
                     shape = RoundedCornerShape(50),
-                    shadows = listOf(
-                        Shadow(
-                            radius = LABEL_BACKGROUND_SHADOW_RADIUS_DP.dp,
-                            spread = LABEL_BACKGROUND_SHADOW_SPREAD_DP.dp
+                    shadows = if (isOrigin) {
+                        emptyList()
+                    } else {
+                        listOf(
+                            Shadow(
+                                radius = LABEL_BACKGROUND_SHADOW_RADIUS_DP.dp,
+                                spread = LABEL_BACKGROUND_SHADOW_SPREAD_DP.dp
+                            )
                         )
-                    )
+                    }
                 ),
                 padding = Insets(
-                    dimensionResource(R.dimen.normal_margin),
-                    dimensionResource(R.dimen.small_margin)
+                    if (isOrigin) 10.dp else dimensionResource(R.dimen.normal_margin),
+                    if (isOrigin) 4.dp else dimensionResource(R.dimen.small_margin)
                 ),
                 minWidth = TextComponent.MinWidth.fixed(40.dp)
             )
         },
-        guideline = rememberLineComponent(fill = Fill(labelColor)),
+        guideline = rememberLineComponent(
+            fill = Fill(if (isOrigin) originColors.onGlassMuted.copy(alpha = 0.55f) else labelColor),
+            thickness = if (isOrigin) 0.9.dp else 1.dp
+        ),
         valueFormatter = markerFormatter ?: remember {
             DefaultCartesianMarker.ValueFormatter.default(colorCode = false)
         }
@@ -209,25 +276,14 @@ fun BreezyLineChart(
         }
     }
 
-    CartesianChartHost(
-        rememberCartesianChart(
-            rememberLineCartesianLayer(
-                LineCartesianLayer.LineProvider.series(
-                    colors.mapIndexed { index, colorList ->
-                        LineCartesianLayer.rememberLine(
-                            fill = LineCartesianLayer.LineFill.colorScale(
-                                if (context.isRtl) {
-                                    Axis.Position.Vertical.Start
-                                } else {
-                                    Axis.Position.Vertical.End
-                                }
-                            ) {
-                                colorList.entries.forEach {
-                                    it.value at it.key
-                                }
-                            },
-                            areaFill = if (index == 0) {
-                                LineCartesianLayer.AreaFill.colorScale(
+    val chartHost: @Composable (Modifier) -> Unit = { hostModifier ->
+        CartesianChartHost(
+            rememberCartesianChart(
+                rememberLineCartesianLayer(
+                    LineCartesianLayer.LineProvider.series(
+                        colors.mapIndexed { index, colorList ->
+                            LineCartesianLayer.rememberLine(
+                                fill = LineCartesianLayer.LineFill.colorScale(
                                     if (context.isRtl) {
                                         Axis.Position.Vertical.Start
                                     } else {
@@ -235,78 +291,134 @@ fun BreezyLineChart(
                                     }
                                 ) {
                                     colorList.entries.forEach {
-                                        Color(
-                                            ColorUtils.setAlphaComponent(it.value.toArgb(), (255 * 0.5).roundToInt())
-                                        ) at it.key
+                                        it.value at it.key
                                     }
+                                },
+                                areaFill = if (index == 0) {
+                                    LineCartesianLayer.AreaFill.colorScale(
+                                        if (context.isRtl) {
+                                            Axis.Position.Vertical.Start
+                                        } else {
+                                            Axis.Position.Vertical.End
+                                        }
+                                    ) {
+                                        colorList.entries.forEach {
+                                            Color(
+                                                ColorUtils.setAlphaComponent(
+                                                    it.value.toArgb(),
+                                                    (255 * areaAlpha).roundToInt()
+                                                )
+                                            ) at it.key
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                stroke = LineCartesianLayer.LineStroke.Continuous(strokeThickness),
+                                interpolator = if (isOrigin) {
+                                    LineCartesianLayer.Interpolator.cubic(curvature = 0.35f)
+                                } else {
+                                    LineCartesianLayer.Interpolator.Sharp
                                 }
-                            } else {
-                                null
-                            },
-                            stroke = LineCartesianLayer.LineStroke.Continuous(LINE_THICKNESS_DP.dp)
-                        )
+                            )
+                        }
+                    ),
+                    rangeProvider = cartesianLayerRangeProvider
+                ),
+                endAxis = VerticalAxis.rememberEnd(
+                    line = if (isOrigin) null else rememberAxisLineComponent(fill = Fill(lineColor)),
+                    label = rememberAxisLabelComponent(
+                        style = axisLabelStyle,
+                        margins = if (isOrigin) Insets(start = 6.dp) else Insets.Zero
+                    ),
+                    valueFormatter = endAxisValueFormatter,
+                    tick = if (isOrigin) null else rememberAxisTickComponent(fill = Fill(lineColor)),
+                    guideline = rememberAxisGuidelineComponent(
+                        fill = Fill(guidelineColor),
+                        thickness = if (isOrigin) 0.6.dp else 1.dp
+                    ),
+                    itemPlacer = endAxisItemPlacer
+                ),
+                bottomAxis = HorizontalAxis.rememberBottom(
+                    line = rememberAxisLineComponent(
+                        fill = Fill(lineColor),
+                        thickness = if (isOrigin) 0.8.dp else 1.dp
+                    ),
+                    label = rememberAxisLabelComponent(
+                        style = axisLabelStyle,
+                        margins = if (isOrigin) Insets(top = 4.dp) else Insets.Zero
+                    ),
+                    valueFormatter = timeValueFormatter,
+                    tick = if (isOrigin) null else rememberAxisTickComponent(fill = Fill(lineColor)),
+                    guideline = rememberAxisGuidelineComponent(
+                        fill = Fill(verticalGuidelineColor),
+                        thickness = if (isOrigin) 0.6.dp else 1.dp
+                    ),
+                    itemPlacer = remember {
+                        TimeHorizontalAxisItemPlacer(startingDate, location.timeZone)
                     }
                 ),
-                rangeProvider = cartesianLayerRangeProvider
-            ),
-            endAxis = VerticalAxis.rememberEnd(
-                line = rememberAxisLineComponent(fill = Fill(lineColor)),
-                label = rememberAxisLabelComponent(style = TextStyle(color = labelColor)),
-                valueFormatter = endAxisValueFormatter,
-                tick = rememberAxisTickComponent(fill = Fill(lineColor)),
-                guideline = rememberAxisGuidelineComponent(fill = Fill(lineColor)),
-                itemPlacer = endAxisItemPlacer
-            ),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                line = rememberAxisLineComponent(fill = Fill(lineColor)),
-                label = rememberAxisLabelComponent(style = TextStyle(color = labelColor)),
-                valueFormatter = timeValueFormatter,
-                tick = rememberAxisTickComponent(fill = Fill(lineColor)),
-                guideline = rememberAxisGuidelineComponent(fill = Fill(lineColor)),
-                itemPlacer = remember {
-                    TimeHorizontalAxisItemPlacer(startingDate, location.timeZone)
-                }
-            ),
-            topAxis = topAxisValueFormatter?.let {
-                HorizontalAxis.rememberTop(
-                    line = rememberAxisLineComponent(fill = Fill(lineColor)),
-                    label = rememberAxisLabelComponent(style = TextStyle(color = labelColor)),
-                    valueFormatter = it,
-                    tick = null,
-                    guideline = null,
-                    itemPlacer = topAxisItemPlacer,
-                    size = topAxisSize
-                )
-            },
-            persistentMarkers = topIconMarker?.let { iconMarker ->
-                { _ -> topIconValues.forEach { iconMarker at it } }
-            },
-            decorations = if (isTrendHorizontalLinesEnabled) {
-                trendHorizontalLines.entries.map { line ->
-                    HorizontalLine(
-                        y = { line.key },
-                        verticalLabelPosition = Position.Vertical.Bottom,
-                        line = rememberLineComponent(fill = Fill(lineColor)),
-                        labelComponent = rememberTextComponent(style = TextStyle(color = labelColor)),
-                        label = { line.value }
+                topAxis = topAxisValueFormatter?.let {
+                    HorizontalAxis.rememberTop(
+                        line = if (isOrigin) null else rememberAxisLineComponent(fill = Fill(lineColor)),
+                        label = rememberAxisLabelComponent(style = axisLabelStyle),
+                        valueFormatter = it,
+                        tick = null,
+                        guideline = null,
+                        itemPlacer = topAxisItemPlacer,
+                        size = topAxisSize
                     )
-                }
-            } else {
-                emptyList()
-            },
-            marker = marker,
-            markerVisibilityListener = markerVisibilityListener,
-            markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
-        ),
-        modelProducer = modelProducer,
-        modifier = modifier
-            .height(max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4)).dp),
-        scrollState = rememberVicoScrollState(scrollEnabled = false),
-        animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
-    )
+                },
+                persistentMarkers = topIconMarker?.let { iconMarker ->
+                    { _ -> topIconValues.forEach { iconMarker at it } }
+                },
+                decorations = if (isTrendHorizontalLinesEnabled) {
+                    trendHorizontalLines.entries.map { line ->
+                        HorizontalLine(
+                            y = { line.key },
+                            verticalLabelPosition = Position.Vertical.Bottom,
+                            line = rememberLineComponent(
+                                fill = Fill(guidelineColor),
+                                thickness = if (isOrigin) 0.7.dp else 1.dp
+                            ),
+                            labelComponent = rememberTextComponent(style = axisLabelStyle),
+                            label = { line.value }
+                        )
+                    }
+                } else {
+                    emptyList()
+                },
+                marker = marker,
+                markerVisibilityListener = markerVisibilityListener,
+                markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
+            ),
+            modelProducer = modelProducer,
+            modifier = hostModifier
+                .height(max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp),
+            scrollState = rememberVicoScrollState(scrollEnabled = false),
+            animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
+        )
+    }
+
+    if (isOrigin) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .originGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    role = OriginGlassSurfaceRole.CHART_PLATE
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            chartHost(Modifier.fillMaxWidth())
+        }
+    } else {
+        chartHost(modifier)
+    }
 }
 
 private const val LINE_CHART_HEIGHT_MIN_DP = 100
 private const val LINE_THICKNESS_DP = 5f
+private const val ORIGIN_LINE_THICKNESS_DP = 2.2f
 private const val LABEL_BACKGROUND_SHADOW_RADIUS_DP = 4
 private const val LABEL_BACKGROUND_SHADOW_SPREAD_DP = 2

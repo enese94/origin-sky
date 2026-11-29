@@ -82,14 +82,18 @@ class TimeTopAxisItemPlacer(
     ): List<Double> {
         // Can be 23, 24 or 25 hours
         val nbHoursDisplayed = (context.ranges.maxX - context.ranges.minX).milliseconds.inWholeHours
+        if (nbHoursDisplayed <= 0L || maxLabelWidth <= 0f || context.layerBounds.width <= 0f) {
+            return emptyList()
+        }
         // Divide layer width by max label width to know how many labels can fit. For example 16
-        val maxLabelsThatCanFit = floor(context.layerBounds.width.div(maxLabelWidth))
+        val maxLabelsThatCanFit = floor(context.layerBounds.width / maxLabelWidth).coerceAtLeast(1f)
         // If there are 16 labels that can fit in a 24-hour chart, then a minimum of 2 hours is needed between hours
-        val hoursToSkip = ceil(nbHoursDisplayed.div(maxLabelsThatCanFit)).coerceAtLeast(0f).toInt()
+        val hoursToSkip = ceil(nbHoursDisplayed / maxLabelsThatCanFit).coerceAtLeast(1f).toInt()
 
-        val firstDisplayableLabel = (context.ranges.minX.milliseconds + (hoursToSkip - 1).coerceAtLeast(1).hours)
+        val stepSkip = (hoursToSkip - 1).coerceAtLeast(1)
+        val firstDisplayableLabel = (context.ranges.minX.milliseconds + stepSkip.hours)
             .inWholeMilliseconds
-        val lastDisplayableLabel = (context.ranges.maxX.milliseconds - (hoursToSkip - 1).coerceAtLeast(1).hours)
+        val lastDisplayableLabel = (context.ranges.maxX.milliseconds - stepSkip.hours)
             .inWholeMilliseconds
 
         val labelsToDisplay = mutableListOf<Double>()

@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -65,9 +66,9 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
+import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.getColorResource
 import org.breezyweather.common.extensions.getFormattedTime
-import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.toDate
 import org.breezyweather.common.options.appearance.DetailScreen
 import org.breezyweather.common.utils.UnitUtils
@@ -177,11 +178,12 @@ fun UVHeader(
     activeItem: Pair<Date, UV>?,
     defaultValue: Pair<Date, UV>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         UVItem(
-            header = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+            header = activeItem.first.getFormattedTime(location, locale, is12Hour),
             uV = activeItem.second
         )
     } else if (daily.uV?.isValid == true) {
@@ -191,7 +193,7 @@ fun UVHeader(
         )
     } else {
         UVItem(
-            header = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour),
+            header = defaultValue?.first?.getFormattedTime(location, locale, is12Hour),
             uV = defaultValue?.second
         )
     }
@@ -204,6 +206,7 @@ private fun UVItem(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     Row(
         horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
         verticalAlignment = Alignment.CenterVertically,
@@ -225,7 +228,7 @@ private fun UVItem(
             TextFixedHeight(
                 text = buildAnnotatedString {
                     uV?.index?.let {
-                        append(it.format(decimals = 1, locale = context.currentLocale))
+                        append(it.format(decimals = 1, locale = locale))
                         append(" ")
                     }
                     uV?.getLevel(context)?.let {
@@ -253,6 +256,13 @@ private fun UVChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
+    val alertLabel = stringResource(R.string.uv_alert_level)
+    val colorLevel5 = context.getColorResource(R.color.colorLevel_5)
+    val colorLevel4 = context.getColorResource(R.color.colorLevel_4)
+    val colorLevel3 = context.getColorResource(R.color.colorLevel_3)
+    val colorLevel2 = context.getColorResource(R.color.colorLevel_2)
+    val colorLevel1 = context.getColorResource(R.color.colorLevel_1)
 
     val maxY = remember(mappedValues) {
         max(
@@ -275,6 +285,16 @@ private fun UVChart(
         }
     }
 
+    // Pre-compute formatters to avoid composable calls in remember blocks
+    val endAxisFormatter = remember(locale) { { value: Double ->
+        value.roundToInt().format(decimals = 0, locale = locale)
+    } }
+    val topAxisFormatter = remember(mappedValues, locale) { { value: Double ->
+        mappedValues.getOrElse(value.toLong()) { null }?.index?.roundToInt()
+            ?.format(decimals = 0, locale = locale)
+            ?: "-"
+    } }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -283,31 +303,23 @@ private fun UVChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _, value, _ ->
-            value.roundToInt().format(decimals = 0, locale = context.currentLocale)
-        },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
                     19f to Color(255, 255, 255),
-                    11f to context.getColorResource(R.color.colorLevel_5),
-                    10f to context.getColorResource(R.color.colorLevel_4),
-                    7f to context.getColorResource(R.color.colorLevel_3),
-                    5f to context.getColorResource(R.color.colorLevel_2),
-                    2f to context.getColorResource(R.color.colorLevel_1),
+                    11f to colorLevel5,
+                    10f to colorLevel4,
+                    7f to colorLevel3,
+                    5f to colorLevel2,
+                    2f to colorLevel1,
                     0f to Color(110, 110, 110)
                 )
             )
         },
-        topAxisValueFormatter = remember(mappedValues) {
-            { _, value, _ ->
-                mappedValues.getOrElse(value.toLong()) { null }?.index?.roundToInt()
-                    ?.format(decimals = 0, locale = context.currentLocale)
-                    ?: "-"
-            }
-        },
+        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
         trendHorizontalLines = persistentMapOf(
-            UV.UV_INDEX_MIDDLE to context.getString(R.string.uv_alert_level)
+            UV.UV_INDEX_MIDDLE to alertLabel
         ),
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 1.0 }) }, // Every rounded UVI
         markerVisibilityListener = markerVisibilityListener
@@ -320,6 +332,7 @@ fun UVScale(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -351,7 +364,7 @@ fun UVScale(
             }
             UV.uvThresholds.forEachIndexed { index, startingValue ->
                 val endingValue = UV.uvThresholds.getOrElse(index + 1) { null }
-                    ?.let { " – ${(it - 1).format(decimals = 0, locale = context.currentLocale)}" }
+                    ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
                     ?: "+"
                 val uv = UV(index = startingValue.toDouble())
                 Row(
@@ -378,7 +391,7 @@ fun UVScale(
                         )
                     }
                     Text(
-                        "${startingValue.format(decimals = 0, locale = context.currentLocale)}$endingValue",
+                        "${startingValue.format(decimals = 0, locale = locale)}$endingValue",
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1f)
                     )

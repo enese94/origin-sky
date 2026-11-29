@@ -2,6 +2,6 @@
 <resources>
 
     <!-- theme -->
-    <color name="colorSplashScreen">#800000</color>
+    <color name="colorSplashScreen">#F2F6FC</color>
 
 </resources>

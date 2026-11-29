@@ -46,7 +46,7 @@ import kotlinx.coroutines.ensureActive
 import org.breezyweather.BreezyWeather
 import org.breezyweather.background.updater.AppUpdateChecker
 import org.breezyweather.common.bus.EventBus
-import org.breezyweather.common.extensions.createFileInCacheDir
+import org.breezyweather.common.extensions.createFileInCacheLogsDir
 import org.breezyweather.common.extensions.getFormattedDate
 import org.breezyweather.common.extensions.getIsoFormattedDate
 import org.breezyweather.common.extensions.getUriCompat
@@ -63,6 +63,7 @@ import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.Notifications
 import org.breezyweather.remoteviews.presenters.MultiCityWidgetIMP
+import org.breezyweather.remoteviews.presenters.OriginMultiCityWidgetIMP
 import org.breezyweather.sources.RefreshHelper
 import org.breezyweather.sources.SourceManager
 import org.breezyweather.ui.main.utils.RefreshErrorType
@@ -94,7 +95,8 @@ class WeatherUpdateJob @AssistedInject constructor(
     private var locationsToUpdate: List<Location> = mutableListOf()
 
     override suspend fun doWork(): Result {
-        if (tags.contains(WORK_NAME_AUTO)) {
+        val isAutoWork = tags.contains(WORK_NAME_AUTO) || tags.contains(WORK_NAME_AUTO_OPPORTUNISTIC)
+        if (isAutoWork) {
             // Find a running manual worker. If exists, try again later
             if (context.workManager.isRunning(WORK_NAME_MANUAL)) {
                 return Result.retry()
@@ -106,17 +108,21 @@ class WeatherUpdateJob @AssistedInject constructor(
             return Result.retry()
         }
 
-        setForegroundSafely()
+        // Avoid launching a background ForegroundService under Android 12+ auto sync
+        // so vivo OriginOS never flags background execution as high-power FGS abuse
+        if (!isAutoWork || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            setForegroundSafely()
+        }
 
-        // Set the last update time to now
-        SettingsManager.getInstance(context).weatherUpdateLastTimestamp = Date().time
+        val settings = SettingsManager.getInstance(context)
+        val previousWeatherUpdateMs = settings.weatherUpdateLastTimestamp
 
         val locationFormattedId = inputData.getString(KEY_LOCATION)
         addLocationToQueue(locationFormattedId)
 
         return withIOContext {
             try {
-                updateWeatherData()
+                updateWeatherData(isAutoWork = isAutoWork, previousWeatherUpdateMs = previousWeatherUpdateMs)
                 Result.success()
             } catch (e: Exception) {
                 if (e is CancellationException) {
@@ -186,7 +192,8 @@ class WeatherUpdateJob @AssistedInject constructor(
                 SettingsManager.getInstance(context).isWidgetNotificationEnabled &&
                     SettingsManager.getInstance(context).widgetNotificationStyle == NotificationStyle.CITIES ->
                     locationRepository.getXLocations(4)
-                MultiCityWidgetIMP.isInUse(context) -> locationRepository.getXLocations(3)
+                MultiCityWidgetIMP.isInUse(context) || OriginMultiCityWidgetIMP.isEnabled(context) ->
+                    locationRepository.getXLocations(3)
                 else -> locationRepository.getXLocations(1)
             }
 
@@ -215,21 +222,40 @@ class WeatherUpdateJob @AssistedInject constructor(
      *
      * @return an observable delivering the progress of each update.
      */
-    private suspend fun updateWeatherData() {
+    private suspend fun updateWeatherData(
+        isAutoWork: Boolean = false,
+        previousWeatherUpdateMs: Long = 0L,
+    ) {
+        val settings = SettingsManager.getInstance(context)
+        val nowMs = System.currentTimeMillis()
         val progressCount = AtomicInteger(0)
         val currentlyUpdatingLocation = CopyOnWriteArrayList<Location>()
         val newUpdates = CopyOnWriteArrayList<Pair<Location, Location>>()
         val skippedUpdates = CopyOnWriteArrayList<Pair<Location, String?>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Location, String?>>()
 
+        val currentLocations = locationsToUpdate.filter { it.isCurrentPosition }
+        val locationIntervalMs = settings.locationUpdateInterval.interval?.inWholeMilliseconds
+        val shouldCheckLocation = currentLocations.isNotEmpty() && (
+            !isAutoWork ||
+                currentLocations.any { !it.isUsable } ||
+                (
+                    locationIntervalMs != null &&
+                        (settings.locationUpdateLastTimestamp <= 0L ||
+                            nowMs - settings.locationUpdateLastTimestamp >= locationIntervalMs)
+                    )
+            )
+
         /**
-         * Update coordinates if locations to update contains a current location
+         * Update coordinates when a current-position location is due or manual
          */
-        val updateCoordinatesErrors = if (locationsToUpdate.any { it.isCurrentPosition }) {
+        val updateCoordinatesErrors = if (shouldCheckLocation) {
             updateCoordinates()
         } else {
             emptyList()
         }
+
+        var stampedWeatherTimestamp = false
 
         locationsToUpdate.forEach { location ->
             withUpdateNotification(
@@ -237,12 +263,12 @@ class WeatherUpdateJob @AssistedInject constructor(
                 progressCount,
                 location
             ) {
-                // TODO: Implement this, it’s a good idea
-                /*if (location.updateStrategy != UpdateStrategy.ALWAYS_UPDATE) {
-                    skippedUpdates.add(location to context.getString(R.string.skipped_reason_not_always_update))
-                } else {*/
                 try {
-                    val locationResult = updateLocation(location)
+                    val locationResult = if (location.isCurrentPosition && !shouldCheckLocation && location.isUsable) {
+                        LocationResult(location)
+                    } else {
+                        updateLocation(location)
+                    }
                     locationResult.errors.forEach {
                         val shortMessage = it.getMessage(context, sourceManager)
                         if (it.error != RefreshErrorType.NETWORK_UNAVAILABLE &&
@@ -261,21 +287,39 @@ class WeatherUpdateJob @AssistedInject constructor(
                         }
                     }
                     if (locationResult.location.isUsable && !locationResult.location.needsGeocodeRefresh) {
-                        val ignoreCaching = SphericalUtil.computeDistanceBetween(
-                            LatLng(locationResult.location.latitude, locationResult.location.longitude),
-                            LatLng(location.latitude, location.longitude)
-                        ) > RefreshHelper.CACHING_DISTANCE_LIMIT
-                        val weatherResult = updateWeather(
-                            locationResult.location,
-                            location.longitude != locationResult.location.longitude ||
-                                location.latitude != locationResult.location.latitude,
-                            ignoreCaching
+                        val coordinatesChanged = location.longitude != locationResult.location.longitude ||
+                            location.latitude != locationResult.location.latitude
+                        val skipNetworkWeather = OriginBackgroundSyncManager.shouldSkipNetworkWeatherFetch(
+                            nowMs = nowMs,
+                            lastWeatherMs = previousWeatherUpdateMs,
+                            weatherInterval = settings.updateInterval,
+                            coordinatesChanged = coordinatesChanged,
+                            isAutoWork = isAutoWork
                         )
-                        newUpdates.add(
-                            location to locationResult.location.copy(weather = weatherResult.weather)
-                        )
-                        weatherResult.errors.forEach {
-                            failedUpdates.add(location to it.getMessage(context, sourceManager))
+                        if (skipNetworkWeather && location.weather != null) {
+                            newUpdates.add(
+                                location to locationResult.location.copy(weather = location.weather)
+                            )
+                        } else {
+                            if (!stampedWeatherTimestamp) {
+                                settings.weatherUpdateLastTimestamp = nowMs
+                                stampedWeatherTimestamp = true
+                            }
+                            val ignoreCaching = SphericalUtil.computeDistanceBetween(
+                                LatLng(locationResult.location.latitude, locationResult.location.longitude),
+                                LatLng(location.latitude, location.longitude)
+                            ) > RefreshHelper.CACHING_DISTANCE_LIMIT
+                            val weatherResult = updateWeather(
+                                locationResult.location,
+                                coordinatesChanged,
+                                ignoreCaching
+                            )
+                            newUpdates.add(
+                                location to locationResult.location.copy(weather = weatherResult.weather)
+                            )
+                            weatherResult.errors.forEach {
+                                failedUpdates.add(location to it.getMessage(context, sourceManager))
+                            }
                         }
                     }
                 } catch (e: Throwable) {
@@ -342,10 +386,14 @@ class WeatherUpdateJob @AssistedInject constructor(
         }
 
         if (failedUpdates.isNotEmpty()) {
-            val errorFile = writeErrorFile(failedUpdates)
+            val errorUri = try {
+                writeErrorFile(failedUpdates)?.getUriCompat(context)
+            } catch (_: Exception) {
+                null
+            }
             notifier.showUpdateErrorNotification(
                 failedUpdates.groupBy { it.first }.size,
-                errorFile.getUriCompat(context)
+                errorUri
             )
         }
         /*if (skippedUpdates.isNotEmpty()) {
@@ -424,10 +472,10 @@ class WeatherUpdateJob @AssistedInject constructor(
     /**
      * Writes basic file of update errors to cache dir.
      */
-    private fun writeErrorFile(errors: List<Pair<Location, String?>>): File {
+    private fun writeErrorFile(errors: List<Pair<Location, String?>>): File? {
         try {
             if (errors.isNotEmpty()) {
-                val file = context.createFileInCacheDir("breezyweather_update_errors.txt")
+                val file = context.createFileInCacheLogsDir("breezyweather_update_errors.txt")
                 file.bufferedWriter().use { out ->
                     out.write("Errors during refresh\n\n")
                     // Error file format:
@@ -443,12 +491,13 @@ class WeatherUpdateJob @AssistedInject constructor(
                 return file
             }
         } catch (_: Exception) {}
-        return File("")
+        return null
     }
 
     companion object {
         private const val TAG = "WeatherUpdate"
         private const val WORK_NAME_AUTO = "WeatherUpdate-auto"
+        private const val WORK_NAME_AUTO_OPPORTUNISTIC = "WeatherUpdate-auto-opportunistic"
         private const val WORK_NAME_MANUAL = "WeatherUpdate-manual"
 
         /**
@@ -465,17 +514,22 @@ class WeatherUpdateJob @AssistedInject constructor(
 
         fun setupTask(
             context: Context,
+            hasCurrentLocation: Boolean = true,
         ) {
             val settings = SettingsManager.getInstance(context)
-            val pollingRate = settings.updateInterval.interval
-            if (pollingRate != null && pollingRate > 15.minutes) {
+            val effectiveIntervalMinutes = OriginBackgroundSyncManager.computeEffectivePeriodicIntervalMinutes(
+                weatherInterval = settings.updateInterval,
+                locationInterval = settings.locationUpdateInterval,
+                hasCurrentLocation = hasCurrentLocation
+            )
+            if (effectiveIntervalMinutes != null && effectiveIntervalMinutes >= 15L) {
                 val constraints = Constraints(
                     requiredNetworkType = NetworkType.CONNECTED,
                     requiresBatteryNotLow = settings.ignoreUpdatesWhenBatteryLow
                 )
 
                 val request = PeriodicWorkRequestBuilder<WeatherUpdateJob>(
-                    pollingRate.inWholeMinutes,
+                    effectiveIntervalMinutes,
                     TimeUnit.MINUTES,
                     BACKOFF_DELAY_MINUTES,
                     TimeUnit.MINUTES
@@ -515,6 +569,27 @@ class WeatherUpdateJob @AssistedInject constructor(
                 .setInputData(inputData)
                 .build()
             wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
+
+            return true
+        }
+
+        fun startOpportunisticAuto(context: Context): Boolean {
+            val wm = context.workManager
+            if (wm.isRunning(TAG)) {
+                return false
+            }
+
+            val settings = SettingsManager.getInstance(context)
+            val constraints = Constraints(
+                requiredNetworkType = NetworkType.CONNECTED,
+                requiresBatteryNotLow = settings.ignoreUpdatesWhenBatteryLow
+            )
+            val request = OneTimeWorkRequestBuilder<WeatherUpdateJob>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_AUTO_OPPORTUNISTIC)
+                .setConstraints(constraints)
+                .build()
+            wm.enqueueUniqueWork(WORK_NAME_AUTO_OPPORTUNISTIC, ExistingWorkPolicy.KEEP, request)
 
             return true
         }

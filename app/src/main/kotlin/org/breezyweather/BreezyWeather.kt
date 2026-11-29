@@ -19,16 +19,27 @@ package org.breezyweather
 import android.app.Application
 import android.app.LocaleManager
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.LocaleList
 import android.os.Process
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
+import breezyweather.data.location.LocationRepository
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.breezyweather.background.weather.OriginBackgroundSyncManager
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.extensions.uiModeManager
 import org.breezyweather.common.extensions.workManager
@@ -78,6 +89,11 @@ class BreezyWeather : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var locationRepository: LocationRepository
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
 
@@ -90,6 +106,7 @@ class BreezyWeather : Application(), Configuration.Provider {
             // if the app wants to be displayed in dark mode before it launches so that the splash
             // screen can be displayed accordingly.
             setDayNightMode()
+            registerOriginUserPresentSyncReceiver()
         }
 
         /*
@@ -97,6 +114,39 @@ class BreezyWeather : Application(), Configuration.Provider {
          * scheduled workers after the app has been killed/shutdown on some devices
          */
         this.workManager.getWorkInfosLiveData(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
+    }
+
+    private fun registerOriginUserPresentSyncReceiver() {
+        try {
+            val unlockReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_USER_PRESENT) {
+                        val pendingResult = goAsync()
+                        applicationScope.launch {
+                            try {
+                                val hasCurrent = locationRepository
+                                    .getAllLocations(withParameters = false)
+                                    .any { it.isCurrentPosition }
+                                OriginBackgroundSyncManager.triggerIfStale(
+                                    context = applicationContext,
+                                    hasCurrentLocation = hasCurrent
+                                )
+                            } finally {
+                                pendingResult.finish()
+                            }
+                        }
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(
+                this,
+                unlockReceiver,
+                IntentFilter(Intent.ACTION_USER_PRESENT),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Exception) {
+            // Do not crash startup if ROM rejects dynamic receiver registration
+        }
     }
 
     fun addActivity(a: BreezyActivity) {
@@ -223,7 +273,7 @@ class BreezyWeather : Application(), Configuration.Provider {
                 isSignedByBreezy ||
                 debugMode
             ) {
-                "${getString(R.string.brand_name)}/${BuildConfig.VERSION_NAME} ${BuildConfig.REPORT_ISSUE}"
+                "OriginSky/${BuildConfig.VERSION_NAME} (${BuildConfig.REPORT_ISSUE})"
             } else {
                 // Do not return anything if someone is trying to impersonate Breezy Weather
                 // or we would be made responsible for their app calls

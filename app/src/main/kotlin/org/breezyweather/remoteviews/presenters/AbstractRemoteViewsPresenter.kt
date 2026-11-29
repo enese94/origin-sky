@@ -203,7 +203,34 @@ abstract class AbstractRemoteViewsPresenter {
             require(color.backgroundType != WidgetColor.WidgetBackgroundType.NONE) {
                 "Trying to get widget background when background type is NONE"
             }
-            return if (color.isLightThemed) R.drawable.widget_card_light else R.drawable.widget_card_dark
+            val settings = org.breezyweather.domain.settings.SettingsManager.getInstance(
+                org.breezyweather.BreezyWeather.instance
+            )
+            return when (settings.originGlassStyle) {
+                org.breezyweather.common.options.appearance.OriginGlassStyle.LIQUID_GLASS -> {
+                    if (color.isLightThemed) {
+                        R.drawable.widget_card_origin_liquid_light
+                    } else {
+                        R.drawable.widget_card_origin_liquid_dark
+                    }
+                }
+
+                org.breezyweather.common.options.appearance.OriginGlassStyle.FROSTED_GLASS -> {
+                    if (color.isLightThemed) {
+                        R.drawable.widget_card_origin_frosted_light
+                    } else {
+                        R.drawable.widget_card_origin_frosted_dark
+                    }
+                }
+
+                org.breezyweather.common.options.appearance.OriginGlassStyle.SIMPLE_BLUR -> {
+                    if (color.isLightThemed) {
+                        R.drawable.widget_card_origin_simple_light
+                    } else {
+                        R.drawable.widget_card_origin_simple_dark
+                    }
+                }
+            }
         }
 
         fun isWeekIconDaytime(mode: WidgetWeekIconMode?, daytime: Boolean): Boolean {

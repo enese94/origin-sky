@@ -32,7 +32,11 @@ import kotlin.math.min
 
 class MaterialWeatherView(
     context: Context,
+    initialOriginStyle: Boolean = true,
 ) : ViewGroup(context), WeatherView {
+
+    constructor(context: Context) : this(context, true)
+
     private var mCurrentView: MaterialPainterView? = null
     private var mPreviousView: MaterialPainterView? = null
     private var mSwitchAnimator: Animator? = null
@@ -46,6 +50,20 @@ class MaterialWeatherView(
     private var mGravitySensorEnabled: Boolean = true
     private var mAnimate: Boolean = true
     private var mDrawable: Boolean = false
+
+    var isOriginStyle: Boolean = initialOriginStyle
+        set(value) {
+            if (field == value) return
+            field = value
+            mCurrentView?.let {
+                it.isOriginStyle = value
+                it.update(weatherKind, mDaytime, mGravitySensorEnabled, mAnimate, value)
+            }
+            mPreviousView?.let {
+                it.isOriginStyle = value
+            }
+            invalidate()
+        }
 
     /**
      * This class is used to implement different kinds of weather animations.
@@ -77,11 +95,11 @@ class MaterialWeatherView(
             get() = FRAME_RATE_HIGH
 
         companion object {
-            /** For fast moving elements, such as rain drops. */
-            const val FRAME_RATE_HIGH = 60
+            /** For fast moving elements, such as rain drops or volumetric glows (120 Hz capable). */
+            const val FRAME_RATE_HIGH = 120
 
-            /** For elements moving by less than a pixel per frame at this rate, such as clouds or stars. */
-            const val FRAME_RATE_LOW = 30
+            /** For slow atmospheric drift elements, such as clouds or stars. */
+            const val FRAME_RATE_LOW = 60
         }
     }
 
@@ -157,7 +175,7 @@ class MaterialWeatherView(
         mPreviousView = mCurrentView
         mCurrentView = prev
         mCurrentView?.let {
-            it.update(weatherKind, daytime, mGravitySensorEnabled, mAnimate)
+            it.update(weatherKind, daytime, mGravitySensorEnabled, mAnimate, isOriginStyle)
             it.drawable = mDrawable
         } ?: run {
             mCurrentView = MaterialPainterView(
@@ -167,7 +185,8 @@ class MaterialWeatherView(
                 mDrawable,
                 mPreviousView?.scrollRate ?: 0f,
                 mGravitySensorEnabled,
-                mAnimate
+                mAnimate,
+                isOriginStyle
             )
             addView(mCurrentView)
         }
@@ -211,16 +230,24 @@ class MaterialWeatherView(
             it.drawable = drawable
         }
         mPreviousView?.let {
-            it.drawable = drawable
+            it.drawable = false
         }
     }
 
     override fun setDoAnimate(animate: Boolean) {
+        if (mAnimate == animate) {
+            return
+        }
         mAnimate = animate
+        mCurrentView?.update(weatherKind, mDaytime, mGravitySensorEnabled, animate, isOriginStyle)
     }
 
     override fun setGravitySensorEnabled(enabled: Boolean) {
+        if (mGravitySensorEnabled == enabled) {
+            return
+        }
         mGravitySensorEnabled = enabled
+        mCurrentView?.update(weatherKind, mDaytime, enabled, mAnimate, isOriginStyle)
     }
 
     companion object {

@@ -3,6 +3,8 @@
 
     <!-- theme. -->
 
+    <color name="colorSplashScreen">#090F22</color>
+
     <color name="colorTextTitle">#ffffff</color>
     <color name="colorTextContent">#999999</color>
     <color name="colorTextSubtitle">@color/colorTextLight2nd</color>

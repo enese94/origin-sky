@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -64,10 +65,12 @@ import org.breezyweather.common.extensions.CLOUD_COVER_FEW
 import org.breezyweather.common.extensions.CLOUD_COVER_OVC
 import org.breezyweather.common.extensions.CLOUD_COVER_SCT
 import org.breezyweather.common.extensions.CLOUD_COVER_SKC
+import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatPercent
-import org.breezyweather.common.extensions.formatTime
-import org.breezyweather.common.extensions.formatValue
-import org.breezyweather.common.extensions.getCloudCoverDescription
+import org.breezyweather.common.extensions.formatPercentCompose
+import org.breezyweather.common.extensions.formatTimeCompose
+import org.breezyweather.common.extensions.formatValueCompose
+import org.breezyweather.common.extensions.getCloudCoverDescriptionCompose
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.toDate
@@ -191,18 +194,19 @@ private fun CloudCoverHeader(
     activeItem: Pair<Date, Ratio>?,
     defaultValue: Pair<Date, Ratio>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         CloudCoverItem(
-            header = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+            header = activeItem.first.getFormattedTime(location, locale, is12Hour),
             cloudCover = activeItem.second
         )
     } else if (daily.cloudCover?.min != null && daily.cloudCover!!.max != null) {
         CloudCoverSummary(location, daily)
     } else {
         CloudCoverItem(
-            header = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour),
+            header = defaultValue?.first?.getFormattedTime(location, locale, is12Hour),
             cloudCover = defaultValue?.second
         )
     }
@@ -214,7 +218,7 @@ private fun CloudCoverItem(
     cloudCover: Ratio?,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -224,11 +228,11 @@ private fun CloudCoverItem(
             style = MaterialTheme.typography.labelMedium
         )
         TextFixedHeight(
-            text = cloudCover?.formatPercent(context) ?: "",
+            text = cloudCover?.formatPercentCompose(locale) ?: "",
             style = MaterialTheme.typography.displaySmall
         )
         TextFixedHeight(
-            text = cloudCover?.getCloudCoverDescription(context) ?: "",
+            text = cloudCover?.getCloudCoverDescriptionCompose(locale) ?: "",
             style = MaterialTheme.typography.labelMedium
         )
     }
@@ -241,6 +245,7 @@ private fun CloudCoverSummary(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
@@ -267,6 +272,7 @@ private fun CloudCoverChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     val modelProducer = remember { CartesianChartModelProducer() }
     LaunchedEffect(mappedValues) {
@@ -280,12 +286,17 @@ private fun CloudCoverChart(
         }
     }
 
+    // Pre-compute formatter to avoid context usage in lambda
+    val endAxisFormatter = remember(context, locale) {
+        { value: Double -> value.percent.formatPercent(context) }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = 100.0,
-        endAxisValueFormatter = { _, value, _ -> value.percent.formatPercent(context) },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -308,22 +319,24 @@ fun SunshineItem(
     sunshineDuration: Duration,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val sunshineDurationText = sunshineDuration.formatTimeCompose(locale, smallestUnit = DurationUnit.MINUTES)
+    val sunshineDurationLongText = sunshineDuration.formatTimeCompose(
+        locale = locale,
+        smallestUnit = DurationUnit.MINUTES,
+        unitWidth = UnitWidth.LONG
+    )
+    val sunshineDurationLabel = stringResource(R.string.sunshine_duration)
+    val colonSeparator = stringResource(R.string.colon_separator)
 
     DetailsItem(
-        headlineText = stringResource(R.string.sunshine_duration),
-        supportingText = sunshineDuration.formatTime(context, smallestUnit = DurationUnit.MINUTES),
+        headlineText = sunshineDurationLabel,
+        supportingText = sunshineDurationText,
         icon = R.drawable.ic_sunshine_duration,
         modifier = modifier
             .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
-                contentDescription = context.getString(R.string.sunshine_duration) +
-                    context.getString(R.string.colon_separator) +
-                    sunshineDuration.formatTime(
-                        context = context,
-                        smallestUnit = DurationUnit.MINUTES,
-                        unitWidth = UnitWidth.LONG
-                    )
+                contentDescription = "$sunshineDurationLabel$colonSeparator$sunshineDurationLongText"
             }
     )
 }
@@ -333,7 +346,7 @@ fun SunshineItem(
 fun CloudCoverScale(
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
     val cloudCoverScaleThresholds = listOf(
         0.0.percent,
         CLOUD_COVER_SKC.percent,
@@ -372,9 +385,10 @@ fun CloudCoverScale(
                 )
             }
             cloudCoverScaleThresholds.dropLast(1).forEachIndexed { index, startingValue ->
-                val startingValueFormatted = startingValue.formatValue(context)
+                val startingValueFormatted = startingValue.formatValueCompose(locale)
                 val endingValueFormatted = cloudCoverScaleThresholds.getOrElse(index + 1) { null }
-                    ?.let { " – ${it.formatValue(context)}" }
+                    ?.let { it.formatValueCompose(locale) }
+                    ?.let { " – $it" }
                     ?: "+"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -384,7 +398,7 @@ fun CloudCoverScale(
                         .padding(top = dimensionResource(R.dimen.small_margin))
                 ) {
                     Text(
-                        text = startingValue.getCloudCoverDescription(context)!!,
+                        text = startingValue.getCloudCoverDescriptionCompose(locale)!!,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(

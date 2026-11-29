@@ -32,7 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import org.breezyweather.unit.formatting.UnitWidth
+import kotlin.time.DurationUnit
 import androidx.core.app.ActivityCompat
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberPermissionState
@@ -40,8 +43,11 @@ import kotlinx.collections.immutable.ImmutableList
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
+import org.breezyweather.background.weather.WeatherUpdateJob
+import org.breezyweather.common.extensions.formatTime
 import org.breezyweather.common.extensions.openApplicationDetailsSettings
 import org.breezyweather.common.extensions.plus
+import org.breezyweather.common.options.LocationUpdateInterval
 import org.breezyweather.common.preference.EditTextPreference
 import org.breezyweather.common.preference.ListPreference
 import org.breezyweather.common.source.ConfigurableSource
@@ -77,6 +83,7 @@ fun LocationSettingsScreen(
     context: Activity,
     onNavigateBack: () -> Unit,
     locationSources: ImmutableList<LocationSource>,
+    locationUpdateInterval: LocationUpdateInterval = SettingsManager.getInstance(context).locationUpdateInterval,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
@@ -173,10 +180,19 @@ fun LocationSettingsScreen(
                     }.toTypedArray(),
                     summary = { _, value -> locationSources.firstOrNull { it.id == value }?.name },
                     isFirst = true,
-                    isLast = true,
+                    isLast = false,
                     onValueChanged = { sourceId ->
                         SettingsManager.getInstance(context).locationSource = sourceId
                     }
+                )
+            }
+            smallSeparatorItem()
+            listPreferenceItem(R.string.origin_location_update_interval_title) {
+                LocationUpdateIntervalPreferenceCard(
+                    context = context,
+                    locationUpdateInterval = locationUpdateInterval,
+                    isFirst = false,
+                    isLast = true
                 )
             }
             sectionFooterItem(R.string.settings_location_section_general)
@@ -334,4 +350,38 @@ fun LocationSettingsScreen(
             bottomInsetItem()
         }
     }
+}
+
+@Composable
+internal fun LocationUpdateIntervalPreferenceCard(
+    context: android.content.Context,
+    locationUpdateInterval: LocationUpdateInterval,
+    isFirst: Boolean,
+    isLast: Boolean,
+) {
+    val valueArray = stringArrayResource(R.array.location_update_rate_values)
+    val nameArray = stringArrayResource(R.array.location_update_rates).mapIndexed { index, value ->
+        LocationUpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.interval?.formatTime(
+            context = context,
+            smallestUnit = DurationUnit.MINUTES,
+            unitWidth = UnitWidth.LONG
+        ) ?: value
+    }.toTypedArray()
+    ListPreferenceViewWithCard(
+        title = stringResource(R.string.origin_location_update_interval_title),
+        summary = { _, value ->
+            valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+        },
+        selectedKey = locationUpdateInterval.id,
+        valueArray = valueArray,
+        nameArray = nameArray,
+        withState = false,
+        isFirst = isFirst,
+        isLast = isLast,
+        onValueChanged = { selected ->
+            SettingsManager.getInstance(context).locationUpdateInterval =
+                LocationUpdateInterval.getInstance(selected)
+            WeatherUpdateJob.setupTask(context)
+        }
+    )
 }

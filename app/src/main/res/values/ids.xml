@@ -7,4 +7,9 @@
     <item type="id" name="tag_icon_top" />
     <item type="id" name="tag_icon_bottom" />
 
+    <item type="id" name="tag_origin_saved_foreground" />
+    <item type="id" name="tag_origin_style_applied" />
+    <item type="id" name="tag_origin_saved_text_color" />
+    <item type="id" name="tag_origin_saved_icon_tint" />
+
 </resources>

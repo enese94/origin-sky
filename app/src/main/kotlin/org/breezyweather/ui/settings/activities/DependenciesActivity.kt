@@ -31,14 +31,14 @@ import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
-import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 
 class DependenciesActivity : BreezyActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
-            BreezyWeatherTheme {
+            OriginSettingsTheme {
                 ContentView()
             }
         }

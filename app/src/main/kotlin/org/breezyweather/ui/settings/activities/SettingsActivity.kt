@@ -57,7 +57,7 @@ import org.breezyweather.ui.settings.compose.RootSettingsView
 import org.breezyweather.ui.settings.compose.SettingsScreenRouter
 import org.breezyweather.ui.settings.compose.UnitSettingsScreen
 import org.breezyweather.ui.settings.compose.WeatherSourcesSettingsScreen
-import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 import javax.inject.Inject
 
 private const val PERMISSION_CODE_POST_NOTIFICATION = 0
@@ -77,17 +77,17 @@ class SettingsActivity : BreezyActivity() {
     private val updateIntervalState = mutableStateOf(
         SettingsManager.getInstance(this).updateInterval
     )
+    private val locationUpdateIntervalState = mutableStateOf(
+        SettingsManager.getInstance(this).locationUpdateInterval
+    )
     private val darkModeState = mutableStateOf(
         SettingsManager.getInstance(this).darkMode
     )
+    private val originGlassStyleState = mutableStateOf(
+        SettingsManager.getInstance(this).originGlassStyle
+    )
     private val cardDisplayState = mutableStateOf(
         SettingsManager.getInstance(this).cardDisplayList
-    )
-    private val dailyTrendDisplayState = mutableStateOf(
-        SettingsManager.getInstance(this).dailyTrendDisplayList
-    )
-    private val hourlyTrendDisplayState = mutableStateOf(
-        SettingsManager.getInstance(this).hourlyTrendDisplayList
     )
     private val notificationEnabledState = mutableStateOf(
         SettingsManager.getInstance(this).isWidgetNotificationEnabled
@@ -105,7 +105,7 @@ class SettingsActivity : BreezyActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            BreezyWeatherTheme {
+            OriginSettingsTheme {
                 ContentView()
             }
         }
@@ -116,24 +116,24 @@ class SettingsActivity : BreezyActivity() {
                 darkModeState.value = darkMode
             }
 
+            val originGlassStyle = SettingsManager.getInstance(this).originGlassStyle
+            if (originGlassStyleState.value != originGlassStyle) {
+                originGlassStyleState.value = originGlassStyle
+            }
+
             val updateInterval = SettingsManager.getInstance(this).updateInterval
             if (updateIntervalState.value != updateInterval) {
                 updateIntervalState.value = updateInterval
             }
 
+            val locationUpdateInterval = SettingsManager.getInstance(this).locationUpdateInterval
+            if (locationUpdateIntervalState.value != locationUpdateInterval) {
+                locationUpdateIntervalState.value = locationUpdateInterval
+            }
+
             val cardDisplayList = SettingsManager.getInstance(this).cardDisplayList
             if (cardDisplayState.value != cardDisplayList) {
                 cardDisplayState.value = cardDisplayList
-            }
-
-            val dailyTrendDisplayList = SettingsManager.getInstance(this).dailyTrendDisplayList
-            if (dailyTrendDisplayState.value != dailyTrendDisplayList) {
-                dailyTrendDisplayState.value = dailyTrendDisplayList
-            }
-
-            val hourlyTrendDisplayList = SettingsManager.getInstance(this).hourlyTrendDisplayList
-            if (hourlyTrendDisplayState.value != hourlyTrendDisplayList) {
-                hourlyTrendDisplayState.value = hourlyTrendDisplayList
             }
 
             val notificationEnabled = SettingsManager.getInstance(this).isWidgetNotificationEnabled
@@ -219,7 +219,8 @@ class SettingsActivity : BreezyActivity() {
                 BackgroundSettingsScreen(
                     context = this@SettingsActivity,
                     onNavigateBack = { onBack() },
-                    updateInterval = remember { updateIntervalState }.value
+                    updateInterval = remember { updateIntervalState }.value,
+                    locationUpdateInterval = remember { locationUpdateIntervalState }.value
                 )
             }
             composable(SettingsScreenRouter.Appearance.route) {
@@ -227,7 +228,13 @@ class SettingsActivity : BreezyActivity() {
                     context = this@SettingsActivity,
                     onNavigateTo = { navController.navigate(it) },
                     onNavigateBack = { onBack() },
-                    darkMode = remember { darkModeState }.value
+                    darkMode = remember { darkModeState }.value,
+                    originGlassStyle = remember { originGlassStyleState }.value,
+                    updateWidgetIfNecessary = { context: Context ->
+                        scope.launch {
+                            refreshHelper.updateWidgetIfNecessary(context)
+                        }
+                    }
                 )
             }
             composable(SettingsScreenRouter.Unit.route) {
@@ -251,8 +258,6 @@ class SettingsActivity : BreezyActivity() {
                     context = this@SettingsActivity,
                     onNavigateBack = { onBack() },
                     cardDisplayList = remember { cardDisplayState }.value.toImmutableList(),
-                    dailyTrendDisplayList = remember { dailyTrendDisplayState }.value.toImmutableList(),
-                    hourlyTrendDisplayList = remember { hourlyTrendDisplayState }.value.toImmutableList(),
                     updateWidgetIfNecessary = { context: Context ->
                         scope.launch {
                             refreshHelper.updateWidgetIfNecessary(context)
@@ -299,7 +304,8 @@ class SettingsActivity : BreezyActivity() {
                 LocationSettingsScreen(
                     context = this@SettingsActivity,
                     onNavigateBack = { onBack() },
-                    locationSources = sourceManager.getLocationSources()
+                    locationSources = sourceManager.getLocationSources(),
+                    locationUpdateInterval = remember { locationUpdateIntervalState }.value
                 )
             }
             composable(SettingsScreenRouter.WeatherProviders.route) {

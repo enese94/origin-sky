@@ -51,6 +51,12 @@ class SearchViewModel @Inject constructor(
     val selectedLocation = _selectedLocation.asStateFlow()
     private val _dialogLocationSourcesOpenState: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val dialogLocationSourcesOpenState = _dialogLocationSourcesOpenState.asStateFlow()
+    private val _previewSheetOpenState: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val previewSheetOpenState = _previewSheetOpenState.asStateFlow()
+    private val _isPreviewLoading: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val isPreviewLoading = _isPreviewLoading.asStateFlow()
+    private val _previewError: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val previewError = _previewError.asStateFlow()
     private val _isLoading: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
     private val mRepository: SearchActivityRepository = repository
@@ -112,13 +118,48 @@ class SearchViewModel @Inject constructor(
     ) {
         viewModelScope.launchIO {
             _isLoading.value = true
-            _selectedLocation.value = mRepository.getLocationWithAppliedPreference(
+            val prepared = mRepository.getLocationWithAppliedPreference(
                 mRepository.getLocationWithDisambiguatedCountryCode(location, locationSearchSource, getApplication()),
                 getApplication()
             )
+            _selectedLocation.value = prepared
             _isLoading.value = false
-            _dialogLocationSourcesOpenState.value = true
+            _previewError.value = false
+            _previewSheetOpenState.value = true
+            fetchPreviewWeather(prepared)
         }
+    }
+
+    fun updatePreviewSourcesAndRefresh(updatedLocation: Location) {
+        viewModelScope.launchIO {
+            _selectedLocation.value = updatedLocation
+            _previewError.value = false
+            fetchPreviewWeather(updatedLocation)
+        }
+    }
+
+    private suspend fun fetchPreviewWeather(location: Location) {
+        _isPreviewLoading.value = true
+        _previewError.value = false
+        try {
+            val (resolvedLoc, result) = mRepository.previewWeather(getApplication(), location)
+            _selectedLocation.value = resolvedLoc
+            _previewError.value = result.weather == null
+        } catch (_: Throwable) {
+            _previewError.value = true
+        } finally {
+            _isPreviewLoading.value = false
+        }
+    }
+
+    fun openDialogLocationSourcesFromPreview() {
+        _dialogLocationSourcesOpenState.value = true
+    }
+
+    fun closePreviewSheet() {
+        _previewSheetOpenState.value = false
+        _isPreviewLoading.value = false
+        _previewError.value = false
     }
 
     fun openDialogLocationSearchSource() {

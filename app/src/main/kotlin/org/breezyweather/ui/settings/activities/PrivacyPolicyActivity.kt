@@ -45,7 +45,7 @@ import org.breezyweather.ui.settings.preference.bottomInsetItem
 import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
 import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
-import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 import java.text.Collator
 import javax.inject.Inject
 
@@ -59,7 +59,7 @@ class PrivacyPolicyActivity : BreezyActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            BreezyWeatherTheme {
+            OriginSettingsTheme {
                 ContentView()
             }
         }

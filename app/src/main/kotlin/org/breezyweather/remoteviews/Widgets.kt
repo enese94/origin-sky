@@ -104,6 +104,15 @@ object Widgets {
     const val MATERIAL_YOU_FORECAST_PENDING_INTENT_CODE_WEATHER = 131
     const val MATERIAL_YOU_CURRENT_PENDING_INTENT_CODE_WEATHER = 132
 
+    // originos 7 suite.
+    const val ORIGIN_SKY_WINDOW_PENDING_INTENT_CODE = 141
+    const val ORIGIN_UV_PENDING_INTENT_CODE = 142
+    const val ORIGIN_AQI_PENDING_INTENT_CODE = 143
+    const val ORIGIN_LARGE_PENDING_INTENT_CODE = 144
+    const val ORIGIN_CLOCK_PENDING_INTENT_CODE = 145
+    const val ORIGIN_CLOCK_HOURLY_PENDING_INTENT_CODE = 146
+    const val ORIGIN_MULTICITY_PENDING_INTENT_CODE_BASE = 150
+
     fun buildWidgetDayStyleText(context: Context, weather: Weather, temperatureUnit: TemperatureUnit): Array<String> {
         val texts = arrayOf(
             weather.current?.weatherText ?: "",

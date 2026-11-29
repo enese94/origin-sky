@@ -23,6 +23,7 @@ import org.breezyweather.BuildConfig
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.options.DarkMode
+import org.breezyweather.common.options.LocationUpdateInterval
 import org.breezyweather.common.options.NotificationStyle
 import org.breezyweather.common.options.UpdateInterval
 import org.breezyweather.common.options.WidgetWeekIconMode
@@ -30,6 +31,7 @@ import org.breezyweather.common.options.appearance.BackgroundAnimationMode
 import org.breezyweather.common.options.appearance.CardDisplay
 import org.breezyweather.common.options.appearance.DailyTrendDisplay
 import org.breezyweather.common.options.appearance.HourlyTrendDisplay
+import org.breezyweather.common.options.appearance.OriginGlassStyle
 import org.breezyweather.unit.distance.DistanceUnit
 import org.breezyweather.unit.precipitation.PrecipitationUnit
 import org.breezyweather.unit.pressure.PressureUnit
@@ -58,19 +60,23 @@ class SettingsManager private constructor(
             return instance!!
         }
 
-        const val DEFAULT_CARD_DISPLAY = "nowcast" +
-            "&daily_forecast" +
+        const val DEFAULT_CARD_DISPLAY = "highlights" +
+            "&nowcast" +
             "&hourly_forecast" +
-            "&precipitation" +
-            "&wind" +
+            "&daily_forecast" +
             "&air_quality" +
-            "&pollen" +
-            "&humidity" +
+            "&wind" +
             "&uv" +
-            "&visibility" +
+            "&feels_like" +
+            "&precipitation" +
+            "&humidity" +
             "&pressure" +
+            "&visibility" +
             "&sun" +
-            "&moon"
+            "&moon" +
+            "&averages" +
+            "&pollen" +
+            "&lifestyle"
         const val DEFAULT_DAILY_TREND_DISPLAY = "temperature" +
             "&air_quality" +
             "&wind" +
@@ -139,6 +145,12 @@ class SettingsManager private constructor(
         }
         get() = config.getString("weather_manual_update_last_location_id", null) ?: ""
 
+    var locationUpdateLastTimestamp: Long
+        set(value) {
+            config.edit().putLong("location_update_last_timestamp", value).apply()
+        }
+        get() = config.getLong("location_update_last_timestamp", 0)
+
     // basic.
     var isAlertPushEnabled: Boolean
         set(value) {
@@ -160,9 +172,24 @@ class SettingsManager private constructor(
             notifySettingsChanged()
         }
         get() = UpdateInterval.getInstance(
-            config.getString("refresh_rate", null)
-                ?: (if (BreezyWeather.instance.debugMode) "never" else "1:30")
+            config.getString("refresh_rate", null) ?: "1:30"
         )
+
+    var locationUpdateInterval: LocationUpdateInterval
+        set(value) {
+            config.edit().putString("location_update_interval", value.id).apply()
+            notifySettingsChanged()
+        }
+        get() = LocationUpdateInterval.getInstance(
+            config.getString("location_update_interval", null) ?: "1:00"
+        )
+
+    var isOriginPowerResilientSyncEnabled: Boolean
+        set(value) {
+            config.edit().putBoolean("origin_power_resilient_sync", value).apply()
+            notifySettingsChanged()
+        }
+        get() = config.getBoolean("origin_power_resilient_sync", true)
 
     var ignoreUpdatesWhenBatteryLow: Boolean
         set(value) {
@@ -265,6 +292,15 @@ class SettingsManager private constructor(
     }
 
     // appearance.
+    var originGlassStyle: OriginGlassStyle
+        set(value) {
+            config.edit().putString("originos_glass_style", value.id).apply()
+            notifySettingsChanged()
+        }
+        get() = OriginGlassStyle.getInstance(
+            config.getString("originos_glass_style", OriginGlassStyle.LIQUID_GLASS.id)
+        )
+
     var iconProvider: String
         set(value) {
             config

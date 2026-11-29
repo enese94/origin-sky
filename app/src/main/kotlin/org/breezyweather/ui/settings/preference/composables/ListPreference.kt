@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
@@ -51,13 +53,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -70,6 +75,8 @@ import org.breezyweather.ui.common.composables.AlertDialogNoPadding
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
 import java.util.Date
 
 @Composable
@@ -182,11 +189,13 @@ fun ListPreferenceView(
 ) {
     val listSelectedState = remember { mutableStateOf(selectedKey) }
     val dialogOpenState = remember { mutableStateOf(false) }
-    val currentSummary = summary(LocalContext.current, if (withState) listSelectedState.value else selectedKey)
+    val context = LocalContext.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+    val currentSummary = summary(context, if (withState) listSelectedState.value else selectedKey)
 
     ListItem(
-        colors = colors,
-        tonalElevation = if (card && enabled) defaultCardListItemElevation else 0.dp,
+        colors = if (card || isOriginAtmospheric) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
+        tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.5f)
@@ -196,14 +205,14 @@ fun ListPreferenceView(
                 onClick = { dialogOpenState.value = true },
                 enabled = enabled
             )
-            .padding(PaddingValues(vertical = 8.dp)),
+            .padding(PaddingValues(vertical = if (isOriginAtmospheric) 3.dp else 8.dp)),
         leadingContent = if (iconId != null) {
             {
                 Icon(
                     painter = painterResource(iconId),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
                 )
             }
         } else {
@@ -219,8 +228,16 @@ fun ListPreferenceView(
                 ) {
                     Text(
                         text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium
+                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
+                        style = if (isOriginAtmospheric) {
+                            OriginTheme.typography.bodyCompact.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            MaterialTheme.typography.titleMedium
+                        }
                     )
                 }
             }
@@ -228,11 +245,19 @@ fun ListPreferenceView(
         supportingContent = if (currentSummary?.isNotEmpty() == true) {
             {
                 Column {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                    Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                     Text(
                         text = currentSummary,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = if (isOriginAtmospheric) {
+                            OriginTheme.typography.bodyCompact.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Normal
+                            )
+                        } else {
+                            MaterialTheme.typography.bodyMedium
+                        }
                     )
                 }
             }
@@ -242,6 +267,15 @@ fun ListPreferenceView(
         trailingContent = if (trailingContent != null) {
             {
                 trailingContent(if (withState) listSelectedState.value else selectedKey)
+            }
+        } else if (isOriginAtmospheric) {
+            {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = OriginTheme.colors.onGlassMuted.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
         } else {
             null

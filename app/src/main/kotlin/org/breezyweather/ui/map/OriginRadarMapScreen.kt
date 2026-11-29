@@ -1,0 +1,903 @@
+/*
+ * This file is part of Breezy Weather.
+ *
+ * Breezy Weather is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License as published by the
+ * Free Software Foundation, version 3 of the License.
+ *
+ * Breezy Weather is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public
+ * License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Breezy Weather. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package org.breezyweather.ui.map
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.DeviceThermostat
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.breezyweather.R
+import org.breezyweather.common.extensions.formatMeasure
+import org.breezyweather.common.extensions.formatValue
+import org.breezyweather.common.extensions.getFormattedTime
+import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.isDarkMode
+import org.breezyweather.common.extensions.setSystemBarStyle
+import org.breezyweather.domain.location.model.getPlace
+import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.domain.weather.model.getColor
+import org.breezyweather.domain.weather.model.getDirection
+import org.breezyweather.domain.weather.model.getIndex
+import org.breezyweather.domain.weather.model.getName
+import org.breezyweather.domain.weather.model.validAirQuality
+import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
+import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.OriginWeatherTheme
+import org.breezyweather.ui.theme.originos.originGlassSurface
+import androidx.compose.runtime.CompositionLocalProvider
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import org.breezyweather.ui.theme.originos.components.OriginGlassCard
+import org.breezyweather.ui.theme.originos.components.OriginGlassPill
+import org.breezyweather.unit.formatting.UnitWidth
+import java.util.Date
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@Composable
+fun OriginRadarMapScreen(
+    onBackPressed: () -> Unit,
+    viewModel: OriginRadarMapViewModel = viewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val isDark = context.isDarkMode
+    val temperatureUnit = remember(context) { SettingsManager.getInstance(context).getTemperatureUnit(context) }
+
+    val selectedLoc = uiState.selectedLocation
+    var centerLat by remember { mutableDoubleStateOf(38.7223) }
+    var centerLon by remember { mutableDoubleStateOf(-9.1393) }
+    var zoomLevel by remember { mutableIntStateOf(6) }
+    var pinchAccumulator by remember { mutableFloatStateOf(1f) }
+    var viewportSize by remember { mutableStateOf(IntSize(1080, 1920)) }
+    var isPlaying by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedLoc?.formattedId) {
+        if (selectedLoc != null) {
+            centerLat = selectedLoc.latitude
+            centerLon = selectedLoc.longitude
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        activity?.window?.setSystemBarStyle(false)
+    }
+
+    LaunchedEffect(isPlaying, uiState.radarFrames.size) {
+        if (isPlaying && uiState.radarFrames.isNotEmpty()) {
+            while (true) {
+                delay(700L)
+                val next = (uiState.activeFrameIndex + 1) % uiState.radarFrames.size
+                viewModel.setActiveFrameIndex(next)
+            }
+        }
+    }
+
+    val loadedTiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val density = LocalDensity.current
+    val tileSizePx = with(density) { 256.dp.toPx() }
+
+    val activeFrame = uiState.radarFrames.getOrNull(uiState.activeFrameIndex)
+
+    // Determine visible tile indices around (centerLat, centerLon) at zoomLevel
+    val tileBounds = remember(centerLat, centerLon, zoomLevel, viewportSize, tileSizePx) {
+        val centerTileX = RadarTileRepository.lonToTileX(centerLon, zoomLevel)
+        val centerTileY = RadarTileRepository.latToTileY(centerLat, zoomLevel)
+        val halfTilesX = (viewportSize.width / 2f) / tileSizePx
+        val halfTilesY = (viewportSize.height / 2f) / tileSizePx
+        val minTx = floor(centerTileX - halfTilesX).toInt()
+        val maxTx = ceil(centerTileX + halfTilesX).toInt()
+        val maxGrid = (1 shl zoomLevel) - 1
+        val minTy = floor(centerTileY - halfTilesY).toInt().coerceIn(0, maxGrid)
+        val maxTy = ceil(centerTileY + halfTilesY).toInt().coerceIn(0, maxGrid)
+        TileGridSpec(
+            centerTileX = centerTileX,
+            centerTileY = centerTileY,
+            minTx = minTx,
+            maxTx = maxTx,
+            minTy = minTy,
+            maxTy = maxTy,
+            zoom = zoomLevel,
+            tileCount = 1 shl zoomLevel
+        )
+    }
+
+    LaunchedEffect(tileBounds, activeFrame?.path, uiState.selectedLayer, isDark) {
+        val urlsToLoad = mutableListOf<String>()
+        for (ty in tileBounds.minTy..tileBounds.maxTy) {
+            for (tx in tileBounds.minTx..tileBounds.maxTx) {
+                val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
+                urlsToLoad.add(RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true))
+                if (uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null) {
+                    urlsToLoad.add(RadarTileRepository.radarTileUrl(activeFrame.path, tileBounds.zoom, wrappedX, ty))
+                }
+            }
+        }
+        urlsToLoad.distinct().forEach { url ->
+            if (!loadedTiles.containsKey(url)) {
+                launch {
+                    viewModel.loadTile(url)?.let { bmp ->
+                        loadedTiles[url] = bmp
+                    }
+                }
+            }
+        }
+    }
+
+    val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
+    val windPhase by windAnimTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "windPhase"
+    )
+
+    OriginWeatherTheme(location = selectedLoc, darkTheme = true) {
+        val colors = OriginTheme.colors
+        val typography = OriginTheme.typography
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val radarBackdrop = rememberLayerBackdrop()
+
+        CompositionLocalProvider(
+            LocalOriginBackdrop provides radarBackdrop,
+            LocalOriginOverlayBackdrop provides radarBackdrop
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0C1524))
+                .onSizeChanged { viewportSize = it }
+                .pointerInput(zoomLevel, tileSizePx) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val currentTileX = RadarTileRepository.lonToTileX(centerLon, zoomLevel)
+                        val currentTileY = RadarTileRepository.latToTileY(centerLat, zoomLevel)
+                        val newTileX = currentTileX - (pan.x / tileSizePx)
+                        val newTileY = (currentTileY - (pan.y / tileSizePx))
+                            .coerceIn(0.2, (1 shl zoomLevel) - 0.2)
+                        centerLon = ((RadarTileRepository.tileXToLon(newTileX, zoomLevel) + 540.0) % 360.0) - 180.0
+                        centerLat = RadarTileRepository.tileYToLat(newTileY, zoomLevel).coerceIn(-80.0, 80.0)
+
+                        pinchAccumulator *= zoom
+                        if (pinchAccumulator >= 1.35f && zoomLevel < 10) {
+                            zoomLevel += 1
+                            pinchAccumulator = 1f
+                        } else if (pinchAccumulator <= 0.72f && zoomLevel > 3) {
+                            zoomLevel -= 1
+                            pinchAccumulator = 1f
+                        }
+                    }
+                }
+        ) {
+            // Map Canvas: Grid + Base Map Tiles + Active Weather Layer Overlay
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(radarBackdrop)
+            ) {
+                val halfW = size.width / 2f
+                val halfH = size.height / 2f
+
+                // Subtle atmospheric radar grid fallback underneath tiles
+                val gridStep = 64.dp.toPx()
+                var gx = 0f
+                while (gx < size.width) {
+                    drawLine(Color(0x1494A3B8), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+                    gx += gridStep
+                }
+                var gy = 0f
+                while (gy < size.height) {
+                    drawLine(Color(0x1494A3B8), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+                    gy += gridStep
+                }
+
+                for (ty in tileBounds.minTy..tileBounds.maxTy) {
+                    for (tx in tileBounds.minTx..tileBounds.maxTx) {
+                        val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
+                        val dstLeft = (halfW + (tx - tileBounds.centerTileX) * tileSizePx).roundToInt()
+                        val dstTop = (halfH + (ty - tileBounds.centerTileY) * tileSizePx).roundToInt()
+                        val dstSize = IntSize(ceil(tileSizePx).toInt() + 1, ceil(tileSizePx).toInt() + 1)
+
+                        val baseUrl = RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true)
+                        loadedTiles[baseUrl]?.let { bmp ->
+                            drawImage(
+                                image = bmp,
+                                dstOffset = IntOffset(dstLeft, dstTop),
+                                dstSize = dstSize,
+                                colorFilter = DARK_SLATE_MAP_COLOR_FILTER
+                            )
+                        }
+
+                        if (uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null) {
+                            val radarUrl = RadarTileRepository.radarTileUrl(
+                                activeFrame.path,
+                                tileBounds.zoom,
+                                wrappedX,
+                                ty
+                            )
+                            loadedTiles[radarUrl]?.let { radarBmp ->
+                                drawImage(
+                                    image = radarBmp,
+                                    dstOffset = IntOffset(dstLeft, dstTop),
+                                    dstSize = dstSize,
+                                    alpha = 0.78f
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Spatial overlays for Temperature, Wind streamlines, and Air Quality
+                when (uiState.selectedLayer) {
+                    WeatherMapLayer.TEMPERATURE -> {
+                        uiState.locations.forEach { loc ->
+                            val tempC = loc.weather?.current?.temperature?.temperature?.inCelsius ?: return@forEach
+                            val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                            val tint = temperatureHeatColor(tempC)
+                            val rad = 110.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(tint.copy(alpha = 0.45f), Color.Transparent),
+                                    center = pt,
+                                    radius = rad
+                                ),
+                                radius = rad,
+                                center = pt
+                            )
+                        }
+                    }
+                    WeatherMapLayer.AIR_QUALITY -> {
+                        uiState.locations.forEach { loc ->
+                            val aqi = loc.weather?.validAirQuality ?: return@forEach
+                            val tint = Color(aqi.getColor(context))
+                            val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                            val rad = 110.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(tint.copy(alpha = 0.48f), Color.Transparent),
+                                    center = pt,
+                                    radius = rad
+                                ),
+                                radius = rad,
+                                center = pt
+                            )
+                        }
+                    }
+                    WeatherMapLayer.WIND -> {
+                        val windDeg = (selectedLoc?.weather?.current?.wind?.degree?.takeIf { it >= 0.0 } ?: 240.0)
+                        // Direction wind blows TO is origin + 180 deg
+                        val flowRad = Math.toRadians(windDeg + 180.0 - 90.0)
+                        val dx = cos(flowRad).toFloat()
+                        val dy = sin(flowRad).toFloat()
+                        val cols = 6
+                        val rows = 9
+                        val cellW = size.width / cols
+                        val cellH = size.height / rows
+                        val streakLen = 42.dp.toPx()
+                        for (r in 0 until rows) {
+                            for (c in 0 until cols) {
+                                val phaseOffset = ((r * 0.17f + c * 0.23f + windPhase) % 1f)
+                                val baseX = (c + 0.5f) * cellW
+                                val baseY = (r + 0.5f) * cellH
+                                val travel = (phaseOffset - 0.5f) * 80.dp.toPx()
+                                val start = Offset(baseX + dx * travel, baseY + dy * travel)
+                                val end = Offset(start.x + dx * streakLen, start.y + dy * streakLen)
+                                val alpha = sin(phaseOffset * PI).toFloat().coerceIn(0f, 1f) * 0.75f
+                                drawLine(
+                                    color = Color(0xFF7DD3FC).copy(alpha = alpha),
+                                    start = start,
+                                    end = end,
+                                    strokeWidth = 2.2.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
+                    WeatherMapLayer.PRECIPITATION -> Unit
+                }
+            }
+
+            // City Pin Markers overlaid at projected coordinates
+            val halfW = viewportSize.width / 2f
+            val halfH = viewportSize.height / 2f
+            uiState.locations.forEach { loc ->
+                val screenPt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                if (screenPt.x in -80f..(viewportSize.width + 80f) &&
+                    screenPt.y in -80f..(viewportSize.height + 80f)
+                ) {
+                    val isFocused = loc.formattedId == selectedLoc?.formattedId
+                    val pinText = when (uiState.selectedLayer) {
+                        WeatherMapLayer.TEMPERATURE, WeatherMapLayer.PRECIPITATION ->
+                            loc.weather?.current?.temperature?.temperature?.let {
+                                "${it.formatValue(context, temperatureUnit, UnitWidth.NARROW)}°"
+                            } ?: "•"
+                        WeatherMapLayer.WIND ->
+                            loc.weather?.current?.wind?.speed?.formatMeasure(
+                                context,
+                                UnitWidth.NARROW,
+                                UnitWidth.NARROW
+                            ) ?: "•"
+                        WeatherMapLayer.AIR_QUALITY ->
+                            loc.weather?.validAirQuality?.getIndex()?.toString() ?: "•"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (screenPt.x - 36).roundToInt(),
+                                    (screenPt.y - 24).roundToInt()
+                                )
+                            }
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(
+                                if (isFocused) colors.accentPrimary else Color(0xD90F172A)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isFocused) Color.White else colors.glassBorderSpecular,
+                                shape = RoundedCornerShape(percent = 50)
+                            )
+                            .clickable {
+                                viewModel.selectLocation(loc)
+                                centerLat = loc.latitude
+                                centerLon = loc.longitude
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${loc.getPlace(context)} $pinText",
+                            style = typography.captionTabular.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isFocused) Color(0xFF0F172A) else colors.onGlassPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Floating Top Bar + City Quick Jump Chips
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTop + 8.dp, start = 16.dp, end = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xBF0F172A))
+                            .border(0.8.dp, colors.glassBorderBrush, CircleShape)
+                    ) {
+                        IconButton(onClick = onBackPressed) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = colors.onGlassPrimary
+                            )
+                        }
+                    }
+
+                    OriginGlassPill(
+                        text = layerTitle(uiState.selectedLayer),
+                        leadingVector = layerIcon(uiState.selectedLayer),
+                        accentColor = colors.accentPrimary,
+                        containerColor = Color(0xCC0F172A)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xBF0F172A))
+                            .border(0.8.dp, colors.glassBorderBrush, CircleShape)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                selectedLoc?.let {
+                                    centerLat = it.latitude
+                                    centerLon = it.longitude
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MyLocation,
+                                contentDescription = stringResource(R.string.origin_radar_recenter),
+                                tint = colors.onGlassPrimary
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.locations.size > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.locations.forEach { loc ->
+                            val isSelected = loc.formattedId == selectedLoc?.formattedId
+                            OriginGlassPill(
+                                text = loc.getPlace(context),
+                                containerColor = if (isSelected) {
+                                    colors.accentPrimary.copy(alpha = 0.35f)
+                                } else {
+                                    Color(0xB30F172A)
+                                },
+                                onClick = {
+                                    viewModel.selectLocation(loc)
+                                    centerLat = loc.latitude
+                                    centerLon = loc.longitude
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Floating Zoom Controls (Right Side)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp)
+                    .originGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        role = OriginGlassSurfaceRole.PILL,
+                        tintOverride = Color(0xBF0F172A)
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                IconButton(
+                    onClick = { if (zoomLevel < 10) zoomLevel += 1 },
+                    enabled = zoomLevel < 10
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        tint = colors.onGlassPrimary
+                    )
+                }
+                IconButton(
+                    onClick = { if (zoomLevel > 3) zoomLevel -= 1 },
+                    enabled = zoomLevel > 3
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Remove,
+                        contentDescription = null,
+                        tint = colors.onGlassPrimary
+                    )
+                }
+            }
+
+            // Floating Bottom Liquid Glass Control Deck
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = navBottom + 14.dp, start = 14.dp, end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Layer Selector Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WeatherMapLayer.entries.forEach { layer ->
+                        val active = uiState.selectedLayer == layer
+                        OriginGlassPill(
+                            text = layerTitle(layer),
+                            leadingVector = layerIcon(layer),
+                            accentColor = if (active) colors.accentSecondary else colors.onGlassSecondary,
+                            containerColor = if (active) {
+                                colors.accentPrimary.copy(alpha = 0.38f)
+                            } else {
+                                Color(0xCC0F172A)
+                            },
+                            onClick = { viewModel.selectLayer(layer) }
+                        )
+                    }
+                }
+
+                OriginGlassCard(
+                    elevated = true,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    enableBlurEffect = false
+                ) {
+                    // Precipitation Radar Scrubber + Play/Pause
+                    if (uiState.selectedLayer == WeatherMapLayer.PRECIPITATION) {
+                        when {
+                            uiState.isLoadingFrames -> {
+                                Text(
+                                    text = stringResource(R.string.origin_radar_loading),
+                                    style = typography.captionTabular,
+                                    color = colors.onGlassSecondary
+                                )
+                            }
+                            uiState.framesUnavailable || uiState.radarFrames.isEmpty() -> {
+                                Text(
+                                    text = stringResource(R.string.origin_radar_offline),
+                                    style = typography.captionTabular,
+                                    color = colors.onGlassSecondary
+                                )
+                            }
+                            else -> {
+                                val frame = uiState.radarFrames[uiState.activeFrameIndex]
+                                val timeText = Date(frame.timeSeconds * 1000L)
+                                    .getFormattedTime(selectedLoc, context, context.is12Hour)
+                                val badge = stringResource(
+                                    if (frame.isForecast) {
+                                        R.string.origin_radar_nowcast_badge
+                                    } else {
+                                        R.string.origin_radar_past_badge
+                                    }
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accentPrimary.copy(alpha = 0.25f))
+                                            .clickable { isPlaying = !isPlaying },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPlaying) {
+                                                Icons.Outlined.Pause
+                                            } else {
+                                                Icons.Outlined.PlayArrow
+                                            },
+                                            contentDescription = null,
+                                            tint = colors.onGlassPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "$badge • $timeText",
+                                                style = typography.captionTabular.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.onGlassPrimary
+                                            )
+                                            Text(
+                                                text = "${uiState.activeFrameIndex + 1}/${uiState.radarFrames.size}",
+                                                style = typography.captionTabular,
+                                                color = colors.onGlassMuted
+                                            )
+                                        }
+                                        Slider(
+                                            value = uiState.activeFrameIndex.toFloat(),
+                                            onValueChange = {
+                                                isPlaying = false
+                                                viewModel.setActiveFrameIndex(it.roundToInt())
+                                            },
+                                            valueRange = 0f..(uiState.radarFrames.lastIndex.coerceAtLeast(1)).toFloat(),
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = colors.onGlassPrimary,
+                                                activeTrackColor = colors.accentPrimary,
+                                                inactiveTrackColor = colors.glassDivider
+                                            ),
+                                            modifier = Modifier.height(28.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+                    }
+
+                    // Scale Legend + Active City Telemetry
+                    LayerLegendRow(layer = uiState.selectedLayer)
+
+                    selectedLoc?.let { loc ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = loc.getPlace(context),
+                                    style = typography.bodyCompact.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.onGlassPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when (uiState.selectedLayer) {
+                                        WeatherMapLayer.PRECIPITATION ->
+                                            loc.weather?.current?.weatherText ?: ""
+                                        WeatherMapLayer.TEMPERATURE ->
+                                            loc.weather?.current?.weatherText ?: ""
+                                        WeatherMapLayer.WIND ->
+                                            loc.weather?.current?.wind?.let { w ->
+                                                "${w.getDirection(context, short = false) ?: ""} • ${
+                                                    w.gusts?.formatMeasure(context) ?: ""
+                                                }".trim(' ', '•')
+                                            } ?: ""
+                                        WeatherMapLayer.AIR_QUALITY ->
+                                            loc.weather?.validAirQuality?.getName(context) ?: ""
+                                    },
+                                    style = typography.captionTabular,
+                                    color = colors.onGlassSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = when (uiState.selectedLayer) {
+                                    WeatherMapLayer.PRECIPITATION, WeatherMapLayer.TEMPERATURE ->
+                                        loc.weather?.current?.temperature?.temperature?.formatMeasure(
+                                            context,
+                                            temperatureUnit,
+                                            UnitWidth.NARROW,
+                                            UnitWidth.SHORT
+                                        ) ?: "--"
+                                    WeatherMapLayer.WIND ->
+                                        loc.weather?.current?.wind?.speed?.formatMeasure(context) ?: "--"
+                                    WeatherMapLayer.AIR_QUALITY ->
+                                        loc.weather?.validAirQuality?.getIndex()?.let { "IQA $it" } ?: "--"
+                                },
+                                style = typography.metricValue.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
+                                color = colors.onGlassPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun LayerLegendRow(layer: WeatherMapLayer) {
+    val colors = OriginTheme.colors
+    val typography = OriginTheme.typography
+    val gradientColors = when (layer) {
+        WeatherMapLayer.PRECIPITATION -> listOf(
+            Color(0xFF38BDF8),
+            Color(0xFF34D399),
+            Color(0xFFFBBF24),
+            Color(0xFFFB7185),
+            Color(0xFFC084FC)
+        )
+        WeatherMapLayer.TEMPERATURE -> listOf(
+            Color(0xFF3B82F6),
+            Color(0xFF22D3EE),
+            Color(0xFFFACC15),
+            Color(0xFFF97316),
+            Color(0xFFEF4444)
+        )
+        WeatherMapLayer.WIND -> listOf(
+            Color(0xFF38BDF8),
+            Color(0xFF34D399),
+            Color(0xFFFBBF24),
+            Color(0xFFF87171)
+        )
+        WeatherMapLayer.AIR_QUALITY -> listOf(
+            Color(0xFF34D399),
+            Color(0xFFFBBF24),
+            Color(0xFFFB923C),
+            Color(0xFFF87171),
+            Color(0xFFC084FC)
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = when (layer) {
+                WeatherMapLayer.PRECIPITATION -> stringResource(R.string.origin_radar_legend_light)
+                WeatherMapLayer.TEMPERATURE -> "0°"
+                WeatherMapLayer.WIND -> "0 km/h"
+                WeatherMapLayer.AIR_QUALITY -> "0"
+            },
+            style = typography.captionTabular.copy(fontSize = 10.sp),
+            color = colors.onGlassMuted
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(Brush.horizontalGradient(gradientColors))
+        )
+        Text(
+            text = when (layer) {
+                WeatherMapLayer.PRECIPITATION -> stringResource(R.string.origin_radar_legend_heavy)
+                WeatherMapLayer.TEMPERATURE -> "40°"
+                WeatherMapLayer.WIND -> "80+"
+                WeatherMapLayer.AIR_QUALITY -> "250+"
+            },
+            style = typography.captionTabular.copy(fontSize = 10.sp),
+            color = colors.onGlassMuted
+        )
+    }
+}
+
+@Composable
+private fun layerTitle(layer: WeatherMapLayer): String = when (layer) {
+    WeatherMapLayer.PRECIPITATION -> stringResource(R.string.origin_radar_layer_precipitation)
+    WeatherMapLayer.TEMPERATURE -> stringResource(R.string.origin_radar_layer_temperature)
+    WeatherMapLayer.WIND -> stringResource(R.string.origin_radar_layer_wind)
+    WeatherMapLayer.AIR_QUALITY -> stringResource(R.string.origin_radar_layer_aqi)
+}
+
+private fun layerIcon(layer: WeatherMapLayer): ImageVector = when (layer) {
+    WeatherMapLayer.PRECIPITATION -> Icons.Outlined.WaterDrop
+    WeatherMapLayer.TEMPERATURE -> Icons.Outlined.DeviceThermostat
+    WeatherMapLayer.WIND -> Icons.Outlined.Air
+    WeatherMapLayer.AIR_QUALITY -> Icons.Outlined.BlurOn
+}
+
+private data class TileGridSpec(
+    val centerTileX: Double,
+    val centerTileY: Double,
+    val minTx: Int,
+    val maxTx: Int,
+    val minTy: Int,
+    val maxTy: Int,
+    val zoom: Int,
+    val tileCount: Int,
+)
+
+private fun projectToScreen(
+    lat: Double,
+    lon: Double,
+    bounds: TileGridSpec,
+    halfW: Float,
+    halfH: Float,
+    tileSizePx: Float,
+): Offset {
+    val tx = RadarTileRepository.lonToTileX(lon, bounds.zoom)
+    val ty = RadarTileRepository.latToTileY(lat, bounds.zoom)
+    return Offset(
+        x = (halfW + (tx - bounds.centerTileX) * tileSizePx).toFloat(),
+        y = (halfH + (ty - bounds.centerTileY) * tileSizePx).toFloat()
+    )
+}
+
+private fun temperatureHeatColor(tempC: Double): Color = when {
+    tempC <= 5.0 -> Color(0xFF3B82F6)
+    tempC <= 15.0 -> Color(0xFF22D3EE)
+    tempC <= 24.0 -> Color(0xFFFACC15)
+    tempC <= 32.0 -> Color(0xFFF97316)
+    else -> Color(0xFFEF4444)
+}
+
+private val DARK_SLATE_MAP_COLOR_FILTER = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -0.27f, -0.50f, -0.09f, 0f, 226f,
+            -0.25f, -0.47f, -0.09f, 0f, 228f,
+            -0.20f, -0.38f, -0.07f, 0f, 218f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)

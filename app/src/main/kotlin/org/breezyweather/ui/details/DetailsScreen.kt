@@ -18,8 +18,15 @@ package org.breezyweather.ui.details
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -28,14 +35,28 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -44,6 +65,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.animateFloatingActionButton
+import androidx.compose.ui.text.style.TextOverflow
+import org.breezyweather.domain.location.model.getPlace
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +79,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -68,6 +93,9 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import breezyweather.domain.location.model.Location
 import kotlinx.collections.immutable.ImmutableList
@@ -90,6 +118,7 @@ import org.breezyweather.common.source.PollenIndexSource
 import org.breezyweather.domain.weather.index.PollutantIndex
 import org.breezyweather.domain.weather.model.getConcentration
 import org.breezyweather.domain.weather.model.isToday
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.insets.BWCenterAlignedTopAppBar
 import org.breezyweather.ui.details.components.DetailsAirQuality
@@ -105,6 +134,18 @@ import org.breezyweather.ui.details.components.DetailsVisibility
 import org.breezyweather.ui.details.components.DetailsWind
 import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
+import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originGlassSurface
+import org.breezyweather.ui.theme.originos.OriginWeatherTheme
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Calendar
 import java.util.Date
 
@@ -120,74 +161,257 @@ internal fun DailyWeatherScreen(
 
     val isLightTheme = ThemeManager.isLightTheme(context, detailsUiState.location)
     LaunchedEffect(detailsUiState.location) {
-        // re-setting the status bar color once the location is fetched
+        // Keep light status bar icons over the OriginOS atmospheric backdrop
         if (detailsUiState.location != null && activity != null) {
-            activity.window.setSystemBarStyle(isLightTheme)
+            activity.window.setSystemBarStyle(false)
         }
     }
 
-    BreezyWeatherTheme(!isLightTheme) {
-        Material3Scaffold(
-            topBar = {
-                BWCenterAlignedTopAppBar(
-                    title = detailsUiState.selectedChart.getName(context),
-                    onBackPressed = onBackPressed
-                )
-            },
-            floatingActionButton = {
-                detailsUiState.location?.let { loc ->
-                    DetailsDropdownMenu(
-                        location = loc,
-                        selectedChart = detailsUiState.selectedChart,
-                        setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) }
-                    )
-                }
-            },
-            floatingActionButtonPosition = FabPosition.End
-        ) { paddings ->
-            detailsUiState.location?.let { loc ->
-                val scope = rememberCoroutineScope()
-                val pages = remember(loc.weather!!.dailyForecast) {
-                    loc.weather!!.dailyForecast.map { it.date }.toImmutableList()
-                }
-                val pagerState = rememberPagerState(initialPage = detailsUiState.initialIndex) {
-                    loc.weather!!.dailyForecast.size
-                }
-                val pagerPage by remember {
-                    derivedStateOf { pagerState.currentPage }
-                }
-                Column(
+    OriginWeatherTheme(
+        location = detailsUiState.location,
+        darkTheme = !isLightTheme
+    ) {
+        val colors = OriginTheme.colors
+        val typography = OriginTheme.typography
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val detailsBackdrop = rememberLayerBackdrop()
+        Box(modifier = Modifier.fillMaxSize()) {
+                Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(
-                            top = paddings.calculateTopPadding(),
-                            start = paddings.calculateStartPadding(LocalLayoutDirection.current),
-                            end = paddings.calculateEndPadding(LocalLayoutDirection.current)
-                        )
+                        .layerBackdrop(detailsBackdrop)
                 ) {
-                    DailyPagerIndicator(
-                        pages = pages,
-                        selected = pagerPage,
-                        location = loc,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(it)
-                            }
-                        },
-                        todayIndex = loc.weather!!.todayIndex
+                    drawRect(colors.skyBackdropBrush)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.accentPrimary.copy(alpha = 0.24f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.84f, size.height * 0.14f),
+                            radius = size.width * 0.72f
+                        ),
+                        center = Offset(size.width * 0.84f, size.height * 0.14f),
+                        radius = size.width * 0.72f
                     )
-                    HorizontalPager(state = pagerState) { page ->
-                        DailyPagerContent(
-                            location = loc,
-                            selected = page,
-                            selectedChart = detailsUiState.selectedChart,
-                            setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) },
-                            selectedPollutant = detailsUiState.selectedPollutant,
-                            setSelectedPollutant = { pollutant -> detailsViewModel.setSelectedPollutant(pollutant) },
-                            pollenIndexSource = detailsViewModel.getPollenIndexSource(loc)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.skyHorizonGlow.copy(alpha = 0.22f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.18f, size.height * 0.72f),
+                            radius = size.width * 0.70f
+                        ),
+                        center = Offset(size.width * 0.18f, size.height * 0.72f),
+                        radius = size.width * 0.70f
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalOriginBackdrop provides detailsBackdrop,
+                    LocalOriginOverlayBackdrop provides detailsBackdrop
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                    ) {
+                // Unified OriginOS Full-Screen Header matching OriginTopHeaderBar & OriginDetailBottomSheet
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = statusTop + 10.dp, start = 16.dp, end = 16.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .originGlassSurface(
+                                shape = CircleShape,
+                                role = OriginGlassSurfaceRole.CIRCLE_BUTTON
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBackPressed
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = colors.onGlassPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(detailsUiState.selectedChart.iconId),
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (detailsUiState.selectedChart == DetailScreen.TAG_FEELS_LIKE) {
+                                    stringResource(R.string.origin_feels_like_title)
+                                } else {
+                                    detailsUiState.selectedChart.getName(context)
+                                },
+                                style = typography.bodyCompact.copy(
+                                    fontSize = 18.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colors.onGlassPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        detailsUiState.location?.getPlace(context)?.takeIf { it.isNotBlank() }?.let { place ->
+                            Text(
+                                text = place,
+                                style = typography.bodyCompact.copy(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                color = colors.onGlassMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.size(40.dp))
                 }
+
+                detailsUiState.location?.let { loc ->
+                    val weather = loc.weather
+                    if (weather != null && weather.dailyForecast.isNotEmpty()) {
+                        val scope = rememberCoroutineScope()
+                        val availableScreens = remember(loc) {
+                            DetailScreen.toDetailScreenList(loc)
+                        }
+                        val pages = remember(weather.dailyForecast) {
+                            weather.dailyForecast.map { it.date }.toImmutableList()
+                        }
+                        val safeInitialPage = detailsUiState.initialIndex.coerceIn(0, weather.dailyForecast.lastIndex)
+                        val pagerState = rememberPagerState(initialPage = safeInitialPage) {
+                            weather.dailyForecast.size
+                        }
+                        val pagerPage by remember {
+                            derivedStateOf { pagerState.currentPage }
+                        }
+
+                        OriginDetailMetricSelectorBar(
+                            availableScreens = availableScreens,
+                            selectedChart = detailsUiState.selectedChart,
+                            onSelectChart = { chart -> detailsViewModel.setSelectedChart(chart) }
+                        )
+
+                        DailyPagerIndicator(
+                            pages = pages,
+                            selected = pagerPage,
+                            location = loc,
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(it)
+                                }
+                            },
+                            todayIndex = weather.todayIndex
+                        )
+
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.glassDivider)
+
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) { page ->
+                            DailyPagerContent(
+                                location = loc,
+                                selected = page,
+                                selectedChart = detailsUiState.selectedChart,
+                                setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) },
+                                selectedPollutant = detailsUiState.selectedPollutant,
+                                setSelectedPollutant = { pollutant -> detailsViewModel.setSelectedPollutant(pollutant) },
+                                pollenIndexSource = detailsViewModel.getPollenIndexSource(loc)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+}
+
+@Composable
+fun OriginDetailMetricSelectorBar(
+    availableScreens: List<DetailScreen>,
+    selectedChart: DetailScreen,
+    onSelectChart: (DetailScreen) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = OriginTheme.colors
+    val typography = OriginTheme.typography
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        availableScreens.forEach { screen ->
+            val isSelected = selectedChart == screen ||
+                (selectedChart == DetailScreen.TAG_FEELS_LIKE && screen == DetailScreen.TAG_CONDITIONS)
+            Row(
+                modifier = Modifier
+                    .originGlassSurface(
+                        shape = RoundedCornerShape(percent = 50),
+                        role = OriginGlassSurfaceRole.PILL,
+                        tintOverride = if (isSelected) colors.accentPrimary.copy(alpha = 0.26f) else null
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelectChart(screen) }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(screen.iconId),
+                    contentDescription = null,
+                    tint = if (isSelected) colors.onGlassPrimary else colors.onGlassMuted,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = screen.getName(context),
+                    style = typography.bodyCompact.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                    ),
+                    color = if (isSelected) colors.onGlassPrimary else colors.onGlassSecondary,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -206,146 +430,95 @@ fun DailyPagerIndicator(
     val alternateCalendar = remember {
         CalendarHelper.getAlternateCalendarSetting(context)
     }
-
-    PrimaryScrollableTabRow(
-        selectedTabIndex = selected,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        pages.forEachIndexed { i, date ->
-            Tab(
-                selected = (selected == i),
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                onClick = {
-                    onClick(i)
-                },
-                text = {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clearAndSetSemantics {
-                                contentDescription = when {
-                                    todayIndex == null -> date.getWeek(location, context, full = true)
-                                    i == todayIndex - 1 -> context.getString(R.string.daily_yesterday)
-                                    i == todayIndex -> context.getString(R.string.daily_today)
-                                    i == todayIndex + 1 -> context.getString(R.string.daily_tomorrow)
-                                    else -> date.getWeek(location, context, full = true)
-                                } +
-                                    " " +
-                                    date.getFormattedFullDayAndMonth(location, context)
-                            }
-                    ) {
-                        Text(
-                            text = when {
-                                todayIndex == null -> date.getWeek(location, context)
-                                i == todayIndex - 1 -> stringResource(R.string.daily_yesterday_short)
-                                i == todayIndex -> stringResource(R.string.daily_today_short)
-                                i == todayIndex + 1 -> stringResource(R.string.daily_tomorrow_short)
-                                else -> date.getWeek(location, context)
-                            }
-                        )
-                        Text(
-                            text = date.getFormattedDayOfTheMonth(location, context),
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            text = alternateCalendar?.let {
-                                date.getFormattedMediumDayAndMonthInAdditionalCalendar(location, context)
-                            } ?: date.getFormattedDate("MMM", location, context, withBestPattern = true)
-                        )
-                    }
-                }
-            )
+    val colors = OriginTheme.colors
+    val typography = OriginTheme.typography
+    val listState = rememberLazyListState()
+    LaunchedEffect(selected) {
+        if (pages.isNotEmpty()) {
+            listState.animateScrollToItem((selected - 1).coerceAtLeast(0))
         }
     }
-}
-
-@Composable
-fun DetailsDropdownMenu(
-    location: Location,
-    selectedChart: DetailScreen,
-    setSelectedChart: (DetailScreen) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val detailScreenEntries = remember(location) {
-        DetailScreen.toDetailScreenList(location)
-    }
-
-    val listState = rememberLazyListState()
-    val fabVisible by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-
-    Box(
-        modifier = modifier
+    LazyRow(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+            itemsIndexed(pages) { i, date ->
+                val isSelected = selected == i
+                val weekLabel = when {
+                    todayIndex == null -> date.getWeek(location, context)
+                    i == todayIndex - 1 -> stringResource(R.string.daily_yesterday_short)
+                    i == todayIndex -> stringResource(R.string.daily_today_short)
+                    i == todayIndex + 1 -> stringResource(R.string.daily_tomorrow_short)
+                    else -> date.getWeek(location, context)
+                }
+                val a11yText = when {
+                    todayIndex == null -> date.getWeek(location, context, full = true)
+                    i == todayIndex - 1 -> context.getString(R.string.daily_yesterday)
+                    i == todayIndex -> context.getString(R.string.daily_today)
+                    i == todayIndex + 1 -> context.getString(R.string.daily_tomorrow)
+                    else -> date.getWeek(location, context, full = true)
+                } + " " + date.getFormattedFullDayAndMonth(location, context)
 
-        BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
-
-        FloatingActionButtonMenu(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            expanded = fabMenuExpanded,
-            button = {
-                ToggleFloatingActionButton(
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .semantics {
-                            traversalIndex = -1f
-                            stateDescription = context.getString(
-                                if (fabMenuExpanded) R.string.label_expanded else R.string.label_collapsed
-                            )
-                            contentDescription = context.getString(R.string.action_toggle_data_type_menu)
-                        }.animateFloatingActionButton(
-                            visible = fabVisible || fabMenuExpanded,
-                            alignment = Alignment.BottomEnd
-                        ),
-                    checked = fabMenuExpanded,
-                    onCheckedChange = { fabMenuExpanded = !fabMenuExpanded }
+                        .widthIn(min = 58.dp)
+                        .then(
+                            if (isSelected) {
+                                Modifier.originGlassSurface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    role = OriginGlassSurfaceRole.PILL,
+                                    tintOverride = colors.accentPrimary.copy(alpha = 0.24f)
+                                )
+                            } else {
+                                Modifier.clip(RoundedCornerShape(16.dp))
+                            }
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onClick(i) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clearAndSetSemantics { contentDescription = a11yText }
                 ) {
-                    val imageVector by remember(selectedChart.iconId, checkedProgress) {
-                        derivedStateOf {
-                            if (checkedProgress > 0.5f) R.drawable.ic_close else selectedChart.iconId
-                        }
-                    }
-                    Icon(
-                        painter = painterResource(imageVector),
-                        contentDescription = null,
-                        modifier = Modifier.animateIcon({ checkedProgress })
+                    Text(
+                        text = weekLabel,
+                        style = typography.bodyCompact.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (isSelected) colors.accentPrimary else colors.onGlassMuted,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = date.getFormattedDayOfTheMonth(location, context),
+                        style = typography.bodyCompact.copy(
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (isSelected) colors.onGlassPrimary else colors.onGlassSecondary
+                    )
+                    Text(
+                        text = alternateCalendar?.let {
+                            date.getFormattedMediumDayAndMonthInAdditionalCalendar(location, context)
+                        } ?: date.getFormattedDate("MMM", location, context, withBestPattern = true),
+                        style = typography.bodyCompact.copy(
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = if (isSelected) colors.accentPrimary else colors.onGlassMuted,
+                        maxLines = 1
                     )
                 }
             }
-        ) {
-            // Workaround until the missing spacing is fixed upstream
-            Spacer(modifier = Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() * 2))
-            detailScreenEntries.forEachIndexed { i, item ->
-                FloatingActionButtonMenuItem(
-                    modifier = Modifier
-                        .semantics {
-                            isTraversalGroup = true
-                            // Add a custom a11y action to allow closing the menu when focusing
-                            // the last menu item, since the close button comes before the first
-                            // menu item in the traversal order.
-                            if (i == detailScreenEntries.size - 1) {
-                                customActions =
-                                    listOf(
-                                        CustomAccessibilityAction(
-                                            label = context.getString(R.string.action_close_menu),
-                                            action = {
-                                                fabMenuExpanded = false
-                                                true
-                                            }
-                                        )
-                                    )
-                            }
-                        },
-                    onClick = {
-                        setSelectedChart(item)
-                        fabMenuExpanded = false
-                    },
-                    icon = { Icon(painterResource(item.iconId), contentDescription = null) },
-                    text = { Text(text = item.getName(context)) }
-                )
-            }
         }
-    }
 }
 
 @Composable
@@ -359,40 +532,48 @@ fun DailyPagerContent(
     pollenIndexSource: PollenIndexSource?,
     modifier: Modifier = Modifier,
 ) {
-    val daily = remember(location, selected) {
-        location.weather!!.dailyForecast[selected]
-    }
+    val weather = location.weather ?: return
+    val daily = remember(weather, selected) {
+        weather.dailyForecast.getOrNull(selected)
+    } ?: return
 
-    val hourlyList = remember(location, selected) {
+    val hourlyList = remember(weather, daily) {
+        if (weather.hourlyForecast.isEmpty()) return@remember persistentListOf()
         val startingDate = daily.date.toTimezoneSpecificHour(location.timeZone, 0)
         val endingDate = daily.date.toCalendarWithTimeZone(location.timeZone).apply {
             add(Calendar.DAY_OF_MONTH, 1)
         }.time.toTimezoneSpecificHour(location.timeZone, 0)
 
-        val firstHourlyIndex = location.weather!!.hourlyForecast.indexOfFirst {
+        val firstHourlyIndex = weather.hourlyForecast.indexOfFirst {
             it.date >= startingDate
         }.let {
-            if (it > 0 && location.weather!!.hourlyForecast[it].date > startingDate) it - 1 else it
+            if (it > 0 && weather.hourlyForecast[it].date > startingDate) it - 1 else it
         }
         if (firstHourlyIndex == -1) return@remember persistentListOf()
 
-        val lastHourlyIndex = location.weather!!.hourlyForecast.indexOfFirst {
+        val lastHourlyIndex = weather.hourlyForecast.indexOfFirst {
             it.date >= endingDate
-        }.let { if (it == -1) location.weather!!.hourlyForecast.size - 1 else it }
+        }.let { if (it == -1) weather.hourlyForecast.size - 1 else it }
+
+        if (firstHourlyIndex > lastHourlyIndex) return@remember persistentListOf()
 
         // We are doing a subList to take into account 3-hourly/6-hourly
         // For example, a complete chart can be from 02:00 to 02:00 the next day
-        location.weather!!.hourlyForecast.subList(firstHourlyIndex, lastHourlyIndex + 1).toImmutableList()
+        weather.hourlyForecast.subList(firstHourlyIndex, lastHourlyIndex + 1).toImmutableList()
     }
 
-    val currentUpdateTime = remember(location) {
-        location.weather!!.base.currentUpdateTime
-            ?: location.weather!!.base.forecastUpdateTime
-            ?: location.weather!!.base.refreshTime!!
+    val currentUpdateTime = remember(weather) {
+        weather.base.currentUpdateTime
+            ?: weather.base.forecastUpdateTime
+            ?: weather.base.refreshTime
     }
 
-    val current = remember(location, selected, currentUpdateTime) {
-        if (daily.isToday(location) && currentUpdateTime > daily.date) location.weather!!.current else null
+    val currentWithTime = remember(weather, daily, currentUpdateTime) {
+        if (daily.isToday(location) && currentUpdateTime != null && currentUpdateTime > daily.date) {
+            weather.current?.let { currentUpdateTime to it }
+        } else {
+            null
+        }
     }
 
     Column(
@@ -404,7 +585,7 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    location.weather?.normals?.getOrElse(daily.date.getCalendarMonth(location)) { null },
+                    weather.normals.getOrElse(daily.date.getCalendarMonth(location)) { null },
                     selectedChart,
                     { setSelectedChart(if (it) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE) }
                 )
@@ -417,22 +598,22 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.wind?.let {
-                        if (it.isValid) Pair(currentUpdateTime, it) else null
+                    currentWithTime?.let { (time, current) ->
+                        current.wind?.takeIf { it.isValid }?.let { Pair(time, it) }
                     }
                 )
             }
             DetailScreen.TAG_AIR_QUALITY -> {
-                val supportedPollutants = remember(location) {
+                val supportedPollutants = remember(weather) {
                     PollutantIndex.entries
                         .filter { pollutant ->
-                            location.weather!!.dailyForecast.any {
+                            weather.dailyForecast.any {
                                 it.airQuality?.getConcentration(pollutant) != null
                             } ||
-                                location.weather!!.hourlyForecast.any {
+                                weather.hourlyForecast.any {
                                     it.airQuality?.getConcentration(pollutant) != null
                                 } ||
-                                location.weather!!.current?.airQuality?.getConcentration(pollutant) != null
+                                weather.current?.airQuality?.getConcentration(pollutant) != null
                         }.toImmutableList()
                 }
 
@@ -443,8 +624,8 @@ fun DailyPagerContent(
                     setSelectedPollutant,
                     hourlyList,
                     daily,
-                    current?.airQuality?.let {
-                        if (it.isValid) Pair(currentUpdateTime, it) else null
+                    currentWithTime?.let { (time, current) ->
+                        current.airQuality?.takeIf { it.isValid }?.let { Pair(time, it) }
                     }
                 )
             }
@@ -456,8 +637,8 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.uV?.let {
-                        if (it.isValid) Pair(currentUpdateTime, it) else null
+                    currentWithTime?.let { (time, current) ->
+                        current.uV?.takeIf { it.isValid }?.let { Pair(time, it) }
                     }
                 )
             }
@@ -466,11 +647,11 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.relativeHumidity?.let { relativeHumidity ->
-                        Pair(currentUpdateTime, relativeHumidity)
+                    currentWithTime?.let { (time, current) ->
+                        current.relativeHumidity?.let { Pair(time, it) }
                     },
-                    current?.dewPoint?.let { dewPoint ->
-                        Pair(currentUpdateTime, dewPoint)
+                    currentWithTime?.let { (time, current) ->
+                        current.dewPoint?.let { Pair(time, it) }
                     }
                 )
             }
@@ -479,8 +660,8 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.pressure?.let { pressure ->
-                        Pair(currentUpdateTime, pressure)
+                    currentWithTime?.let { (time, current) ->
+                        current.pressure?.let { Pair(time, it) }
                     }
                 )
             }
@@ -489,8 +670,8 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.cloudCover?.let { cloudCover ->
-                        Pair(currentUpdateTime, cloudCover)
+                    currentWithTime?.let { (time, current) ->
+                        current.cloudCover?.let { Pair(time, it) }
                     }
                 )
             }
@@ -499,17 +680,17 @@ fun DailyPagerContent(
                     location,
                     hourlyList,
                     daily,
-                    current?.visibility?.let { visibility ->
-                        Pair(currentUpdateTime, visibility)
+                    currentWithTime?.let { (time, current) ->
+                        current.visibility?.let { Pair(time, it) }
                     }
                 )
             }
             DetailScreen.TAG_SUN_MOON -> {
-                val sunTimes = remember(location) {
-                    location.weather!!.dailyForecast.mapNotNull { it.sun }
+                val sunTimes = remember(weather) {
+                    weather.dailyForecast.mapNotNull { it.sun }
                 }
-                val moonTimes = remember(location) {
-                    location.weather!!.dailyForecast.mapNotNull { it.moon }
+                val moonTimes = remember(weather) {
+                    weather.dailyForecast.mapNotNull { it.moon }
                 }
                 DetailsSunMoon(location, daily, sunTimes, moonTimes)
             }

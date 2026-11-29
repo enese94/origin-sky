@@ -100,6 +100,7 @@ fun EditTextPreferenceView(
 ) {
     val contentState = remember { mutableStateOf(content) }
     val dialogOpenState = remember { mutableStateOf(false) }
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
 
     Column(
         modifier = modifier
@@ -111,22 +112,25 @@ fun EditTextPreferenceView(
                 onClick = { dialogOpenState.value = true },
                 enabled = enabled
             )
-            .padding(dimensionResource(R.dimen.normal_margin)),
+            .padding(
+                horizontal = if (isOriginAtmospheric) 18.dp else dimensionResource(R.dimen.normal_margin),
+                vertical = if (isOriginAtmospheric) 14.dp else dimensionResource(R.dimen.normal_margin)
+            ),
         verticalArrangement = Arrangement.Center
     ) {
         Column {
             Text(
                 text = title,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium
             )
             val currentSummary = summary(LocalContext.current, contentState.value)
             if (currentSummary?.isNotEmpty() == true) {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                 Text(
                     text = currentSummary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = if (isOriginAtmospheric) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
                 )
             }
         }
@@ -136,6 +140,7 @@ fun EditTextPreferenceView(
         val inputState = remember { mutableStateOf(contentState.value) }
         AlertDialog(
             onDismissRequest = { dialogOpenState.value = false },
+            containerColor = if (isOriginAtmospheric) androidx.compose.ui.graphics.Color(0xF5111C34) else MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = title,

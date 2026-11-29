@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
@@ -56,9 +57,11 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
+import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.getFormattedTime
+import org.breezyweather.common.extensions.formatMeasureCompose
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.roundDownToNearestMultiplier
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toBitmap
@@ -161,11 +164,12 @@ fun PressureHeader(
     activeItem: Pair<Date, Pressure>?,
     defaultValue: Pair<Date, Pressure>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         PressureItem(
-            header = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+            header = activeItem.first.getFormattedTime(location, locale, is12Hour),
             pressure = activeItem.second
         )
     } else if (daily.pressure?.average != null) {
@@ -175,7 +179,7 @@ fun PressureHeader(
         )
     } else {
         PressureItem(
-            header = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour),
+            header = defaultValue?.first?.getFormattedTime(location, locale, is12Hour),
             pressure = defaultValue?.second
         )
     }
@@ -188,6 +192,9 @@ private fun PressureItem(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
+    val pressureUnit = SettingsManager.getInstance(context).getPressureUnit(context)
+    val pressureContentDesc = pressure?.formatMeasureCompose(locale, pressureUnit, unitWidth = UnitWidth.LONG)
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -199,16 +206,14 @@ private fun PressureItem(
         TextFixedHeight(
             text = pressure?.let {
                 UnitUtils.formatUnitsDifferentFontSize(
-                    formattedMeasure = it.formatMeasure(context),
+                    formattedMeasure = it.formatMeasureCompose(locale, pressureUnit),
                     fontSize = MaterialTheme.typography.headlineSmall.fontSize
                 )
             } ?: AnnotatedString(""),
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier
                 .clearAndSetSemantics {
-                    pressure?.let {
-                        contentDescription = it.formatMeasure(context, unitWidth = UnitWidth.LONG)
-                    }
+                    pressureContentDesc?.let { contentDescription = it }
                 }
         )
     }
@@ -222,6 +227,7 @@ private fun PressureChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     val pressureUnit = SettingsManager.getInstance(context).getPressureUnit(context)
     val chartStep = pressureUnit.chartStep
@@ -239,6 +245,7 @@ private fun PressureChart(
     }
     val iconColor = MaterialTheme.colorScheme.onSurface
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
+    val standardLabel = stringResource(R.string.pressure_standard)
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
@@ -250,6 +257,17 @@ private fun PressureChart(
                     y = mappedValues.values.map { it.toDouble(pressureUnit) }
                 )
             }
+        }
+    }
+
+    // Pre-compute formatter to avoid composable calls in remember blocks
+    val endAxisFormatter = remember(context, locale, pressureUnit) {
+        { value: Double ->
+            value.toPressure(pressureUnit).formatMeasure(
+                context = context,
+                valueWidth = UnitWidth.SHORT,
+                unitWidth = UnitWidth.SHORT
+            )
         }
     }
 
@@ -287,7 +305,7 @@ private fun PressureChart(
                 }
             }
         },
-        endAxisValueFormatter = { _, value, _ -> value.toPressure(pressureUnit).formatMeasure(context) },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -312,7 +330,7 @@ private fun PressureChart(
         },
         trendHorizontalLines = persistentMapOf(
             PressureUnit.STANDARD.pascals.toDouble(pressureUnit) to
-                context.getString(R.string.pressure_standard)
+                standardLabel
         ),
         minY = minY,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ chartStep }) },

@@ -105,6 +105,7 @@ private fun TimePickerPreferenceView(
     val showingPicker = remember { mutableStateOf(true) }
     val configuration = LocalConfiguration.current
     val is12Hour = LocalContext.current.is12Hour
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     val time = SimpleDateFormat("HH:mm", Locale.ENGLISH).parse(currentTimeState.value)
 
     Material3ExpressiveCardListItem(
@@ -122,22 +123,25 @@ private fun TimePickerPreferenceView(
                     onClick = { showTimePicker = true },
                     enabled = enabled
                 )
-                .padding(dimensionResource(R.dimen.normal_margin)),
+                .padding(
+                    horizontal = if (isOriginAtmospheric) 18.dp else dimensionResource(R.dimen.normal_margin),
+                    vertical = if (isOriginAtmospheric) 14.dp else dimensionResource(R.dimen.normal_margin)
+                ),
             verticalArrangement = Arrangement.Center
         ) {
             Column {
                 Text(
                     text = title,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium
                 )
                 val currentSummary = time?.getFormattedTime(null, LocalContext.current, is12Hour)
                 if (currentSummary?.isNotEmpty() == true) {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                    Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                     Text(
                         text = currentSummary,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = if (isOriginAtmospheric) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
                     )
                 }
             }
@@ -243,6 +247,7 @@ private fun TimePickerDialog(
     toggle: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     Dialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(
@@ -251,14 +256,11 @@ private fun TimePickerDialog(
     ) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
+            tonalElevation = if (isOriginAtmospheric) 0.dp else 6.dp,
+            color = if (isOriginAtmospheric) androidx.compose.ui.graphics.Color(0xF5111C34) else MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .width(IntrinsicSize.Min)
                 .height(IntrinsicSize.Min)
-                .background(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surface
-                )
         ) {
             toggle()
             Column(

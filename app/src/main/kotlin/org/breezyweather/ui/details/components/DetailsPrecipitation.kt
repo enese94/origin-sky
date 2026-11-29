@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -63,13 +64,17 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
+import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.formatPercent
-import org.breezyweather.common.extensions.formatTime
-import org.breezyweather.common.extensions.getFormattedTime
+import org.breezyweather.common.extensions.formatMeasureCompose
+import org.breezyweather.common.extensions.formatPercentCompose
+import org.breezyweather.common.extensions.formatTimeCompose
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toDate
+import org.breezyweather.common.extensions.formatPercent
+import org.breezyweather.unit.ratio.RatioUnit
 import org.breezyweather.common.options.appearance.DetailScreen
 import org.breezyweather.common.utils.UnitUtils
 import org.breezyweather.domain.settings.SettingsManager
@@ -254,13 +259,14 @@ fun PrecipitationHeader(
     daily: Daily,
     activeItem: Pair<Date, Precipitation>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     activeItem?.let {
         PrecipitationItem(
             header = {
                 TextFixedHeight(
-                    text = it.first.getFormattedTime(location, context, context.is12Hour),
+                    text = it.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -276,6 +282,7 @@ private fun PrecipitationItem(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val precipitationUnit = SettingsManager.getInstance(context).getPrecipitationUnit(context)
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -284,7 +291,7 @@ private fun PrecipitationItem(
         TextFixedHeight(
             text = precipitation?.let { prec ->
                 UnitUtils.formatUnitsDifferentFontSize(
-                    formattedMeasure = prec.formatMeasure(context),
+                    formattedMeasure = prec.formatMeasure(context, precipitationUnit),
                     fontSize = MaterialTheme.typography.headlineSmall.fontSize
                 )
             } ?: AnnotatedString(""),
@@ -292,7 +299,7 @@ private fun PrecipitationItem(
             modifier = Modifier
                 .clearAndSetSemantics {
                     precipitation?.let { prec ->
-                        contentDescription = prec.formatMeasure(context, unitWidth = UnitWidth.LONG)
+                        contentDescription = prec.formatMeasure(context, precipitationUnit, unitWidth = UnitWidth.LONG)
                     }
                 }
         )
@@ -304,6 +311,7 @@ private fun PrecipitationSummary(
     daytimePrecipitation: breezyweather.domain.weather.model.Precipitation?,
     nighttimePrecipitation: breezyweather.domain.weather.model.Precipitation?,
 ) {
+    val context = LocalContext.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
         modifier = Modifier
@@ -346,6 +354,7 @@ internal fun PrecipitationChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     val precipitationUnit = SettingsManager.getInstance(context).getPrecipitationUnit(context)
     val step = precipitationUnit.chartStep
@@ -355,6 +364,9 @@ internal fun PrecipitationChart(
             mappedValues.values.maxOf { it.inMillimeters }
         ).millimeters.toDouble(precipitationUnit).roundUpToNearestMultiplier(step)
     }
+    val heavyLabel = stringResource(R.string.precipitation_intensity_heavy)
+    val mediumLabel = stringResource(R.string.precipitation_intensity_medium)
+    val lightLabel = stringResource(R.string.precipitation_intensity_light)
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
@@ -369,14 +381,24 @@ internal fun PrecipitationChart(
         }
     }
 
+    // Pre-compute formatter to avoid composable calls in remember blocks
+    val endAxisFormatter = remember(context, locale, precipitationUnit) {
+        { value: Double ->
+            value.toPrecipitation(precipitationUnit).formatMeasure(
+                context,
+                precipitationUnit,
+                UnitWidth.NARROW,
+                UnitWidth.NARROW
+            )
+        }
+    }
+
     BreezyBarChart(
         location = location,
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = maxY,
-        endAxisValueFormatter = { _, value, _ ->
-            value.toPrecipitation(precipitationUnit).formatMeasure(context, precipitationUnit)
-        },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         barColorFill = remember { Fill(Color(60, 116, 160)) },
         /*colors = remember {
             persistentMapOf(
@@ -395,7 +417,7 @@ internal fun PrecipitationChart(
             put(
                 breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_HEAVY
                     .millimeters.toDouble(precipitationUnit),
-                context.getString(R.string.precipitation_intensity_heavy)
+                heavyLabel
             )
             if (maxY < breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_HEAVY.times(2.0)
                     .millimeters.toDouble(precipitationUnit)
@@ -403,12 +425,12 @@ internal fun PrecipitationChart(
                 put(
                     breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_MEDIUM
                         .millimeters.toDouble(precipitationUnit),
-                    context.getString(R.string.precipitation_intensity_medium)
+                    mediumLabel
                 )
                 put(
                     breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_LIGHT
                         .millimeters.toDouble(precipitationUnit),
-                    context.getString(R.string.precipitation_intensity_light)
+                    lightLabel
                 )
             }
         }.toImmutableMap(),
@@ -483,24 +505,26 @@ fun DailyPrecipitationDetail(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val unit = if (item.first == R.string.precipitation_snow) {
         SettingsManager.getInstance(context).getSnowfallUnit(context)
     } else {
         SettingsManager.getInstance(context).getPrecipitationUnit(context)
     }
+    val contentDesc = item.second?.let { prec ->
+        stringResource(item.first) +
+            stringResource(R.string.colon_separator) +
+            prec.formatMeasureCompose(locale, unit, unitWidth = UnitWidth.LONG)
+    }
     DetailsItem(
         headlineText = stringResource(item.first),
-        supportingText = item.second?.formatMeasure(context, unit)
+        supportingText = item.second?.formatMeasureCompose(locale, unit)
             ?: stringResource(R.string.null_data_text),
         modifier = modifier
             .padding(top = dimensionResource(R.dimen.normal_margin))
             .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
-                item.second?.let { prec ->
-                    contentDescription = context.getString(item.first) +
-                        context.getString(R.string.colon_separator) +
-                        prec.formatMeasure(context, unit, unitWidth = UnitWidth.LONG)
-                }
+                contentDesc?.let { contentDescription = it }
             }
     )
 }
@@ -511,13 +535,14 @@ fun PrecipitationProbabilityHeader(
     daily: Daily,
     activeItem: Pair<Date, Ratio>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     activeItem?.let {
         PrecipitationProbabilityItem(
             header = {
                 TextFixedHeight(
-                    text = it.first.getFormattedTime(location, context, context.is12Hour),
+                    text = it.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -532,7 +557,7 @@ private fun PrecipitationProbabilityItem(
     precipitationProbability: Ratio?,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -546,7 +571,7 @@ private fun PrecipitationProbabilityItem(
             )
         }
         TextFixedHeight(
-            text = precipitationProbability?.formatPercent(context) ?: "",
+            text = precipitationProbability?.formatPercentCompose(locale) ?: "",
             style = MaterialTheme.typography.displaySmall
         )
     }
@@ -594,7 +619,7 @@ internal fun PrecipitationProbabilityChart(
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     val maxY = 100.0
 
@@ -611,12 +636,19 @@ internal fun PrecipitationProbabilityChart(
         }
     }
 
+    val context = LocalContext.current
+
+    // Pre-compute formatter to avoid composable calls in remember blocks
+    val endAxisFormatter = remember(context, locale) {
+        { value: Double -> value.percent.formatPercent(context) }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = maxY,
-        endAxisValueFormatter = { _, value, _ -> value.percent.formatPercent(context) },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -694,20 +726,21 @@ internal fun DailyPrecipitationProbabilityDetail(
     item: Pair<Int, Ratio?>,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
+    val contentDesc = item.second?.let { pp ->
+        stringResource(item.first) +
+            stringResource(R.string.colon_separator) +
+            pp.formatPercentCompose(locale)
+    }
     DetailsItem(
         headlineText = stringResource(item.first),
-        supportingText = item.second?.formatPercent(context) ?: stringResource(R.string.null_data_text),
+        supportingText = item.second?.formatPercentCompose(locale) ?: stringResource(R.string.null_data_text),
         modifier = modifier
             .padding(top = dimensionResource(R.dimen.normal_margin))
             .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
-                item.second?.let { pp ->
-                    contentDescription = context.getString(item.first) +
-                        context.getString(R.string.colon_separator) +
-                        pp.formatPercent(context)
-                }
+                contentDesc?.let { contentDescription = it }
             }
     )
 }
@@ -717,7 +750,7 @@ private fun PrecipitationDurationSummary(
     daytimePrecDur: PrecipitationDuration?,
     nighttimePrecDur: PrecipitationDuration?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
     val daytimePrecDurItems = mutableListOf<Pair<Int, Duration?>>()
     val nighttimePrecDurItems = mutableListOf<Pair<Int, Duration?>>()
 
@@ -752,12 +785,17 @@ private fun PrecipitationDurationSummary(
                 .semantics { isTraversalGroup = true }
         ) {
             DaytimeLabel()
+            val daytimeTotalContentDesc = daytimePrecDur?.total?.formatTimeCompose(
+                locale = locale,
+                smallestUnit = DurationUnit.MINUTES,
+                unitWidth = UnitWidth.LONG
+            )
             Text(
                 text = buildAnnotatedString {
                     daytimePrecDur?.total?.let {
                         append(
                             UnitUtils.formatUnitsDifferentFontSize(
-                                formattedMeasure = it.formatTime(context),
+                                formattedMeasure = it.formatTimeCompose(locale),
                                 fontSize = MaterialTheme.typography.headlineSmall.fontSize
                             )
                         )
@@ -768,13 +806,7 @@ private fun PrecipitationDurationSummary(
                 style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier
                     .clearAndSetSemantics {
-                        daytimePrecDur?.total?.let {
-                            contentDescription = it.formatTime(
-                                context = context,
-                                smallestUnit = DurationUnit.MINUTES,
-                                unitWidth = UnitWidth.LONG
-                            )
-                        }
+                        daytimeTotalContentDesc?.let { contentDescription = it }
                     }
             )
             daytimePrecDurItems.forEach {
@@ -788,12 +820,17 @@ private fun PrecipitationDurationSummary(
                 .semantics { isTraversalGroup = true }
         ) {
             NighttimeLabelWithInfo()
+            val nighttimeTotalContentDesc = nighttimePrecDur?.total?.formatTimeCompose(
+                locale = locale,
+                smallestUnit = DurationUnit.MINUTES,
+                unitWidth = UnitWidth.LONG
+            )
             Text(
                 text = buildAnnotatedString {
                     nighttimePrecDur?.total?.let {
                         append(
                             UnitUtils.formatUnitsDifferentFontSize(
-                                formattedMeasure = it.formatTime(context),
+                                formattedMeasure = it.formatTimeCompose(locale),
                                 fontSize = MaterialTheme.typography.headlineSmall.fontSize
                             )
                         )
@@ -804,13 +841,7 @@ private fun PrecipitationDurationSummary(
                 style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier
                     .clearAndSetSemantics {
-                        nighttimePrecDur?.total?.let {
-                            contentDescription = it.formatTime(
-                                context = context,
-                                smallestUnit = DurationUnit.MINUTES,
-                                unitWidth = UnitWidth.LONG
-                            )
-                        }
+                        nighttimeTotalContentDesc?.let { contentDescription = it }
                     }
             )
             nighttimePrecDurItems.forEach {
@@ -825,23 +856,24 @@ fun DailyPrecipitationDurationDetail(
     item: Pair<Int, Duration?>,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val contentDesc = item.second?.let { dur ->
+        stringResource(item.first) +
+            stringResource(R.string.colon_separator) +
+            dur.formatTimeCompose(
+                locale = locale,
+                smallestUnit = DurationUnit.MINUTES,
+                unitWidth = UnitWidth.LONG
+            )
+    }
     DetailsItem(
         headlineText = stringResource(item.first),
-        supportingText = item.second?.let { dur -> dur.formatTime(context) },
+        supportingText = item.second?.let { dur -> dur.formatTimeCompose(locale) },
         modifier = modifier
             .padding(top = dimensionResource(R.dimen.normal_margin))
             .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
-                item.second?.let { dur ->
-                    contentDescription = context.getString(item.first) +
-                        context.getString(R.string.colon_separator) +
-                        dur.formatTime(
-                            context = context,
-                            smallestUnit = DurationUnit.MINUTES,
-                            unitWidth = UnitWidth.LONG
-                        )
-                }
+                contentDesc?.let { contentDescription = it }
             }
     )
 }

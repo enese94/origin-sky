@@ -34,6 +34,7 @@ import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.doOnApplyWindowInsets
 import org.breezyweather.common.extensions.getThemeColor
+import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.common.options.appearance.CardDisplay
 import org.breezyweather.common.utils.ColorUtils
 import org.breezyweather.databinding.ActivityCardDisplayManageBinding
@@ -130,13 +131,9 @@ class CardDisplayManageActivity : BreezyActivity() {
         setContentView(mBinding.root)
         mElevation = resources.getDimensionPixelSize(R.dimen.touch_rise_z)
         mBinding.appBar.injectDefaultSurfaceTintColor()
-        mBinding.toolbar.setBackgroundColor(
-            ColorUtils.getWidgetSurfaceColor(
-                6f,
-                getThemeColor(androidx.appcompat.R.attr.colorPrimary),
-                getThemeColor(com.google.android.material.R.attr.colorSurface)
-            )
-        )
+        mBinding.container.setBackgroundColor(0xFF091124.toInt())
+        mBinding.toolbar.setBackgroundColor(0xFF091124.toInt())
+        mBinding.bottomBar.setBackgroundColor(0xFF101C36.toInt())
         mBinding.toolbar.setNavigationOnClickListener { finish() }
         mBinding.toolbar.inflateMenu(R.menu.activity_sorting)
         mBinding.toolbar.setOnMenuItemClickListener { _ ->

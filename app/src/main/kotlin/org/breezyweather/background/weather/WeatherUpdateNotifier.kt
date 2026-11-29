@@ -87,7 +87,7 @@ class WeatherUpdateNotifier(
      * @param failed Number of entries that failed to update.
      * @param uri Uri for error log file containing all titles that failed.
      */
-    fun showUpdateErrorNotification(failed: Int, uri: Uri) {
+    fun showUpdateErrorNotification(failed: Int, uri: Uri?) {
         if (failed == 0) {
             return
         }
@@ -97,10 +97,12 @@ class WeatherUpdateNotifier(
             Notifications.CHANNEL_BACKGROUND
         ) {
             setContentTitle(context.resources.getQuantityString(R.plurals.notification_update_error, failed, failed))
-            setContentText(context.getString(R.string.action_show_errors))
             setSmallIcon(R.drawable.ic_running_in_background)
 
-            setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context, uri))
+            if (uri != null) {
+                setContentText(context.getString(R.string.action_show_errors))
+                setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context, uri))
+            }
         }
     }
 

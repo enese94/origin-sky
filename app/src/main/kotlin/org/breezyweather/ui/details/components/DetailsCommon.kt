@@ -76,6 +76,8 @@ import org.breezyweather.R
 import org.breezyweather.common.extensions.pxToDp
 import org.breezyweather.common.extensions.spToPx
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -87,9 +89,10 @@ fun DetailsItem(
     withHelp: Boolean = false,
 ) {
     val context = LocalContext.current
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
+        horizontalArrangement = Arrangement.spacedBy(if (isOrigin) 10.dp else dimensionResource(R.dimen.small_margin)),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
     ) {
@@ -97,7 +100,10 @@ fun DetailsItem(
             Image(
                 painter = painterResource(icon),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
+                colorFilter = ColorFilter.tint(
+                    if (isOrigin) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = if (isOrigin) Modifier.size(18.dp) else Modifier
             )
         }
         Column {
@@ -107,28 +113,37 @@ fun DetailsItem(
             ) {
                 Text(
                     text = headlineText,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isOrigin) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = if (isOrigin) FontWeight.Medium else FontWeight.Bold
                 )
                 if (withHelp) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
                         // TooltipBox already takes care of adding the info that there is a tooltip
                         contentDescription = null,
+                        tint = if (isOrigin) OriginTheme.colors.onGlassMuted else Color.Unspecified,
                         modifier = Modifier
                             .size(
-                                context.pxToDp(
-                                    context.spToPx(
-                                        MaterialTheme.typography.bodyLarge.fontSize.value.roundToInt()
-                                    ).roundToInt()
-                                ).dp
+                                if (isOrigin) {
+                                    14.dp
+                                } else {
+                                    context.pxToDp(
+                                        context.spToPx(
+                                            MaterialTheme.typography.bodyLarge.fontSize.value.roundToInt()
+                                        ).roundToInt()
+                                    ).dp
+                                }
                             )
                     )
                 }
             }
             supportingText?.let {
-                Text(text = it)
+                Text(
+                    text = it,
+                    style = if (isOrigin) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
+                    color = if (isOrigin) OriginTheme.colors.onGlassSecondary else Color.Unspecified
+                )
             }
         }
     }
@@ -172,9 +187,11 @@ fun UnavailableChart(
 fun DaytimeLabel(
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     TextFixedHeight(
         text = stringResource(R.string.daytime),
         style = MaterialTheme.typography.labelMedium,
+        color = if (isOrigin) OriginTheme.colors.onGlassMuted else Color.Unspecified,
         modifier = modifier
     )
 }
@@ -183,6 +200,7 @@ fun DaytimeLabel(
 fun NighttimeLabelWithInfo(
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     val tooltipState = rememberTooltipState(isPersistent = true)
     val coroutineScope = rememberCoroutineScope()
 
@@ -205,19 +223,20 @@ fun NighttimeLabelWithInfo(
                         MaterialTheme.typography.labelMedium.lineHeight.toDp()
                     }
                 ),
-            horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.nighttime),
                 style = MaterialTheme.typography.labelMedium,
+                color = if (isOrigin) OriginTheme.colors.onGlassMuted else Color.Unspecified,
                 maxLines = 1
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
                 contentDescription = null, // TooltipBox already takes care of adding the info that there is a tooltip
-                modifier = Modifier
-                    .fillMaxHeight()
+                tint = if (isOrigin) OriginTheme.colors.onGlassMuted else Color.Unspecified,
+                modifier = if (isOrigin) Modifier.size(13.dp) else Modifier.fillMaxHeight()
             )
         }
     }
@@ -229,14 +248,16 @@ fun DetailsSectionHeader(
     subtitle: AnnotatedString? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     DetailsSectionHeader(
         section = {
             Text(
                 text = sectionName,
                 style = MaterialTheme.typography.titleLarge,
+                color = if (isOrigin) OriginTheme.colors.onGlassPrimary else Color.Unspecified,
                 modifier = Modifier
                     .padding(
-                        bottom = if (subtitle == null) dimensionResource(R.dimen.small_margin) else 0.dp
+                        bottom = if (subtitle == null) dimensionResource(R.dimen.small_margin) else 2.dp
                     )
             )
         },
@@ -245,7 +266,7 @@ fun DetailsSectionHeader(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isOrigin) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .padding(
                             bottom = dimensionResource(R.dimen.small_margin)
@@ -263,14 +284,16 @@ fun DetailsSectionHeader(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     DetailsSectionHeader(
         section = {
             Text(
                 text = sectionName,
                 style = MaterialTheme.typography.titleLarge,
+                color = if (isOrigin) OriginTheme.colors.onGlassPrimary else Color.Unspecified,
                 modifier = Modifier
                     .padding(
-                        bottom = if (subtitle == null) dimensionResource(R.dimen.small_margin) else 0.dp
+                        bottom = if (subtitle == null) dimensionResource(R.dimen.small_margin) else 2.dp
                     )
             )
         },
@@ -279,7 +302,7 @@ fun DetailsSectionHeader(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isOrigin) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .padding(
                             bottom = dimensionResource(R.dimen.small_margin)
@@ -297,9 +320,10 @@ internal fun DetailsSectionHeader(
     subtitle: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     Column(
         modifier = modifier
-            .padding(start = dimensionResource(R.dimen.normal_margin))
+            .padding(start = if (isOrigin) 4.dp else dimensionResource(R.dimen.normal_margin))
     ) {
         section()
         subtitle?.invoke()
@@ -310,9 +334,12 @@ internal fun DetailsSectionHeader(
 fun DetailsSectionDivider(
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     HorizontalDivider(
+        thickness = if (isOrigin) 0.5.dp else 1.dp,
+        color = if (isOrigin) OriginTheme.colors.glassDivider else MaterialTheme.colorScheme.outlineVariant,
         modifier = modifier
-            .padding(vertical = dimensionResource(R.dimen.normal_margin))
+            .padding(vertical = if (isOrigin) 12.dp else dimensionResource(R.dimen.normal_margin))
     )
 }
 
@@ -322,6 +349,7 @@ fun DetailsCardText(
     text2: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
     Material3ExpressiveCardListItem(
         isFirst = true,
         isLast = true,
@@ -330,14 +358,22 @@ fun DetailsCardText(
     ) {
         Column(
             modifier = Modifier.padding(
-                horizontal = dimensionResource(R.dimen.normal_margin),
-                vertical = dimensionResource(R.dimen.small_margin)
+                horizontal = if (isOrigin) 18.dp else dimensionResource(R.dimen.normal_margin),
+                vertical = if (isOrigin) 14.dp else dimensionResource(R.dimen.small_margin)
             ),
-            verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.normal_margin))
+            verticalArrangement = Arrangement.spacedBy(if (isOrigin) 10.dp else dimensionResource(R.dimen.normal_margin))
         ) {
-            Text(text1)
+            Text(
+                text = text1,
+                style = if (isOrigin) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
+                color = if (isOrigin) OriginTheme.colors.onGlassSecondary else Color.Unspecified
+            )
             text2?.let {
-                Text(it)
+                Text(
+                    text = it,
+                    style = if (isOrigin) MaterialTheme.typography.bodyMedium else LocalTextStyle.current,
+                    color = if (isOrigin) OriginTheme.colors.onGlassSecondary else Color.Unspecified
+                )
             }
         }
     }

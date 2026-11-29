@@ -16,16 +16,30 @@
 
 package org.breezyweather.ui.common.charts.compose
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import com.patrykandpatrick.vico.compose.common.Insets
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originGlassSurface
 import breezyweather.domain.location.model.Location
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.Axis
@@ -78,6 +92,8 @@ fun EphemerisChart(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val originColors = OriginTheme.colors
 
     // 90 is the zenith, but add a safe-zone
     val cartesianLayerRangeProvider = CartesianLayerRangeProvider.fixed(
@@ -91,79 +107,136 @@ fun EphemerisChart(
         Date(value.toLong()).getFormattedTime(location, context, context.is12Hour)
     }
 
-    val lineColor = Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
-    val labelColor = colorResource(
-        if (ThemeManager.isLightTheme(context, location)) R.color.colorTextGrey else R.color.colorTextGrey2nd
-    )
+    val lineColor = if (isOrigin) {
+        originColors.glassDivider
+    } else {
+        Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+    }
+    val guidelineColor = if (isOrigin) originColors.glassDivider.copy(alpha = 0.65f) else lineColor
+    val verticalGuidelineColor = if (isOrigin) originColors.glassDivider.copy(alpha = 0.28f) else lineColor
+    val labelColor = if (isOrigin) {
+        originColors.onGlassMuted
+    } else {
+        colorResource(
+            if (ThemeManager.isLightTheme(context, location)) R.color.colorTextGrey else R.color.colorTextGrey2nd
+        )
+    }
+    val axisLabelStyle = if (isOrigin) {
+        TextStyle(
+            color = labelColor,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontFeatureSettings = "tnum"
+        )
+    } else {
+        TextStyle(color = labelColor)
+    }
+    val strokeThickness = if (isOrigin) ORIGIN_LINE_THICKNESS_DP.dp else LINE_THICKNESS_DP.dp
+    val areaAlpha = if (isOrigin) 0.24f else 0.5f
 
-    CartesianChartHost(
-        chart = rememberCartesianChart(
-            rememberLineCartesianLayer(
-                LineCartesianLayer.LineProvider.series(
-                    lineColors.map { fillColor ->
-                        LineCartesianLayer.rememberLine(
-                            fill = LineCartesianLayer.LineFill.colorScale(
-                                if (context.isRtl) {
-                                    Axis.Position.Vertical.Start
-                                } else {
-                                    Axis.Position.Vertical.End
-                                }
-                            ) {
-                                Color(fillColor) at 0.1f
-                                Color(
-                                    ColorUtils.setAlphaComponent(fillColor, (255 * 0.5).roundToInt())
-                                ) at -0.1f
-                            },
-                            stroke = LineCartesianLayer.LineStroke.Continuous(LINE_THICKNESS_DP.dp),
-                            areaFill = LineCartesianLayer.AreaFill.colorScale(
-                                if (context.isRtl) {
-                                    Axis.Position.Vertical.Start
-                                } else {
-                                    Axis.Position.Vertical.End
-                                }
-                            ) {
-                                Color(
-                                    ColorUtils.setAlphaComponent(fillColor, (255 * 0.5).roundToInt())
-                                ) at 0.1f
-                                Color.Transparent at -0.1f
-                            },
-                            interpolator = LineCartesianLayer.Interpolator.cubic(
-                                curvature = ((PI - 2.0) / PI).toFloat()
+    val chartHost: @Composable (Modifier) -> Unit = { hostModifier ->
+        CartesianChartHost(
+            chart = rememberCartesianChart(
+                rememberLineCartesianLayer(
+                    LineCartesianLayer.LineProvider.series(
+                        lineColors.map { fillColor ->
+                            LineCartesianLayer.rememberLine(
+                                fill = LineCartesianLayer.LineFill.colorScale(
+                                    if (context.isRtl) {
+                                        Axis.Position.Vertical.Start
+                                    } else {
+                                        Axis.Position.Vertical.End
+                                    }
+                                ) {
+                                    Color(fillColor) at 0.1f
+                                    Color(
+                                        ColorUtils.setAlphaComponent(fillColor, (255 * 0.42).roundToInt())
+                                    ) at -0.1f
+                                },
+                                stroke = LineCartesianLayer.LineStroke.Continuous(strokeThickness),
+                                areaFill = LineCartesianLayer.AreaFill.colorScale(
+                                    if (context.isRtl) {
+                                        Axis.Position.Vertical.Start
+                                    } else {
+                                        Axis.Position.Vertical.End
+                                    }
+                                ) {
+                                    Color(
+                                        ColorUtils.setAlphaComponent(fillColor, (255 * areaAlpha).roundToInt())
+                                    ) at 0.1f
+                                    Color.Transparent at -0.1f
+                                },
+                                interpolator = LineCartesianLayer.Interpolator.cubic(
+                                    curvature = ((PI - 2.0) / PI).toFloat()
+                                )
                             )
-                        )
+                        }
+                    ),
+                    rangeProvider = cartesianLayerRangeProvider
+                ),
+                endAxis = VerticalAxis.rememberEnd(
+                    line = if (isOrigin) null else rememberAxisLineComponent(fill = Fill(lineColor)),
+                    label = rememberAxisLabelComponent(
+                        style = axisLabelStyle,
+                        margins = if (isOrigin) Insets(start = 6.dp) else Insets.Zero
+                    ),
+                    valueFormatter = endAxisValueFormatter,
+                    tick = if (isOrigin) null else rememberAxisTickComponent(fill = Fill(lineColor)),
+                    guideline = rememberAxisGuidelineComponent(
+                        fill = Fill(guidelineColor),
+                        thickness = if (isOrigin) 0.6.dp else 1.dp
+                    ),
+                    itemPlacer = remember {
+                        SpecificVerticalAxisItemPlacer(listOf(0.0, 90.0))
                     }
                 ),
-                rangeProvider = cartesianLayerRangeProvider
+                bottomAxis = HorizontalAxis.rememberBottom(
+                    line = rememberAxisLineComponent(
+                        fill = Fill(lineColor),
+                        thickness = if (isOrigin) 0.8.dp else 1.dp
+                    ),
+                    label = rememberAxisLabelComponent(
+                        style = axisLabelStyle,
+                        margins = if (isOrigin) Insets(top = 4.dp) else Insets.Zero
+                    ),
+                    valueFormatter = timeValueFormatter,
+                    tick = if (isOrigin) null else rememberAxisTickComponent(fill = Fill(lineColor)),
+                    guideline = rememberAxisGuidelineComponent(
+                        fill = Fill(verticalGuidelineColor),
+                        thickness = if (isOrigin) 0.6.dp else 1.dp
+                    ),
+                    itemPlacer = remember {
+                        TimeHorizontalAxisItemPlacer(startingDate.toDate(), location.timeZone)
+                    }
+                ),
+                markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
             ),
-            endAxis = VerticalAxis.rememberEnd(
-                line = rememberAxisLineComponent(fill = Fill(lineColor)),
-                label = rememberAxisLabelComponent(style = TextStyle(color = labelColor)),
-                valueFormatter = endAxisValueFormatter,
-                tick = rememberAxisTickComponent(fill = Fill(lineColor)),
-                guideline = rememberAxisGuidelineComponent(fill = Fill(lineColor)),
-                itemPlacer = remember {
-                    SpecificVerticalAxisItemPlacer(listOf(0.0, 90.0))
-                }
-            ),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                line = rememberAxisLineComponent(fill = Fill(lineColor)),
-                label = rememberAxisLabelComponent(style = TextStyle(color = labelColor)),
-                valueFormatter = timeValueFormatter,
-                tick = rememberAxisTickComponent(fill = Fill(lineColor)),
-                guideline = rememberAxisGuidelineComponent(fill = Fill(lineColor)),
-                itemPlacer = remember {
-                    TimeHorizontalAxisItemPlacer(startingDate.toDate(), location.timeZone)
-                }
-            ),
-            markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
-        ),
-        modelProducer = modelProducer,
-        modifier = modifier
-            .height(max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4)).dp),
-        scrollState = rememberVicoScrollState(scrollEnabled = false),
-        animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
-    )
+            modelProducer = modelProducer,
+            modifier = hostModifier
+                .height(max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp),
+            scrollState = rememberVicoScrollState(scrollEnabled = false),
+            animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
+        )
+    }
+
+    if (isOrigin) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .originGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    role = OriginGlassSurfaceRole.CHART_PLATE
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            chartHost(Modifier.fillMaxWidth())
+        }
+    } else {
+        chartHost(modifier)
+    }
 }
 
 private const val LINE_CHART_HEIGHT_MIN_DP = 100
 private const val LINE_THICKNESS_DP = 5f
+private const val ORIGIN_LINE_THICKNESS_DP = 2.2f

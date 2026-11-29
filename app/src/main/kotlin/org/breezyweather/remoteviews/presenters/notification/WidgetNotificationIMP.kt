@@ -35,6 +35,7 @@ import org.breezyweather.common.options.appearance.CalendarHelper
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.domain.weather.model.getName
 import org.breezyweather.domain.weather.model.getStrength
 import org.breezyweather.domain.weather.model.getTrendFeelsLikeTemperature
@@ -209,18 +210,27 @@ object WidgetNotificationIMP : AbstractRemoteViewsPresenter() {
                     )
                 )
             }
-            if (current.airQuality?.isIndexValid == true) {
-                setTextViewText(
-                    R.id.notification_base_aqiAndWind,
-                    context.getString(R.string.air_quality) + " – " + current.airQuality!!.getName(context)
-                )
-            } else {
-                current.wind?.getStrength(context)?.let { strength ->
-                    setTextViewText(
-                        R.id.notification_base_aqiAndWind,
-                        context.getString(R.string.wind) + " – " + strength
-                    )
-                }
+            val today = location.weather?.today
+            val hi = today?.day?.temperature?.temperature?.formatMeasure(
+                context,
+                temperatureUnit,
+                valueWidth = UnitWidth.NARROW,
+                unitWidth = UnitWidth.NARROW
+            )
+            val lo = today?.night?.temperature?.temperature?.formatMeasure(
+                context,
+                temperatureUnit,
+                valueWidth = UnitWidth.NARROW,
+                unitWidth = UnitWidth.NARROW
+            )
+            val hl = if (hi != null && lo != null) "H:$hi L:$lo" else null
+            val aqi = current.airQuality?.takeIf { it.isIndexValid }?.let {
+                "AQI ${it.getIndex() ?: ""} ${it.getName(context) ?: ""}".trim()
+            }
+            val wind = current.wind?.getStrength(context)?.let { "${context.getString(R.string.wind)} $it" }
+            val summary = listOfNotNull(hl, aqi ?: wind).joinToString(" · ")
+            if (summary.isNotEmpty()) {
+                setTextViewText(R.id.notification_base_aqiAndWind, summary)
             }
             if (!current.weatherText.isNullOrEmpty()) {
                 setTextViewText(

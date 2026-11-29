@@ -135,13 +135,25 @@ class AccuService @Inject constructor(
         return R.drawable.accu_icon
     }
 
+    private inline fun <T : Any> dispatchPortal(
+        activePortal: AccuPortalPreference,
+        apiKey: String,
+        devCall: (AccuDeveloperApi, String) -> Observable<T>,
+        entCall: (AccuEnterpriseApi, String) -> Observable<T>,
+    ): Observable<T> = if (activePortal == AccuPortalPreference.ENTERPRISE) {
+        entCall(mEnterpriseApi, apiKey)
+    } else {
+        devCall(mDeveloperApi, "Bearer $apiKey")
+    }
+
     override fun requestWeather(
         context: Context,
         location: Location,
         requestedFeatures: List<SourceFeature>,
     ): Observable<WeatherWrapper> {
         val apiKey = getApiKeyOrDefault()
-        val mApi = if (portal == AccuPortalPreference.ENTERPRISE) mEnterpriseApi else mDeveloperApi
+        val activePortal = portal
+        val isEnterprise = activePortal == AccuPortalPreference.ENTERPRISE
         val locationKey = location.parameters.getOrElse(id) { null }?.getOrElse("locationKey") { null }
         if (
             (
@@ -150,7 +162,7 @@ class AccuService @Inject constructor(
                     SourceFeature.AIR_QUALITY in requestedFeatures ||
                     SourceFeature.POLLEN in requestedFeatures ||
                     SourceFeature.NORMALS in requestedFeatures ||
-                    (SourceFeature.ALERT in requestedFeatures && mApi is AccuEnterpriseApi)
+                    (SourceFeature.ALERT in requestedFeatures && isEnterprise)
                 ) &&
             locationKey.isNullOrEmpty()
         ) {
@@ -171,11 +183,11 @@ class AccuService @Inject constructor(
         val metric = SettingsManager.getInstance(context).getPrecipitationUnit(context) != PrecipitationUnit.INCH
         val failedFeatures = mutableMapOf<SourceFeature, Throwable>()
         val current = if (SourceFeature.CURRENT in requestedFeatures) {
-            mApi.getCurrent(
-                locationKey!!,
-                apiKey,
-                languageCode,
-                details = true
+            dispatchPortal(
+                activePortal = activePortal,
+                apiKey = apiKey,
+                devCall = { api, auth -> api.getCurrent(locationKey!!, auth, languageCode, details = true) },
+                entCall = { api, key -> api.getCurrent(locationKey!!, key, languageCode, details = true) }
             ).onErrorResumeNext {
                 failedFeatures[SourceFeature.CURRENT] = it
                 Observable.just(emptyList())
@@ -184,13 +196,11 @@ class AccuService @Inject constructor(
             Observable.just(emptyList())
         }
         val daily = if (SourceFeature.FORECAST in requestedFeatures || SourceFeature.POLLEN in requestedFeatures) {
-            mApi.getDaily(
-                days.id,
-                locationKey!!,
-                apiKey,
-                languageCode,
-                details = true,
-                metric = metric
+            dispatchPortal(
+                activePortal = activePortal,
+                apiKey = apiKey,
+                devCall = { api, auth -> api.getDaily(days.id, locationKey!!, auth, languageCode, details = true, metric = metric) },
+                entCall = { api, key -> api.getDaily(days.id, locationKey!!, key, languageCode, details = true, metric = metric) }
             ).onErrorResumeNext {
                 failedFeatures[SourceFeature.FORECAST] = it
                 Observable.just(AccuForecastDailyResult())
@@ -199,13 +209,11 @@ class AccuService @Inject constructor(
             Observable.just(AccuForecastDailyResult())
         }
         val hourly = if (SourceFeature.FORECAST in requestedFeatures) {
-            mApi.getHourly(
-                hours.id,
-                locationKey!!,
-                apiKey,
-                languageCode,
-                details = true,
-                metric = metric
+            dispatchPortal(
+                activePortal = activePortal,
+                apiKey = apiKey,
+                devCall = { api, auth -> api.getHourly(hours.id, locationKey!!, auth, languageCode, details = true, metric = metric) },
+                entCall = { api, key -> api.getHourly(hours.id, locationKey!!, key, languageCode, details = true, metric = metric) }
             ).onErrorResumeNext {
                 failedFeatures[SourceFeature.FORECAST] = it
                 Observable.just(emptyList())
@@ -213,8 +221,8 @@ class AccuService @Inject constructor(
         } else {
             Observable.just(emptyList())
         }
-        val minute = if (SourceFeature.MINUTELY in requestedFeatures && mApi is AccuEnterpriseApi) {
-            mApi.getMinutely(
+        val minute = if (SourceFeature.MINUTELY in requestedFeatures && isEnterprise) {
+            mEnterpriseApi.getMinutely(
                 minutes = 1,
                 apiKey,
                 location.latitude.toString() + "," + location.longitude,
@@ -228,14 +236,14 @@ class AccuService @Inject constructor(
             Observable.just(AccuMinutelyResult())
         }
         val alert = if (SourceFeature.ALERT in requestedFeatures) {
-            if (mApi is AccuEnterpriseApi) {
-                mApi.getAlertsByPosition(
+            if (isEnterprise) {
+                mEnterpriseApi.getAlertsByPosition(
                     apiKey,
                     location.latitude.toString() + "," + location.longitude,
                     languageCode,
                     details = true
                 ).onErrorResumeNext {
-                    mApi.getAlertsByCityKey(
+                    mEnterpriseApi.getAlertsByCityKey(
                         locationKey!!,
                         apiKey,
                         languageCode,
@@ -246,9 +254,9 @@ class AccuService @Inject constructor(
                     }
                 }
             } else {
-                mApi.getAlertsByCityKey(
+                mDeveloperApi.getAlertsByCityKey(
                     locationKey!!,
-                    apiKey,
+                    "Bearer $apiKey",
                     languageCode,
                     details = true
                 ).onErrorResumeNext {
@@ -261,9 +269,9 @@ class AccuService @Inject constructor(
         }
         val airQuality = if (
             SourceFeature.AIR_QUALITY in requestedFeatures &&
-            mApi is AccuEnterpriseApi
+            isEnterprise
         ) {
-            mApi.getAirQuality(
+            mEnterpriseApi.getAirQuality(
                 locationKey!!,
                 apiKey,
                 pollutants = true,
@@ -278,9 +286,9 @@ class AccuService @Inject constructor(
         val cal = Date().toCalendarWithTimeZone(location.timeZone)
         val climoSummary = if (
             SourceFeature.NORMALS in requestedFeatures &&
-            mApi is AccuEnterpriseApi
+            isEnterprise
         ) {
-            mApi.getClimoSummary(
+            mEnterpriseApi.getClimoSummary(
                 cal[Calendar.YEAR],
                 cal[Calendar.MONTH] + 1,
                 locationKey!!,
@@ -769,13 +777,15 @@ class AccuService @Inject constructor(
         } else {
             "en"
         }
-        val mApi = if (portal == AccuPortalPreference.ENTERPRISE) mEnterpriseApi else mDeveloperApi
-        return mApi.getWeatherLocation(
-            apiKey,
-            query,
-            languageCode,
-            details = false,
-            alias = "Always"
+        return dispatchPortal(
+            activePortal = portal,
+            apiKey = apiKey,
+            devCall = { api, auth ->
+                api.getWeatherLocation(auth, query, languageCode, details = false, alias = "Always")
+            },
+            entCall = { api, key ->
+                api.getWeatherLocation(key, query, languageCode, details = false, alias = "Always")
+            }
         ).map { results ->
             results.map {
                 convertLocation(it)
@@ -798,12 +808,15 @@ class AccuService @Inject constructor(
         } else {
             "en"
         }
-        val mApi = if (portal == AccuPortalPreference.ENTERPRISE) mEnterpriseApi else mDeveloperApi
-        return mApi.getWeatherLocationByGeoPosition(
-            apiKey,
-            languageCode,
-            details = false,
-            "$latitude,$longitude"
+        return dispatchPortal(
+            activePortal = portal,
+            apiKey = apiKey,
+            devCall = { api, auth ->
+                api.getWeatherLocationByGeoPosition(auth, languageCode, details = false, "$latitude,$longitude")
+            },
+            entCall = { api, key ->
+                api.getWeatherLocationByGeoPosition(key, languageCode, details = false, "$latitude,$longitude")
+            }
         ).map {
             listOf(convertLocation(it))
         }
@@ -845,22 +858,27 @@ class AccuService @Inject constructor(
     private val config = SourceConfigStore(context, id)
     private var apikey: String
         set(value) {
-            config.edit().putString("apikey", value).apply()
+            val trimmed = value.trim()
+            config.edit().putString("apikey", trimmed).apply()
+            if (trimmed.startsWith("zpka_")) {
+                portal = AccuPortalPreference.DEVELOPER
+            }
         }
-        get() = config.getString("apikey", null) ?: ""
+        get() = (config.getString("apikey", null) ?: "").trim()
 
     override var portal: AccuPortalPreference
         set(value) {
             config.edit().putString("portal", value.id).apply()
         }
-        get() = AccuPortalPreference.getInstance(
-            if (apikey.isEmpty() || apikey == BuildConfig.ACCU_WEATHER_KEY) {
-                // Force portal to make sure a user didn’t select a portal incompatible with the default key
-                "enterprise"
-            } else {
-                config.getString("portal", null) ?: "enterprise"
+        get() {
+            val activeKey = getApiKeyOrDefault()
+            if (activeKey.startsWith("zpka_")) {
+                return AccuPortalPreference.DEVELOPER
             }
-        )
+            return AccuPortalPreference.getInstance(
+                config.getString("portal", null) ?: "enterprise"
+            )
+        }
 
     private var days: AccuDaysPreference
         set(value) {
@@ -885,7 +903,7 @@ class AccuService @Inject constructor(
         )
 
     private fun getApiKeyOrDefault(): String {
-        return apikey.ifEmpty { BuildConfig.ACCU_WEATHER_KEY }
+        return apikey.ifEmpty { BuildConfig.ACCU_WEATHER_KEY.trim() }
     }
 
     override val isConfigured
@@ -971,12 +989,25 @@ class AccuService @Inject constructor(
         } else {
             "en"
         }
-        val mApi = if (portal == AccuPortalPreference.ENTERPRISE) mEnterpriseApi else mDeveloperApi
-        return mApi.getWeatherLocationByGeoPosition(
-            apiKey,
-            languageCode,
-            details = false,
-            location.latitude.toString() + "," + location.longitude
+        return dispatchPortal(
+            activePortal = portal,
+            apiKey = apiKey,
+            devCall = { api, auth ->
+                api.getWeatherLocationByGeoPosition(
+                    auth,
+                    languageCode,
+                    details = false,
+                    location.latitude.toString() + "," + location.longitude
+                )
+            },
+            entCall = { api, key ->
+                api.getWeatherLocationByGeoPosition(
+                    key,
+                    languageCode,
+                    details = false,
+                    location.latitude.toString() + "," + location.longitude
+                )
+            }
         ).map {
             mapOf(
                 "locationKey" to it.Key

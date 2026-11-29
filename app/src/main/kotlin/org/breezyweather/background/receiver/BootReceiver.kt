@@ -22,19 +22,15 @@ import android.content.Intent
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.extensions.workManager
 import org.breezyweather.remoteviews.presenters.notification.WidgetNotificationIMP
 import org.breezyweather.sources.RefreshHelper
 import javax.inject.Inject
 
 /**
- * Receiver to force app to autostart on boot
- * Does nothing, it’s just that some OEM do not respect Android policy to keep scheduled workers
- * regardless of if the app is started or not
+ * Receiver to re-arm scheduled workers, widgets, and notifications after boot or app upgrade,
+ * protecting background sync on aggressive OEM ROMs such as vivo OriginOS.
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
@@ -42,21 +38,17 @@ class BootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var refreshHelper: RefreshHelper
 
-    @OptIn(DelicateCoroutinesApi::class)
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action.isNullOrEmpty()) return
         when (action) {
-            Intent.ACTION_BOOT_COMPLETED -> {
-                /*
-                 * We don’t use the return value, but querying the work manager might help bringing back
-                 * scheduled workers after the app has been killed/shutdown on some devices
-                 */
-                context.workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                launchAsyncBroadcast {
+                    WeatherUpdateJob.setupTask(context)
+                    context.workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
 
-                // Bring back notification-widget if necessary
-                if (WidgetNotificationIMP.isEnabled(context)) {
-                    GlobalScope.launch(Dispatchers.IO) {
+                    refreshHelper.updateWidgetIfNecessary(context)
+                    if (WidgetNotificationIMP.isEnabled(context)) {
                         refreshHelper.updateNotificationIfNecessary(context)
                     }
                 }

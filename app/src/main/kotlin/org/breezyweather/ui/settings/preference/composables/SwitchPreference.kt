@@ -42,15 +42,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.breezyweather.R
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginPillSwitch
 
 @Composable
 fun SwitchPreferenceView(
@@ -96,8 +103,22 @@ fun SwitchPreferenceView(
     colors: ListItemColors = ListItemDefaults.colors(),
     onValueChanged: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val state = remember { mutableStateOf(checked) }
-    val currentSummary = summary(LocalContext.current, if (withState) state.value else checked)
+    val currentSummary = summary(context, if (withState) state.value else checked)
+    val titleStyle = if (isOriginAtmospheric) {
+        OriginTheme.typography.bodyCompact.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+    } else {
+        MaterialTheme.typography.titleMedium
+    }
+    val summaryStyle = if (isOriginAtmospheric) {
+        OriginTheme.typography.bodyCompact.copy(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
+    val titleColor = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface
+    val summaryColor = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant
 
     // TODO: Redundancy
     if (card) {
@@ -119,7 +140,10 @@ fun SwitchPreferenceView(
                         },
                         enabled = enabled
                     )
-                    .padding(dimensionResource(R.dimen.normal_margin)),
+                    .padding(
+                        horizontal = if (isOriginAtmospheric) 18.dp else dimensionResource(R.dimen.normal_margin),
+                        vertical = if (isOriginAtmospheric) 14.dp else dimensionResource(R.dimen.normal_margin)
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
@@ -127,21 +151,21 @@ fun SwitchPreferenceView(
                 ) {
                     Text(
                         text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium
+                        color = titleColor,
+                        style = titleStyle
                     )
                     if (currentSummary?.isNotEmpty() == true) {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                        Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                         Text(
                             text = currentSummary,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            color = summaryColor,
+                            style = summaryStyle
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(dimensionResource(R.dimen.small_margin)))
-                Switch(
+                Spacer(modifier = Modifier.width(12.dp))
+                OriginPillSwitch(
                     enabled = enabled,
                     checked = if (withState) state.value else checked,
                     onCheckedChange = {
@@ -153,7 +177,7 @@ fun SwitchPreferenceView(
         }
     } else {
         ListItem(
-            colors = colors,
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -171,9 +195,9 @@ fun SwitchPreferenceView(
                 {
                     Icon(
                         painter = painterResource(iconId),
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
                         contentDescription = null,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
                     )
                 }
             } else {
@@ -189,8 +213,8 @@ fun SwitchPreferenceView(
                     ) {
                         Text(
                             text = title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleMedium
+                            color = titleColor,
+                            style = titleStyle
                         )
                     }
                 }
@@ -198,11 +222,11 @@ fun SwitchPreferenceView(
             supportingContent = if (currentSummary?.isNotEmpty() == true) {
                 {
                     Column {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                        Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
                         Text(
                             text = currentSummary,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            color = summaryColor,
+                            style = summaryStyle
                         )
                     }
                 }
@@ -210,7 +234,7 @@ fun SwitchPreferenceView(
                 null
             },
             trailingContent = {
-                Switch(
+                OriginPillSwitch(
                     enabled = enabled,
                     checked = if (withState) state.value else checked,
                     onCheckedChange = {

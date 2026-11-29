@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -62,10 +63,12 @@ import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
+import org.breezyweather.common.extensions.formatMeasureCompose
 import org.breezyweather.common.extensions.formatValue
+import org.breezyweather.common.extensions.formatValueCompose
+import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.getVisibilityDescription
-import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toDate
 import org.breezyweather.common.extensions.visibilityScaleThresholds
@@ -176,13 +179,14 @@ fun VisibilityHeader(
     activeItem: Pair<Date, Distance>?,
     defaultValue: Pair<Date, Distance>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         VisibilityItem(
             header = {
                 TextFixedHeight(
-                    text = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+                    text = activeItem.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -194,7 +198,7 @@ fun VisibilityHeader(
         VisibilityItem(
             header = {
                 TextFixedHeight(
-                    text = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour) ?: "",
+                    text = defaultValue?.first?.getFormattedTime(location, locale, is12Hour) ?: "",
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -208,7 +212,12 @@ private fun VisibilityItem(
     header: @Composable () -> Unit,
     visibility: Distance?,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
+    val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
+
+    // Pre-compute semantic string to avoid @Composable call in clearAndSetSemantics
+    val visibilityContentDesc = visibility?.formatMeasureCompose(locale, distanceUnit, unitWidth = UnitWidth.LONG)
 
     Column(
         modifier = Modifier
@@ -218,16 +227,14 @@ private fun VisibilityItem(
         TextFixedHeight(
             text = visibility?.let { vis ->
                 UnitUtils.formatUnitsDifferentFontSize(
-                    formattedMeasure = vis.formatMeasure(context),
+                    formattedMeasure = vis.formatMeasureCompose(locale, distanceUnit),
                     fontSize = MaterialTheme.typography.headlineSmall.fontSize
                 )
             } ?: buildAnnotatedString {},
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier
                 .clearAndSetSemantics {
-                    visibility?.let {
-                        contentDescription = it.formatMeasure(context, unitWidth = UnitWidth.LONG)
-                    }
+                    visibilityContentDesc?.let { contentDescription = it }
                 }
         )
         TextFixedHeight(
@@ -242,6 +249,7 @@ private fun VisibilitySummary(
     location: Location,
     daily: Daily,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
 
     Column(
@@ -286,6 +294,7 @@ private fun VisibilityChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
     val maxY = remember(mappedValues) {
@@ -315,6 +324,18 @@ private fun VisibilityChart(
         }
     }
 
+    // Pre-compute formatters to avoid composable calls in remember blocks
+    val endAxisFormatter = remember(context, locale, distanceUnit) {
+        { value: Double ->
+            value.toDistance(distanceUnit).formatMeasure(context)
+        }
+    }
+    val topAxisFormatter = remember(mappedValues, context, locale) {
+        { value: Double ->
+            mappedValues.getOrElse(value.toLong()) { null }?.formatValue(context) ?: "-"
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -323,7 +344,7 @@ private fun VisibilityChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _, value, _ -> value.toDistance(distanceUnit).formatMeasure(context) },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -339,11 +360,7 @@ private fun VisibilityChart(
                 )
             )
         },
-        topAxisValueFormatter = remember(mappedValues) {
-            { _, value, _ ->
-                mappedValues.getOrElse(value.toLong()) { null }?.formatValue(context) ?: "-"
-            }
-        },
+        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
@@ -355,7 +372,14 @@ fun VisibilityScale(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
+    val useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
+    val unitDisplayName = distanceUnit.getDisplayName(
+        context,
+        locale,
+        useMeasureFormat = useMeasureFormat
+    )
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -379,11 +403,7 @@ fun VisibilityScale(
                     modifier = Modifier.weight(1.5f)
                 )
                 Text(
-                    distanceUnit.getDisplayName(
-                        context,
-                        context.currentLocale,
-                        useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
-                    ),
+                    unitDisplayName,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f)
@@ -391,12 +411,12 @@ fun VisibilityScale(
             }
             visibilityScaleThresholds.forEachIndexed { index, startingValue ->
                 val startingValueFormatted = startingValue.toDouble(distanceUnit)
-                    .format(decimals = distanceUnit.decimals.short, locale = context.currentLocale)
+                    .format(decimals = distanceUnit.decimals.short, locale = locale)
                 val endingValueFormatted = visibilityScaleThresholds.getOrElse(index + 1) { null }
                     ?.let {
                         " – ${
                             it.toDouble(distanceUnit).minus(if (distanceUnit.decimals.short == 0) 1.0 else 0.1)
-                                .format(decimals = distanceUnit.decimals.short, locale = context.currentLocale)
+                                .format(decimals = distanceUnit.decimals.short, locale = locale)
                         }"
                     }
                     ?: "+"

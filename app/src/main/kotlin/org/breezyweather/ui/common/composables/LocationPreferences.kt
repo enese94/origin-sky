@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.dimensionResource
@@ -55,7 +56,6 @@ import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
-import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.source.ConfigurableSource
 import org.breezyweather.common.source.HttpSource
 import org.breezyweather.common.source.NonFreeNetSource
@@ -78,6 +78,7 @@ import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.SectionFooter
 import org.breezyweather.ui.settings.preference.composables.SectionHeader
 import java.text.Collator
+import java.util.Locale
 
 @Composable
 fun LocationPreference(
@@ -87,7 +88,7 @@ fun LocationPreference(
     locationExists: ((location: Location) -> Boolean),
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales.get(0)
     val dialogWeatherSourcesOpenState = remember { mutableStateOf(false) }
     val dialogAdditionalLocationPreferencesOpenState = remember { mutableStateOf(false) }
     val sourcesWithPreferencesScreen = remember { activity.sourceManager.sourcesWithPreferencesScreen(location) }
@@ -104,7 +105,7 @@ fun LocationPreference(
                 sourceList = locationSources.map {
                     Triple(
                         it.id,
-                        it.getName(context),
+                        it.getName(LocalContext.current),
                         it !is RemovedSource &&
                             (it !is ConfigurableSource || it.isConfigured) &&
                             (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
@@ -298,9 +299,11 @@ fun LocationPreference(
  * In the filter condition, we always take the current source, even if no longer compatible
  * That way, we can show it later as "unavailable" if no longer compatible instead of not having it in the list
  */
+@Suppress("LocalContextGetResourceValueCall")
 internal fun getCompatibleSources(
     sourceManager: SourceManager,
     context: Context,
+    locale: Locale,
     location: Location,
     selectedSource: String,
     feature: SourceFeature,
@@ -319,7 +322,7 @@ internal fun getCompatibleSources(
         } else if (va2 == SourceContinent.WORLDWIDE.resourceName) {
             1
         } else {
-            Collator.getInstance(context.currentLocale)
+            Collator.getInstance(locale)
                 .compare(
                     context.getString(va1),
                     context.getString(va2)
@@ -366,6 +369,7 @@ fun SecondarySourcesPreference(
     locationExists: ((location: Location) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales.get(0)
 
     val dialogLinkOpenState = remember { mutableStateOf(false) }
     val hasChangedReverseGeocodingSource = remember { mutableStateOf(false) }
@@ -383,6 +387,7 @@ fun SecondarySourcesPreference(
     val compatibleForecastSources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         forecastSource.value,
         SourceFeature.FORECAST
@@ -391,6 +396,7 @@ fun SecondarySourcesPreference(
     val compatibleCurrentSources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         currentSource.value,
         SourceFeature.CURRENT
@@ -398,6 +404,7 @@ fun SecondarySourcesPreference(
     val compatibleAirQualitySources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         airQualitySource.value,
         SourceFeature.AIR_QUALITY
@@ -405,6 +412,7 @@ fun SecondarySourcesPreference(
     val compatiblePollenSources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         pollenSource.value,
         SourceFeature.POLLEN
@@ -412,6 +420,7 @@ fun SecondarySourcesPreference(
     val compatibleMinutelySources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         minutelySource.value,
         SourceFeature.MINUTELY
@@ -419,6 +428,7 @@ fun SecondarySourcesPreference(
     val compatibleAlertSources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         alertSource.value,
         SourceFeature.ALERT
@@ -426,6 +436,7 @@ fun SecondarySourcesPreference(
     val compatibleNormalsSources = getCompatibleSources(
         sourceManager,
         context,
+        locale,
         location,
         normalsSource.value,
         SourceFeature.NORMALS
@@ -435,6 +446,7 @@ fun SecondarySourcesPreference(
         getCompatibleSources(
             sourceManager,
             context,
+            locale,
             location,
             reverseGeocodingSource.value,
             SourceFeature.REVERSE_GEOCODING
@@ -1012,10 +1024,12 @@ fun SourceViewWithContinents(
     withState: Boolean = true,
     onValueChanged: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val linkToOpen = rememberSaveable { mutableStateOf("") }
     val dialogLinkOpenState = remember { mutableStateOf(false) }
+
+    // Pre-load string resources for group names (stringResource is @Composable)
+    val groupNames = sourceList.keys.mapNotNull { it }.associateWith { stringResource(it) }
 
     ListPreferenceWithGroupsView(
         modifier = modifier,
@@ -1023,7 +1037,7 @@ fun SourceViewWithContinents(
         iconId = iconId,
         selectedKey = selectedKey,
         values = sourceList.mapKeys {
-            it.key?.let { k -> context.getString(k) }
+            it.key?.let { k -> groupNames[k] }
         }.toImmutableMap(),
         summary = { _, value ->
             sourceList.values.firstOrNull { c ->

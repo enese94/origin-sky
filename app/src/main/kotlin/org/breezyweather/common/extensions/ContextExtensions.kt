@@ -102,6 +102,20 @@ fun Context.createFileInCacheDir(name: String): File {
     return file
 }
 
+/**
+ * Creates a file in the cache/logs subdirectory for FileProvider sharing.
+ * This restricts FileProvider exposure to only the logs/ directory.
+ */
+fun Context.createFileInCacheLogsDir(name: String): File {
+    val logsDir = File(cacheDir, "logs").apply { mkdirs() }
+    val file = File(logsDir, name)
+    if (file.exists()) {
+        file.delete()
+    }
+    file.createNewFile()
+    return file
+}
+
 fun Context.parseRawGeoJson(@RawRes rawFile: Int): GeoJsonParser {
     val text = resources.openRawResource(rawFile).bufferedReader().use { it.readText() }
     return GeoJsonParser(JSONObject(text))

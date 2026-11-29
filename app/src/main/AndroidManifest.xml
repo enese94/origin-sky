@@ -85,6 +85,7 @@
         android:enableOnBackInvokedCallback="true"
         android:allowCrossUidActivitySwitchFromBelow="false"
         android:memtagMode="async"
+        android:networkSecurityConfig="@xml/network_security_config"
         tools:ignore="AllowBackup,GoogleAppIndexingWarning,ManifestResource,RtlEnabled,UnusedAttribute"
         tools:targetApi="n">
 
@@ -106,7 +107,7 @@
 
         <activity
             android:name=".ui.main.MainActivity"
-            android:label="@string/app_name"
+            android:label="@string/brand_name"
             android:theme="@style/BreezyWeatherTheme.Main"
             android:exported="true">
             <intent-filter>
@@ -147,6 +148,11 @@
         <activity
             android:name=".ui.alert.AlertActivity"
             android:label="@string/alerts"
+            android:theme="@style/BreezyWeatherTheme" />
+
+        <activity
+            android:name=".ui.map.OriginRadarMapActivity"
+            android:label="@string/origin_map_button"
             android:theme="@style/BreezyWeatherTheme" />
 
         <activity
@@ -345,6 +351,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -352,42 +359,14 @@
             android:name=".background.receiver.NotificationReceiver"
             android:exported="false" />
 
-        <!-- widget -->
+        <!-- widget (vivo OriginOS 7 Suite) -->
         <receiver
-            android:name=".background.receiver.widget.WidgetMaterialYouForecastProvider"
-            android:label="@string/widget_material_you_forecast"
+            android:name=".background.receiver.widget.WidgetOriginSkyWindowProvider"
+            android:label="@string/widget_origin_sky_window"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_material_you_forecast" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-        <receiver
-            android:name=".background.receiver.widget.WidgetMaterialYouCurrentProvider"
-            android:label="@string/widget_material_you_current"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_material_you_current" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_ENABLED" />
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE_OPTIONS" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".background.receiver.widget.WidgetDayProvider"
-            android:label="@string/widget_day"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_day" />
+                android:resource="@xml/widget_origin_sky_window" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -395,12 +374,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetWeekProvider"
-            android:label="@string/widget_week"
+            android:name=".background.receiver.widget.WidgetOriginClockWeatherProvider"
+            android:label="@string/widget_origin_clock"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_week" />
+                android:resource="@xml/widget_origin_clock" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -408,12 +387,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetDayWeekProvider"
-            android:label="@string/widget_day_week"
+            android:name=".background.receiver.widget.WidgetOriginClockHourlyProvider"
+            android:label="@string/widget_origin_clock_hourly"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_day_week" />
+                android:resource="@xml/widget_origin_clock_hourly" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -421,12 +400,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetClockDayHorizontalProvider"
-            android:label="@string/widget_clock_day_horizontal"
+            android:name=".background.receiver.widget.WidgetOriginUvProvider"
+            android:label="@string/widget_origin_uv"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_clock_day_horizontal" />
+                android:resource="@xml/widget_origin_uv" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -434,12 +413,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetClockDayDetailsProvider"
-            android:label="@string/widget_clock_day_details"
+            android:name=".background.receiver.widget.WidgetOriginAqiProvider"
+            android:label="@string/widget_origin_aqi"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_clock_day_details" />
+                android:resource="@xml/widget_origin_aqi" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -447,12 +426,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetClockDayVerticalProvider"
-            android:label="@string/widget_clock_day_vertical"
+            android:name=".background.receiver.widget.WidgetOriginLargeProvider"
+            android:label="@string/widget_origin_large"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_clock_day_vertical" />
+                android:resource="@xml/widget_origin_large" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
@@ -460,64 +439,12 @@
         </receiver>
 
         <receiver
-            android:name=".background.receiver.widget.WidgetClockDayWeekProvider"
-            android:label="@string/widget_clock_day_week"
+            android:name=".background.receiver.widget.WidgetOriginMultiCityProvider"
+            android:label="@string/widget_origin_multicity"
             android:exported="true">
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_clock_day_week" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".background.receiver.widget.WidgetTextProvider"
-            android:label="@string/widget_text"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_text" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".background.receiver.widget.WidgetTrendDailyProvider"
-            android:label="@string/widget_trend_daily"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_trend_daily" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".background.receiver.widget.WidgetTrendHourlyProvider"
-            android:label="@string/widget_trend_hourly"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_trend_hourly" />
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".background.receiver.widget.WidgetMultiCityProvider"
-            android:label="@string/widget_multi_city"
-            android:exported="true">
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_multi_city" />
+                android:resource="@xml/widget_origin_multicity" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />

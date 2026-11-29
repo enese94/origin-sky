@@ -25,13 +25,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
@@ -54,11 +59,11 @@ import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.BreezyWeather
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
-import org.breezyweather.common.extensions.formatTime
+import org.breezyweather.common.extensions.formatTimeCompose
+import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.getFormattedDate
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.getThemeColor
-import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.toCalendarWithTimeZone
 import org.breezyweather.common.extensions.toDate
 import org.breezyweather.common.extensions.toTimezoneSpecificHour
@@ -156,6 +161,7 @@ fun EphemerisChart(
     moonTimes: List<Astro>,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
 
     val startingDate = remember(today) {
         today.date.toTimezoneSpecificHour(location.timeZone)
@@ -195,19 +201,23 @@ fun EphemerisChart(
         }
     }
 
-    EphemerisChart(
-        location,
-        modelProducer,
-        { _, value, _ ->
-            // Hack
+    // Pre-compute formatter to avoid composable calls in remember blocks
+    val formatter = remember(context, locale) {
+        { value: Double ->
             TemperatureUnit.CELSIUS.format(
                 context = context,
                 value = value,
                 valueWidth = UnitWidth.NARROW,
                 unitWidth = UnitWidth.NARROW,
-                locale = context.currentLocale
+                locale = locale
             )
-        },
+        }
+    }
+
+    EphemerisChart(
+        location,
+        modelProducer,
+        { _: Any?, value: Double, _: Any? -> formatter(value) },
         lineColors = if (mappedMoonValues.isNotEmpty()) {
             persistentListOf(
                 MaterialWeatherThemeDelegate.getBrighterColor(MeteorShowerImplementor.themeColor), // Moon
@@ -333,42 +343,68 @@ fun DailySun(
     sun: Astro,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val sunriseTime = sun.riseDate?.getFormattedTime(location, context, context.is12Hour)
-    val sunsetTime = sun.setDate?.getFormattedTime(location, context, context.is12Hour)
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
+    val sunriseTime = sun.riseDate?.getFormattedTime(location, locale, is12Hour)
+    val sunsetTime = sun.setDate?.getFormattedTime(location, locale, is12Hour)
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val itemColors = if (isOrigin) {
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            headlineColor = OriginTheme.colors.onGlassPrimary
+        )
+    } else {
+        ListItemDefaults.colors()
+    }
+
+    // Pre-compute semantic strings to avoid @Composable calls in clearAndSetSemantics
+    val ephemerisSunriseAt = stringResource(R.string.ephemeris_sunrise_at)
+    val ephemerisSunsetAt = stringResource(R.string.ephemeris_sunset_at)
+    val localeSeparator = stringResource(org.breezyweather.unit.R.string.locale_separator)
+    val sunshineDuration = stringResource(R.string.sunshine_duration)
+    val durationDesc = sun.duration?.let { it.formatTimeCompose(
+        locale = locale,
+        smallestUnit = DurationUnit.MINUTES,
+        unitWidth = UnitWidth.LONG
+    ) }
+
     ListItem(
+        colors = itemColors,
         leadingContent = {
             Image(
                 painter = painterResource(R.drawable.weather_clear_day_mini_xml),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(colorResource(R.color.colorTextContent))
+                colorFilter = ColorFilter.tint(
+                    if (isOrigin) OriginTheme.colors.accentSecondary else colorResource(R.color.colorTextContent)
+                )
             )
         },
         headlineContent = {
             Text(
-                text = if (BreezyWeather.instance.debugMode) {
+                text = if (!isOrigin && BreezyWeather.instance.debugMode) {
                     (
-                        sun.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                            ?: context.getString(R.string.null_data_text)
+                        sun.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                            ?: stringResource(R.string.null_data_text)
                         ) +
                         "↑ / " +
                         (
-                            sun.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                                ?: context.getString(R.string.null_data_text)
+                            sun.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                                ?: stringResource(R.string.null_data_text)
                             ) +
                         "↓" +
-                        (sun.duration?.let { " / " + it.formatTime(context) } ?: "")
+                        (sun.duration?.let { " / " + it.formatTimeCompose(locale) } ?: "")
                 } else {
                     (
-                        sunriseTime ?: context.getString(R.string.null_data_text)
+                        sunriseTime ?: stringResource(R.string.null_data_text)
                         ) +
-                        "↑ / " +
+                        " ↑  ·  " +
                         (
-                            sunsetTime ?: context.getString(R.string.null_data_text)
+                            sunsetTime ?: stringResource(R.string.null_data_text)
                             ) +
-                        "↓" +
-                        (sun.duration?.let { " / " + it.formatTime(context) } ?: "")
+                        " ↓" +
+                        (sun.duration?.let { "  ·  " + it.formatTimeCompose(locale) } ?: "")
                 },
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -377,26 +413,20 @@ fun DailySun(
             .clearAndSetSemantics {
                 val talkBackBuilder = StringBuilder()
                 if (sunriseTime != null) {
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_sunrise_at, sunriseTime))
+                    talkBackBuilder.append(String.format(ephemerisSunriseAt, sunriseTime))
                 }
                 if (sunsetTime != null) {
                     if (talkBackBuilder.toString().isNotEmpty()) {
-                        talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
+                        talkBackBuilder.append(localeSeparator)
                     }
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_sunset_at, sunsetTime))
+                    talkBackBuilder.append(String.format(ephemerisSunsetAt, sunsetTime))
                 }
-                sun.duration?.let {
+                durationDesc?.let {
                     if (talkBackBuilder.toString().isNotEmpty()) {
-                        talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
+                        talkBackBuilder.append(localeSeparator)
                     }
-                    talkBackBuilder.append(context.getString(R.string.sunshine_duration))
-                    talkBackBuilder.append(
-                        it.formatTime(
-                            context = context,
-                            smallestUnit = DurationUnit.MINUTES,
-                            unitWidth = UnitWidth.LONG
-                        )
-                    )
+                    talkBackBuilder.append(sunshineDuration)
+                    talkBackBuilder.append(it)
                 }
                 contentDescription = talkBackBuilder.toString()
             }
@@ -409,40 +439,60 @@ fun DailyTwilight(
     twilight: Astro,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val dawn = twilight.riseDate?.getFormattedTime(location, context, context.is12Hour)
-    val dusk = twilight.setDate?.getFormattedTime(location, context, context.is12Hour)
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
+    val dawn = twilight.riseDate?.getFormattedTime(location, locale, is12Hour)
+    val dusk = twilight.setDate?.getFormattedTime(location, locale, is12Hour)
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val itemColors = if (isOrigin) {
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            headlineColor = OriginTheme.colors.onGlassPrimary
+        )
+    } else {
+        ListItemDefaults.colors()
+    }
+
+    // Pre-compute semantic strings to avoid @Composable calls in clearAndSetSemantics
+    val ephemerisDawnAt = stringResource(R.string.ephemeris_dawn_at)
+    val ephemerisDuskAt = stringResource(R.string.ephemeris_dusk_at)
+    val localeSeparator = stringResource(org.breezyweather.unit.R.string.locale_separator)
+
     ListItem(
+        colors = itemColors,
         leadingContent = {
             Image(
                 painter = painterResource(R.drawable.ic_twilight),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(colorResource(R.color.colorTextContent))
+                colorFilter = ColorFilter.tint(
+                    if (isOrigin) OriginTheme.colors.onGlassSecondary else colorResource(R.color.colorTextContent)
+                )
             )
         },
         headlineContent = {
             Text(
-                text = if (BreezyWeather.instance.debugMode) {
+                text = if (!isOrigin && BreezyWeather.instance.debugMode) {
                     (
-                        twilight.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                            ?: context.getString(R.string.null_data_text)
+                        twilight.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                            ?: stringResource(R.string.null_data_text)
                         ) +
                         "↑ / " +
                         (
-                            twilight.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                                ?: context.getString(R.string.null_data_text)
+                            twilight.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                                ?: stringResource(R.string.null_data_text)
                             ) +
                         "↓"
                 } else {
                     (
-                        dawn ?: context.getString(R.string.null_data_text)
+                        dawn ?: stringResource(R.string.null_data_text)
                         ) +
-                        "↑ / " +
+                        " ↑  ·  " +
                         (
-                            dusk ?: context.getString(R.string.null_data_text)
+                            dusk ?: stringResource(R.string.null_data_text)
                             ) +
-                        "↓"
+                        " ↓"
                 },
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -451,13 +501,13 @@ fun DailyTwilight(
             .clearAndSetSemantics {
                 val talkBackBuilder = StringBuilder()
                 if (dawn != null) {
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_dawn_at, dawn))
+                    talkBackBuilder.append(String.format(ephemerisDawnAt, dawn))
                 }
                 if (dusk != null) {
                     if (talkBackBuilder.toString().isNotEmpty()) {
-                        talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
+                        talkBackBuilder.append(localeSeparator)
                     }
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_dusk_at, dusk))
+                    talkBackBuilder.append(String.format(ephemerisDuskAt, dusk))
                 }
                 contentDescription = talkBackBuilder.toString()
             }
@@ -470,40 +520,60 @@ fun DailyMoon(
     moon: Astro,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val moonriseTime = moon.riseDate?.getFormattedTime(location, context, context.is12Hour)
-    val moonsetTime = moon.setDate?.getFormattedTime(location, context, context.is12Hour)
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
+    val moonriseTime = moon.riseDate?.getFormattedTime(location, locale, is12Hour)
+    val moonsetTime = moon.setDate?.getFormattedTime(location, locale, is12Hour)
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val itemColors = if (isOrigin) {
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            headlineColor = OriginTheme.colors.onGlassPrimary
+        )
+    } else {
+        ListItemDefaults.colors()
+    }
+
+    // Pre-compute semantic strings to avoid @Composable calls in clearAndSetSemantics
+    val ephemerisMoonriseAt = stringResource(R.string.ephemeris_moonrise_at)
+    val ephemerisMoonsetAt = stringResource(R.string.ephemeris_moonset_at)
+    val localeSeparator = stringResource(org.breezyweather.unit.R.string.locale_separator)
+
     ListItem(
+        colors = itemColors,
         leadingContent = {
             Image(
                 painter = painterResource(R.drawable.weather_clear_night_mini_xml),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(colorResource(R.color.colorTextContent))
+                colorFilter = ColorFilter.tint(
+                    if (isOrigin) OriginTheme.colors.accentPrimary else colorResource(R.color.colorTextContent)
+                )
             )
         },
         headlineContent = {
             Text(
-                text = if (BreezyWeather.instance.debugMode) {
+                text = if (!isOrigin && BreezyWeather.instance.debugMode) {
                     (
-                        moon.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                            ?: context.getString(R.string.null_data_text)
+                        moon.riseDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                            ?: stringResource(R.string.null_data_text)
                         ) +
                         "↑ / " +
                         (
-                            moon.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, context)
-                                ?: context.getString(R.string.null_data_text)
+                            moon.setDate?.getFormattedDate("yyyy-MM-dd HH:mm", location, locale)
+                                ?: stringResource(R.string.null_data_text)
                             ) +
                         "↓"
                 } else {
                     (
-                        moonriseTime ?: context.getString(R.string.null_data_text)
+                        moonriseTime ?: stringResource(R.string.null_data_text)
                         ) +
-                        "↑ / " +
+                        " ↑  ·  " +
                         (
-                            moonsetTime ?: context.getString(R.string.null_data_text)
+                            moonsetTime ?: stringResource(R.string.null_data_text)
                             ) +
-                        "↓"
+                        " ↓"
                 },
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -512,13 +582,13 @@ fun DailyMoon(
             .clearAndSetSemantics {
                 val talkBackBuilder = StringBuilder()
                 if (moonriseTime != null) {
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_moonrise_at, moonriseTime))
+                    talkBackBuilder.append(String.format(ephemerisMoonriseAt, moonriseTime))
                 }
                 if (moonsetTime != null) {
                     if (talkBackBuilder.toString().isNotEmpty()) {
-                        talkBackBuilder.append(context.getString(org.breezyweather.unit.R.string.locale_separator))
+                        talkBackBuilder.append(localeSeparator)
                     }
-                    talkBackBuilder.append(context.getString(R.string.ephemeris_moonset_at, moonsetTime))
+                    talkBackBuilder.append(String.format(ephemerisMoonsetAt, moonsetTime))
                 }
                 contentDescription = talkBackBuilder.toString()
             }
@@ -531,7 +601,18 @@ fun DailyMoonPhase(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
+    val isOrigin = LocalIsOriginAtmosphericSurface.current
+    val itemColors = if (isOrigin) {
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            headlineColor = OriginTheme.colors.onGlassPrimary
+        )
+    } else {
+        ListItemDefaults.colors()
+    }
     ListItem(
+        colors = itemColors,
         leadingContent = {
             AndroidView(
                 modifier = Modifier.size(dimensionResource(R.dimen.material_icon_size)),
@@ -550,6 +631,7 @@ fun DailyMoonPhase(
         headlineContent = {
             Text(
                 text = moonPhase.getDescription(context) ?: "",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },

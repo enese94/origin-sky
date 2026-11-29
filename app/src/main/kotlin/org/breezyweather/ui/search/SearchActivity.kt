@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
@@ -53,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +82,7 @@ import org.breezyweather.common.source.NonFreeNetSource
 import org.breezyweather.common.source.RemovedSource
 import org.breezyweather.common.source.getName
 import org.breezyweather.domain.location.model.getPlace
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.SourceManager
 import org.breezyweather.ui.common.composables.AlertDialogLink
 import org.breezyweather.ui.common.composables.AlertDialogNoPadding
@@ -117,6 +121,9 @@ class SearchActivity : BreezyActivity() {
         val dialogLinkOpenState = remember { mutableStateOf(false) }
         val dialogLocationSearchSourceOpenState = viewModel.dialogLocationSearchSourceOpenState.collectAsState()
         val dialogLocationSourcesOpenState = viewModel.dialogLocationSourcesOpenState.collectAsState()
+        val previewSheetOpenState = viewModel.previewSheetOpenState.collectAsState()
+        val isPreviewLoading = viewModel.isPreviewLoading.collectAsState()
+        val previewError = viewModel.previewError.collectAsState()
         val selectedLocation = viewModel.selectedLocation.collectAsState()
         val isLoading = viewModel.isLoading.collectAsState()
         var text by rememberSaveable { mutableStateOf("") }
@@ -127,6 +134,7 @@ class SearchActivity : BreezyActivity() {
         Material3Scaffold(
             bottomBar = {
                 BottomAppBar(
+                    containerColor = Color.Transparent,
                     windowInsets = WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                     ),
@@ -151,7 +159,9 @@ class SearchActivity : BreezyActivity() {
                     floatingActionButton = {
                         FloatingActionButton(
                             onClick = { viewModel.openDialogLocationSearchSource() },
-                            containerColor = FloatingActionButtonDefaults.containerColor,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shape = RoundedCornerShape(18.dp),
                             elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation()
                         ) {
                             Icon(Icons.Filled.Tune, stringResource(R.string.location_search_change_source))
@@ -161,10 +171,9 @@ class SearchActivity : BreezyActivity() {
             }
         ) { paddings ->
             Surface(
-                // shape = shape,
-                color = SearchBarDefaults.colors().containerColor,
-                contentColor = contentColorFor(SearchBarDefaults.colors().containerColor),
-                tonalElevation = SearchBarDefaults.TonalElevation,
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -187,7 +196,9 @@ class SearchActivity : BreezyActivity() {
                         placeholder = { Text(stringResource(R.string.location_search_placeholder)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
                     )
-                    HorizontalDivider(color = SearchBarDefaults.colors().dividerColor)
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                     val listResourceState = viewModel.listResource.collectAsState()
                     if (listResourceState.value.second == LoadableLocationStatus.LOADING || isLoading.value) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -195,19 +206,45 @@ class SearchActivity : BreezyActivity() {
                     if (listResourceState.value.first.isNotEmpty()) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            contentPadding = PaddingValues(
+                                horizontal = 16.dp,
+                                vertical = 10.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(listResourceState.value.first) { location ->
-                                ListItem(
-                                    colors = ListItemDefaults
-                                        .colors(containerColor = SearchBarDefaults.colors().containerColor),
-                                    headlineContent = { Text(location.getPlace(context)) },
-                                    supportingContent = { Text(location.administrationLevels()) },
-                                    modifier = Modifier.clickable {
-                                        viewModel.setSelectedLocation(location, locationSearchSource)
-                                    }
-                                )
+                                Material3ExpressiveCardListItem(
+                                    isFirst = true,
+                                    isLast = true
+                                ) {
+                                    ListItem(
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        headlineContent = { Text(location.getPlace(context)) },
+                                        supportingContent = { Text(location.administrationLevels()) },
+                                        modifier = Modifier.clickable {
+                                            viewModel.setSelectedLocation(location, locationSearchSource)
+                                        }
+                                    )
+                                }
                             }
+                        }
+                        if (previewSheetOpenState.value && selectedLocation.value != null) {
+                            OriginLocationPreviewSheet(
+                                location = selectedLocation.value!!,
+                                isLoading = isPreviewLoading.value,
+                                hasError = previewError.value,
+                                onConfigureSources = {
+                                    viewModel.openDialogLocationSourcesFromPreview()
+                                },
+                                onAddClick = {
+                                    val locToReturn = selectedLocation.value!!.copy(weather = null)
+                                    viewModel.closePreviewSheet()
+                                    finishSelf(locToReturn)
+                                },
+                                onDismiss = {
+                                    viewModel.closePreviewSheet()
+                                }
+                            )
                         }
                         if (dialogLocationSourcesOpenState.value && selectedLocation.value != null) {
                             SecondarySourcesPreference(
@@ -215,7 +252,7 @@ class SearchActivity : BreezyActivity() {
                                 location = selectedLocation.value!!,
                                 onClose = { location: Location? ->
                                     if (location != null) {
-                                        finishSelf(location)
+                                        viewModel.updatePreviewSourcesAndRefresh(location)
                                     }
                                     viewModel.closeDialogLocationSources()
                                 }

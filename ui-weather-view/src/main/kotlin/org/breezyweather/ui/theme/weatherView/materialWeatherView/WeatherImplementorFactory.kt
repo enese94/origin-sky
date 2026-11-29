@@ -27,6 +27,7 @@ import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeathe
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.CloudImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.HailImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.MeteorShowerImplementor
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.OriginWeatherImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.RainImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SnowImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SunImplementor
@@ -34,13 +35,23 @@ import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.Wi
 
 object WeatherImplementorFactory {
 
+    @JvmOverloads
     fun getWeatherImplementor(
         context: Context,
         @WeatherKindRule weatherKind: Int,
         daytime: Boolean,
         @Size(2) sizes: IntArray,
         animate: Boolean,
+        isOriginStyle: Boolean = true,
     ): WeatherAnimationImplementor? {
+        if (isOriginStyle && weatherKind != WeatherView.WEATHER_KIND_NULL) {
+            return OriginWeatherImplementor(
+                canvasSizes = sizes,
+                weatherKind = weatherKind,
+                daylight = daytime,
+                animate = animate
+            )
+        }
         val darkMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         return when (weatherKind) {
@@ -48,7 +59,8 @@ object WeatherImplementorFactory {
                 SunImplementor(
                     sizes,
                     animate,
-                    darkMode
+                    darkMode,
+                    isOriginStyle
                 )
             } else {
                 MeteorShowerImplementor(

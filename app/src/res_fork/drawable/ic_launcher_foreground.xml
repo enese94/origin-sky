@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft solar atmosphere glow behind the sun -->
+    <path android:pathData="M64.5,22 A19.5,19.5 0 1,0 64.5,61 A19.5,19.5 0 1,0 64.5,22 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="64.5"
+                android:centerY="41.5"
+                android:gradientRadius="19.5"
+                android:type="radial">
+                <item
+                    android:color="#52FFDC6B"
+                    android:offset="0.0" />
+                <item
+                    android:color="#1EFFDC6B"
+                    android:offset="0.60" />
+                <item
+                    android:color="#00FFDC6B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous golden OriginOS sun sphere -->
+    <path android:pathData="M64.5,27.7 A13.8,13.8 0 1,0 64.5,55.3 A13.8,13.8 0 1,0 64.5,27.7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="60.5"
+                android:centerY="37.0"
+                android:gradientRadius="17.5"
+                android:type="radial">
+                <item
+                    android:color="#FFF8CC"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFD43B"
+                    android:offset="0.45" />
+                <item
+                    android:color="#FF981A"
+                    android:offset="0.88" />
+                <item
+                    android:color="#F27405"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Ambient soft drop shadow beneath the frosted glass cloud -->
+    <group android:translateY="2.8">
+        <path android:pathData="M36.5,73.0 A9.5,9.5 0 0,1 35.72,54.03 A12.6,12.6 0 0,1 58.46,50.89 A9.6,9.6 0 0,1 68.27,54.17 A9.5,9.5 0 0,1 66.5,73.0 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="51.5"
+                    android:endY="75.5"
+                    android:startX="51.5"
+                    android:startY="58.0"
+                    android:type="linear">
+                    <item
+                        android:color="#000C388C"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#2E0C388C"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Sculpted frosted glass cloud overlapping the lower-left of the sun -->
+    <path
+        android:fillAlpha="0.96"
+        android:pathData="M36.5,73.0 A9.5,9.5 0 0,1 35.72,54.03 A12.6,12.6 0 0,1 58.46,50.89 A9.6,9.6 0 0,1 68.27,54.17 A9.5,9.5 0 0,1 66.5,73.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="51.5"
+                android:endY="73.0"
+                android:startX="51.5"
+                android:startY="45.0"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#F2F8FF"
+                    android:offset="0.55" />
+                <item
+                    android:color="#CFE4FF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper glass specular highlight along main cloud dome -->
+    <path android:pathData="M38.2,51.2 A11.4,11.4 0 0,1 56.8,50.8 A13.2,9.8 0 0,0 38.2,51.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="47.5"
+                android:endY="52.5"
+                android:startX="47.5"
+                android:startY="45.5"
+                android:type="linear">
+                <item
+                    android:color="#88FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00FFFFFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

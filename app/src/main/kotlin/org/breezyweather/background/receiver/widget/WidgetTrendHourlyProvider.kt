@@ -22,10 +22,7 @@ import android.content.Context
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import org.breezyweather.background.receiver.launchAsyncBroadcast
 import org.breezyweather.remoteviews.presenters.HourlyTrendWidgetIMP
 import javax.inject.Inject
 
@@ -41,7 +38,6 @@ class WidgetTrendHourlyProvider : AppWidgetProvider() {
     @Inject
     lateinit var weatherRepository: WeatherRepository
 
-    @OptIn(DelicateCoroutinesApi::class)
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -49,9 +45,9 @@ class WidgetTrendHourlyProvider : AppWidgetProvider() {
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         if (HourlyTrendWidgetIMP.isInUse(context)) {
-            GlobalScope.launch(Dispatchers.IO) {
+            launchAsyncBroadcast {
                 val location = locationRepository.getFirstLocation(withParameters = false)
-                HourlyTrendWidgetIMP.updateWidgetView(
+                HourlyTrendWidgetIMP.updateWidgetViewAsync(
                     context,
                     location?.copy(
                         weather = weatherRepository.getWeatherByLocationId(

@@ -19,6 +19,10 @@ package org.breezyweather.wallpaper
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -36,13 +40,16 @@ import android.view.SurfaceHolder
 import androidx.annotation.DrawableRes
 import androidx.core.content.getSystemService
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import org.breezyweather.BreezyWeather
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.DelayRotateController
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_HIGH
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_LOW
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.OriginAtmosphericPalette
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.WeatherImplementorFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -99,6 +106,8 @@ internal class LiveWallpaperRenderer(
 
     private var scene: Scene? = null
     private var background: Drawable? = null
+    private var originSkyPaint: Paint? = null
+    private var originGlowPaint: Paint? = null
     private var implementor: WeatherAnimationImplementor? = null
     private val canvasSize = intArrayOf(0, 0)
     private var visible = false
@@ -248,6 +257,7 @@ internal class LiveWallpaperRenderer(
             background = ResourcesCompat.getDrawable(context.resources, newScene.backgroundId, null)?.apply {
                 setBounds(0, 0, canvasSize[0], canvasSize[1])
             }
+            updateOriginBackgroundPaints()
         }
         if (oldScene == null ||
             oldScene.weatherKind != newScene.weatherKind ||
@@ -283,9 +293,43 @@ internal class LiveWallpaperRenderer(
         canvasSize[0] = width
         canvasSize[1] = height
         background?.setBounds(0, 0, width, height)
+        updateOriginBackgroundPaints()
         // Animations are laid out according to the size of the canvas
         createImplementor()
         updateAnimation()
+    }
+
+    private fun updateOriginBackgroundPaints() {
+        val currentScene = scene ?: return
+        val w = canvasSize[0].toFloat()
+        val h = canvasSize[1].toFloat()
+        if (w <= 0f || h <= 0f) return
+        val spec = OriginAtmosphericPalette.getSpec(currentScene.weatherKind, currentScene.daytime)
+        originSkyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f,
+                0f,
+                0f,
+                h,
+                intArrayOf(spec.skyTop, spec.skyMid, spec.skyBottom),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        originGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w * 0.78f,
+                h * 0.16f,
+                max(w, h) * 0.72f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(spec.horizonGlow, 72),
+                    ColorUtils.setAlphaComponent(spec.horizonGlow, 16),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
     }
 
     private fun createImplementor() {
@@ -416,8 +460,16 @@ internal class LiveWallpaperRenderer(
 
     private fun drawScene(canvas: Canvas, intervalMillis: Long, frameTimeNanos: Long) {
         // Hardware canvases are not cleared between frames
-        canvas.drawColor(Color.BLACK)
-        background?.draw(canvas)
+        canvas.drawColor(0xFF0F172A.toInt())
+        val skyPaint = originSkyPaint
+        if (skyPaint != null) {
+            val w = canvasSize[0].toFloat()
+            val h = canvasSize[1].toFloat()
+            canvas.drawRect(0f, 0f, w, h, skyPaint)
+            originGlowPaint?.let { canvas.drawRect(0f, 0f, w, h, it) }
+        } else {
+            background?.draw(canvas)
+        }
 
         val implementor = implementor ?: return
         val previousRotation2D = rotators[0].rotation

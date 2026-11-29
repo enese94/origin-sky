@@ -20,15 +20,72 @@ import io.reactivex.rxjava3.core.Observable
 import org.breezyweather.sources.accu.json.AccuAirQualityResult
 import org.breezyweather.sources.accu.json.AccuAlertResult
 import org.breezyweather.sources.accu.json.AccuClimoSummaryResult
+import org.breezyweather.sources.accu.json.AccuCurrentResult
+import org.breezyweather.sources.accu.json.AccuForecastDailyResult
+import org.breezyweather.sources.accu.json.AccuForecastHourlyResult
+import org.breezyweather.sources.accu.json.AccuLocationResult
 import org.breezyweather.sources.accu.json.AccuMinutelyResult
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
- * Accu api.
+ * Accu enterprise api (authenticated via apikey query parameter).
  */
-interface AccuEnterpriseApi : AccuDeveloperApi {
+interface AccuEnterpriseApi {
+
+    @GET("locations/v1/translate")
+    fun getWeatherLocation(
+        @Query("apikey") apikey: String,
+        @Query("q") q: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+        @Query("alias") alias: String,
+    ): Observable<List<AccuLocationResult>>
+
+    @GET("locations/v1/cities/geoposition/search")
+    fun getWeatherLocationByGeoPosition(
+        @Query("apikey") apikey: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+        @Query("q") q: String,
+    ): Observable<AccuLocationResult>
+
+    @GET("currentconditions/v1/{city_key}")
+    fun getCurrent(
+        @Path("city_key") cityKey: String,
+        @Query("apikey") apikey: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+    ): Observable<List<AccuCurrentResult>>
+
+    @GET("forecasts/v1/daily/{days}day/{city_key}")
+    fun getDaily(
+        @Path("days") days: String,
+        @Path("city_key") cityKey: String,
+        @Query("apikey") apikey: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+        @Query("metric") metric: Boolean,
+    ): Observable<AccuForecastDailyResult>
+
+    @GET("forecasts/v1/hourly/{hours}hour/{city_key}")
+    fun getHourly(
+        @Path("hours") hours: String,
+        @Path("city_key") cityKey: String,
+        @Query("apikey") apikey: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+        @Query("metric") metric: Boolean,
+    ): Observable<List<AccuForecastHourlyResult>>
+
+    @GET("alerts/v1/{city_key}")
+    fun getAlertsByCityKey(
+        @Path("city_key") cityKey: String,
+        @Query("apikey") apikey: String,
+        @Query("language") language: String,
+        @Query("details") details: Boolean,
+    ): Observable<List<AccuAlertResult>>
 
     @GET("forecasts/v1/minute/{minutes}minute")
     fun getMinutely(

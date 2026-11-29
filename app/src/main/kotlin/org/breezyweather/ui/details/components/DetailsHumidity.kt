@@ -53,10 +53,13 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
+import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
+import org.breezyweather.common.extensions.formatMeasureCompose
 import org.breezyweather.common.extensions.formatPercent
-import org.breezyweather.common.extensions.getFormattedTime
+import org.breezyweather.common.extensions.formatPercentCompose
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.roundDownToNearestMultiplier
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toDate
@@ -85,8 +88,14 @@ fun DetailsHumidity(
     defaultDewPointValue: Pair<Date, Temperature>?,
     modifier: Modifier = Modifier,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
-    val temperatureUnit = SettingsManager.getInstance(context).getTemperatureUnit(context)
+    val temperatureUnit = remember(context) {
+        SettingsManager.getInstance(context).getTemperatureUnit(context)
+    }
+    val hundredPercentFormatted = remember(context, locale) {
+        100.percent.formatPercent(context, UnitWidth.NARROW)
+    }
     val mappedHumidityValues = remember(hourlyList) {
         buildMap(hourlyList.size) {
             hourlyList.forEach { hourly ->
@@ -214,7 +223,7 @@ fun DetailsHumidity(
             DetailsCardText(
                 stringResource(
                     R.string.dew_point_about_description,
-                    100.percent.formatPercent(context, UnitWidth.NARROW)
+                    hundredPercentFormatted
                 )
             )
         }
@@ -229,13 +238,14 @@ fun HumidityHeader(
     activeItem: Pair<Date, Ratio>?,
     defaultValue: Pair<Date, Ratio>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         HumidityItem(
             header = {
                 TextFixedHeight(
-                    text = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+                    text = activeItem.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -247,7 +257,7 @@ fun HumidityHeader(
         HumidityItem(
             header = {
                 TextFixedHeight(
-                    text = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour) ?: "",
+                    text = defaultValue?.first?.getFormattedTime(location, locale, is12Hour) ?: "",
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -284,14 +294,14 @@ private fun HumidityItem(
     relativeHumidity: Ratio?,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
         header()
         TextFixedHeight(
-            text = relativeHumidity?.formatPercent(context) ?: "",
+            text = relativeHumidity?.formatPercentCompose(locale) ?: "",
             style = MaterialTheme.typography.displaySmall
         )
     }
@@ -304,11 +314,12 @@ private fun HumidityChart(
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     val maxY = 100.0
 
     val modelProducer = remember { CartesianChartModelProducer() }
+    val context = LocalContext.current
 
     LaunchedEffect(mappedValues) {
         modelProducer.runTransaction {
@@ -321,6 +332,15 @@ private fun HumidityChart(
         }
     }
 
+    val endAxisFormatter = remember(context, locale) {
+        { value: Double -> value.percent.formatPercent(context) }
+    }
+    val topAxisFormatter = remember(mappedValues, context, locale) {
+        { value: Double ->
+            mappedValues.getOrElse(value.toLong()) { null }?.formatPercent(context, UnitWidth.NARROW) ?: "-"
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -329,7 +349,7 @@ private fun HumidityChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _, value, _ -> value.percent.formatPercent(context) },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -350,11 +370,7 @@ private fun HumidityChart(
                 )
             )
         },
-        topAxisValueFormatter = remember(mappedValues) {
-            { _, value, _ ->
-                mappedValues.getOrElse(value.toLong()) { null }?.formatPercent(context, UnitWidth.NARROW) ?: "-"
-            }
-        },
+        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
         markerVisibilityListener = markerVisibilityListener
     )
@@ -368,13 +384,14 @@ fun DewPointHeader(
     defaultValue: Pair<Date, Temperature>?,
     temperatureUnit: TemperatureUnit,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         DewPointItem(
             header = {
                 TextFixedHeight(
-                    text = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+                    text = activeItem.first.getFormattedTime(location, locale, is12Hour),
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -387,7 +404,7 @@ fun DewPointHeader(
         DewPointItem(
             header = {
                 TextFixedHeight(
-                    text = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour) ?: "",
+                    text = defaultValue?.first?.getFormattedTime(location, locale, is12Hour) ?: "",
                     style = MaterialTheme.typography.labelMedium
                 )
             },
@@ -404,21 +421,26 @@ private fun DewPointSummary(
     temperatureUnit: TemperatureUnit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
+    // Pre-compute content description to avoid @Composable calls in clearAndSetSemantics
+    val dewPointContentDescription = daily.dewPoint?.getRangeContentDescriptionSummary(context, temperatureUnit)
+    val fullLabel = daily.getFullLabel(location, context)
+    val rangeSummary = daily.dewPoint?.getRangeSummary(context, temperatureUnit) ?: ""
 
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
         TextFixedHeight(
-            text = daily.getFullLabel(location, context),
+            text = fullLabel,
             style = MaterialTheme.typography.labelMedium
         )
         TextFixedHeight(
-            text = daily.dewPoint?.getRangeSummary(context, temperatureUnit) ?: "",
+            text = rangeSummary,
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier
                 .clearAndSetSemantics {
-                    daily.dewPoint?.getRangeContentDescriptionSummary(context, temperatureUnit)?.let {
+                    dewPointContentDescription?.let {
                         contentDescription = it
                     }
                 }
@@ -433,19 +455,23 @@ private fun DewPointItem(
     temperatureUnit: TemperatureUnit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = currentLocale()
     val context = LocalContext.current
+    // Pre-compute content description and text to avoid @Composable calls in clearAndSetSemantics
+    val dewPointContentDescription = dewPoint?.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+    val dewPointText = dewPoint?.formatMeasureCompose(locale, temperatureUnit, unitWidth = UnitWidth.NARROW) ?: ""
 
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
         header()
         TextFixedHeight(
-            text = dewPoint?.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.NARROW) ?: "",
+            text = dewPointText,
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier
                 .clearAndSetSemantics {
-                    dewPoint?.let {
-                        contentDescription = it.formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+                    dewPointContentDescription?.let {
+                        contentDescription = it
                     }
                 }
         )
@@ -460,7 +486,7 @@ private fun DewPointChart(
     temperatureUnit: TemperatureUnit,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
 
     val step = temperatureUnit.chartStep
     val maxY = remember(mappedValues) {
@@ -483,6 +509,25 @@ private fun DewPointChart(
         }
     }
 
+    val context = LocalContext.current
+
+    val endAxisFormatter = remember(context, locale, temperatureUnit) {
+        { value: Double ->
+            value.toTemperature(temperatureUnit)
+                .formatMeasure(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW)
+        }
+    }
+    val topAxisFormatter = remember(mappedValues, context, locale, temperatureUnit) {
+        { value: Double ->
+            mappedValues.getOrElse(value.toLong()) { null }?.formatMeasure(
+                context,
+                temperatureUnit,
+                valueWidth = UnitWidth.NARROW,
+                unitWidth = UnitWidth.NARROW
+            ) ?: "-"
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -491,10 +536,7 @@ private fun DewPointChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _, value, _ ->
-            value.toTemperature(temperatureUnit)
-                .formatMeasure(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW)
-        },
+        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -515,16 +557,7 @@ private fun DewPointChart(
                 )
             )
         },
-        topAxisValueFormatter = remember(mappedValues) {
-            { _, value, _ ->
-                mappedValues.getOrElse(value.toLong()) { null }?.formatMeasure(
-                    context,
-                    temperatureUnit,
-                    valueWidth = UnitWidth.NARROW,
-                    unitWidth = UnitWidth.NARROW
-                ) ?: "-"
-            }
-        },
+        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
         minY = minY,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener

@@ -24,23 +24,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.breezyweather.R
+import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
 
 @Composable
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
 ) {
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     Box(
-        modifier = modifier.padding(dimensionResource(R.dimen.normal_margin))
+        modifier = modifier.padding(
+            horizontal = if (isOriginAtmospheric) 20.dp else dimensionResource(R.dimen.normal_margin),
+            vertical = 8.dp
+        )
     ) {
         Text(
             text = title,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.bodyMedium
+            fontWeight = if (isOriginAtmospheric) FontWeight.Medium else FontWeight.SemiBold,
+            color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.primary,
+            style = if (isOriginAtmospheric) {
+                OriginTheme.typography.bodyCompact.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else {
+                MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 12.sp,
+                    letterSpacing = 0.5.sp
+                )
+            }
         )
     }
 }

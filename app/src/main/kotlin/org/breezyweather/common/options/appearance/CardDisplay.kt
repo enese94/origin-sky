@@ -51,6 +51,10 @@ enum class CardDisplay(
     CARD_SUN("sun", R.string.ephemeris_sun),
     CARD_MOON("moon", R.string.ephemeris_moon),
     CARD_CLOCK("clock", R.string.clock),
+    CARD_HIGHLIGHTS("highlights", R.string.origin_highlights_title),
+    CARD_FEELS_LIKE("feels_like", R.string.origin_feels_like_title),
+    CARD_AVERAGES("averages", R.string.origin_averages_title),
+    CARD_LIFESTYLE("lifestyle", R.string.origin_lifestyle_title),
     ;
 
     companion object {

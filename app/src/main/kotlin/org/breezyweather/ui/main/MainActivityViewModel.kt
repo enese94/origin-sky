@@ -125,11 +125,14 @@ class MainActivityViewModel @Inject constructor(
         runBlocking {
             val validList = initLocations()
 
-            val id = formattedId ?: validList.getOrNull(0)?.formattedId
-            val current = validList.firstOrNull { item -> item.formattedId == id }
+            val requestedId = formattedId ?: savedStateHandle.get<String>(KEY_FORMATTED_ID)
+            val current = requestedId?.let { targetId ->
+                validList.firstOrNull { item -> item.formattedId == targetId }
+            } ?: validList.getOrNull(0)
 
             current?.let {
                 _currentLocation.value = DayNightLocation(location = it)
+                savedStateHandle[KEY_FORMATTED_ID] = it.formattedId
             }
             _validLocationList.value = validList
             postUpdate(validList)
@@ -137,7 +140,7 @@ class MainActivityViewModel @Inject constructor(
             _loading.value = false
             _indicator.value = Indicator(
                 total = validList.size,
-                index = validList.indexOfFirst { it.formattedId == id }
+                index = validList.indexOfFirst { it.formattedId == current?.formattedId }
             )
 
             locationPermissionsRequest.value = null
@@ -486,26 +489,27 @@ class MainActivityViewModel @Inject constructor(
     fun offsetLocation(offset: Int): Boolean {
         cancelRequest()
 
+        val list = validLocationList.value
+        if (list.isEmpty()) return false
+
         val oldFormattedId = currentLocation.value?.location?.formattedId ?: ""
 
         // ensure current index.
         var index = 0
-        validLocationList.value.let {
-            for (i in it.indices) {
-                if (it[i].formattedId == currentLocation.value?.location?.formattedId) {
-                    index = i
-                    break
-                }
+        for (i in list.indices) {
+            if (list[i].formattedId == currentLocation.value?.location?.formattedId) {
+                index = i
+                break
             }
         }
 
         // update index.
-        index = (index + offset + (validLocationList.value.size)) % (validLocationList.value.size)
+        index = ((index + offset) % list.size + list.size) % list.size
 
         // update location.
-        setCurrentLocation(validLocationList.value[index])
+        setCurrentLocation(list[index])
 
-        _indicator.value = Indicator(total = validLocationList.value.size, index = index)
+        _indicator.value = Indicator(total = list.size, index = index)
 
         return currentLocation.value?.location?.formattedId != oldFormattedId
     }

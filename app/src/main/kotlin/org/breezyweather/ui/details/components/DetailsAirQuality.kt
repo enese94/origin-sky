@@ -18,7 +18,10 @@ package org.breezyweather.ui.details.components
 
 import androidx.annotation.ColorInt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,7 +33,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
@@ -53,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
@@ -84,8 +90,9 @@ import kotlinx.collections.immutable.toImmutableMap
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.getFormattedTime
+import org.breezyweather.common.extensions.formatMeasureCompose
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.roundUpToNearestMultiplier
 import org.breezyweather.common.extensions.toDate
 import org.breezyweather.common.options.appearance.DetailScreen
@@ -104,6 +111,7 @@ import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -138,6 +146,7 @@ fun DetailsAirQuality(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val mappedValues = remember(hourlyList, selectedPollutant) {
         buildMap(hourlyList.size) {
             hourlyList.forEach { hourly ->
@@ -178,45 +187,52 @@ fun DetailsAirQuality(
         }
     }
 
-    val detailedPollutants = remember(selectedAirQuality) {
+    // Pre-load string resources for pollutant names (stringResource is @Composable, can't be called in buildList lambda)
+    val primaryPollutantNames = PRIMARY_DETAIL_POLLUTANTS.associateWith { stringResource(it.shortName) }
+    val primaryPollutantVoicedNames = PRIMARY_DETAIL_POLLUTANTS.associateWith { stringResource(it.voicedName) }
+    val secondaryPollutantNames = SECONDARY_DETAIL_POLLUTANTS.associateWith { stringResource(it.shortName) }
+    val secondaryPollutantVoicedNames = SECONDARY_DETAIL_POLLUTANTS.associateWith { stringResource(it.voicedName) }
+    val colonSeparator = stringResource(R.string.colon_separator)
+
+    val detailedPollutants = remember(selectedAirQuality, context, locale) {
         buildList {
             selectedAirQuality?.let { airQuality ->
                 // We use air quality index for the progress bar instead of concentration for more realistic bar
                 PRIMARY_DETAIL_POLLUTANTS
                     .forEach { pollutantIndex ->
-                        airQuality.getConcentration(pollutantIndex)?.let {
+                        airQuality.getConcentration(pollutantIndex)?.let { concentration ->
+                            val unit = PollutantIndex.getUnit(pollutantIndex)
                             add(
                                 AqiItem(
                                     pollutantIndex,
                                     airQuality.getColor(context, pollutantIndex),
                                     airQuality.getIndex(pollutantIndex)!!.toFloat(),
                                     PollutantIndex.indexExcessivePollution.toFloat(),
-                                    context.getString(pollutantIndex.shortName),
-                                    PollutantIndex.getUnit(pollutantIndex).formatMeasure(context, it),
-                                    context.getString(pollutantIndex.voicedName) +
-                                        context.getString(R.string.colon_separator) +
-                                        PollutantIndex.getUnit(pollutantIndex)
-                                            .formatMeasure(context, it, unitWidth = UnitWidth.LONG)
+                                    primaryPollutantNames[pollutantIndex] ?: "",
+                                    unit.formatMeasure(context, concentration),
+                                    (primaryPollutantVoicedNames[pollutantIndex] ?: "") +
+                                        colonSeparator +
+                                        unit.formatMeasure(context, concentration, unitWidth = UnitWidth.LONG)
                                 )
                             )
                         }
                     }
                 SECONDARY_DETAIL_POLLUTANTS
                     .forEach { pollutantIndex ->
-                        (airQuality.getConcentration(pollutantIndex) ?: 0.0).let {
-                            if (it > 0) {
+                        (airQuality.getConcentration(pollutantIndex) ?: 0.0).let { concentration ->
+                            if (concentration > 0) {
+                                val unit = PollutantIndex.getUnit(pollutantIndex)
                                 add(
                                     AqiItem(
                                         pollutantIndex,
                                         airQuality.getColor(context, pollutantIndex),
                                         airQuality.getIndex(pollutantIndex)!!.toFloat(),
                                         PollutantIndex.indexExcessivePollution.toFloat(),
-                                        context.getString(pollutantIndex.shortName),
-                                        PollutantIndex.getUnit(pollutantIndex).formatMeasure(context, it),
-                                        context.getString(pollutantIndex.voicedName) +
-                                            context.getString(R.string.colon_separator) +
-                                            PollutantIndex.getUnit(pollutantIndex)
-                                                .formatMeasure(context, it, unitWidth = UnitWidth.LONG)
+                                        secondaryPollutantNames[pollutantIndex] ?: "",
+                                        unit.formatMeasure(context, concentration),
+                                        (secondaryPollutantVoicedNames[pollutantIndex] ?: "") +
+                                            colonSeparator +
+                                            unit.formatMeasure(context, concentration, unitWidth = UnitWidth.LONG)
                                     )
                                 )
                             }
@@ -360,25 +376,29 @@ private fun AirQualityHeader(
     activeItem: Pair<Date, AirQuality>?,
     defaultValue: Pair<Date, AirQuality>?,
 ) {
-    val context = LocalContext.current
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
 
     if (activeItem != null) {
         AirQualityItem(
-            header = activeItem.first.getFormattedTime(location, context, context.is12Hour),
+            header = activeItem.first.getFormattedTime(location, locale, is12Hour),
             selectedPollutant = selectedPollutant,
-            airQuality = activeItem.second
+            airQuality = activeItem.second,
+            locale = locale
         )
     } else if (daily.airQuality?.isValid == true) {
         AirQualityItem(
             header = stringResource(R.string.air_quality_average),
             selectedPollutant = selectedPollutant,
-            airQuality = daily.airQuality
+            airQuality = daily.airQuality,
+            locale = locale
         )
     } else {
         AirQualityItem(
-            header = defaultValue?.first?.getFormattedTime(location, context, context.is12Hour),
+            header = defaultValue?.first?.getFormattedTime(location, locale, is12Hour),
             selectedPollutant = selectedPollutant,
-            airQuality = defaultValue?.second
+            airQuality = defaultValue?.second,
+            locale = locale
         )
     }
 }
@@ -388,6 +408,7 @@ private fun AirQualityItem(
     header: String?,
     selectedPollutant: PollutantIndex?,
     airQuality: AirQuality?,
+    locale: Locale,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -413,7 +434,7 @@ private fun AirQualityItem(
                 text = buildAnnotatedString {
                     if (selectedPollutant == null) {
                         airQuality?.getIndex()?.let {
-                            append(it.format(decimals = 0, locale = context.currentLocale))
+                            append(it.format(decimals = 0, locale = locale))
                             append(" ")
                         }
                     } else {
@@ -421,7 +442,7 @@ private fun AirQualityItem(
                             append(
                                 UnitUtils.formatUnitsDifferentFontSize(
                                     formattedMeasure = PollutantIndex.getUnit(selectedPollutant)
-                                        .formatMeasure(context, it),
+                                        .formatMeasureCompose(locale, it),
                                     fontSize = MaterialTheme.typography.headlineSmall.fontSize
                                 )
                             )
@@ -454,6 +475,7 @@ private fun AirQualityChart(
     markerVisibilityListener: CartesianMarkerVisibilityListener,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val resources = LocalResources.current
 
     val maxY = remember(mappedValues, selectedPollutant) {
@@ -500,13 +522,10 @@ private fun AirQualityChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = remember(selectedPollutant) {
+        endAxisValueFormatter = remember(selectedPollutant, context, locale) {
             { _, value, _ ->
                 if (selectedPollutant == null) {
-                    value.roundToInt().format(
-                        decimals = 0,
-                        locale = context.currentLocale
-                    )
+                    value.roundToInt().format(decimals = 0, locale = locale)
                 } else {
                     PollutantIndex.getUnit(selectedPollutant).formatMeasure(context, value)
                 }
@@ -529,7 +548,7 @@ private fun AirQualityChart(
             )
         },
         topAxisValueFormatter = remember(mappedValues, selectedPollutant) {
-            { _, value, _ ->
+            { _: Any?, value: Double, _: Any? ->
                 mappedValues.getOrElse(value.toLong()) { null }
                     ?.let {
                         if (selectedPollutant == null) {
@@ -538,7 +557,7 @@ private fun AirQualityChart(
                             it.getConcentration(selectedPollutant)!!.roundToInt()
                         }.format(
                             decimals = 0,
-                            locale = context.currentLocale
+                            locale = locale
                         )
                     } ?: "-"
             }
@@ -566,111 +585,55 @@ private fun AirQualitySwitcher(
     setSelectedPollutant: (PollutantIndex?) -> Unit,
     selectedPollutant: PollutantIndex?,
 ) {
-    ButtonGroup(
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        overflowIndicator = { menuState ->
-            ToggleButton(
-                checked = false,
-                onCheckedChange = {
-                    if (menuState.isShowing) {
-                        menuState.dismiss()
-                    } else {
-                        menuState.show()
-                    }
-                },
-                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
-                    contentDescription = stringResource(R.string.action_more)
-                )
-            }
-        }
+    val trackColor = Color(0x16FFFFFF)
+    val activeColor = Color(0x2EFFFFFF)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(999.dp))
+            .background(trackColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        customItem(
-            buttonGroupContent = {
-                ToggleButton(
-                    checked = selectedPollutant == null,
-                    onCheckedChange = { setSelectedPollutant(null) },
-                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                ) {
-                    if (selectedPollutant == null) {
-                        Icon(
-                            Icons.Filled.Check,
-                            contentDescription = stringResource(R.string.settings_enabled)
-                        )
-                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                    }
-                    Text(
-                        text = stringResource(R.string.air_quality_index_short),
-                        modifier = Modifier.alignByBaseline()
-                    )
-                }
-            },
-            menuContent = { state ->
-                DropdownMenuItem(
-                    leadingIcon = if (selectedPollutant == null) {
-                        {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = stringResource(R.string.settings_enabled)
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    text = { Text(stringResource(R.string.air_quality_index_short)) },
-                    onClick = {
-                        setSelectedPollutant(null)
-                        state.dismiss()
-                    }
+        val aqiSelected = selectedPollutant == null
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (aqiSelected) activeColor else Color.Transparent)
+                .clickable { setSelectedPollutant(null) }
+                .padding(horizontal = 13.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.air_quality_index_short),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (aqiSelected) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = if (aqiSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        supportedPollutants.forEach { pollutant ->
+            val isSelected = selectedPollutant == pollutant
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isSelected) activeColor else Color.Transparent)
+                    .clickable { setSelectedPollutant(pollutant) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = UnitUtils.formatPollutantName(stringResource(pollutant.shortName)),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
-        )
-        supportedPollutants.forEach { pollutant ->
-            customItem(
-                buttonGroupContent = {
-                    ToggleButton(
-                        checked = selectedPollutant == pollutant,
-                        onCheckedChange = { setSelectedPollutant(pollutant) },
-                        shapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    ) {
-                        if (selectedPollutant == pollutant) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = stringResource(R.string.settings_enabled)
-                            )
-                            Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                        }
-                        Text(
-                            text = UnitUtils.formatPollutantName(stringResource(pollutant.shortName))
-                        )
-                    }
-                },
-                menuContent = { state ->
-                    DropdownMenuItem(
-                        leadingIcon = if (selectedPollutant == pollutant) {
-                            {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = stringResource(R.string.settings_enabled)
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        text = {
-                            Text(
-                                text = UnitUtils.formatPollutantName(stringResource(pollutant.shortName))
-                            )
-                        },
-                        onClick = {
-                            setSelectedPollutant(pollutant)
-                            state.dismiss()
-                        }
-                    )
-                }
-            )
         }
     }
 }
@@ -717,15 +680,30 @@ fun DetailsAirQualityItem(
                 contentDescription = aqiItem.talkBack
             }
     ) {
-        Text(
-            text = UnitUtils.formatPollutantName(aqiItem.title),
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = UnitUtils.formatPollutantName(aqiItem.title),
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = aqiItem.progress.roundToInt().toString(),
+                color = color,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
             modifier = Modifier
                 .height(10.dp)
                 // We don't use trackColor cause it leaves an empty space between color and trackColor with round shape
-                .background(color = color.copy(alpha = 0.1f), shape = RoundedCornerShape(5.dp))
+                .background(color = color.copy(alpha = 0.14f), shape = RoundedCornerShape(5.dp))
                 .fillMaxWidth(),
             progress = { progress },
             color = color,
@@ -733,10 +711,11 @@ fun DetailsAirQualityItem(
             strokeCap = StrokeCap.Round,
             drawStopIndicator = {}
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             modifier = Modifier.align(Alignment.End),
             text = aqiItem.content,
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
         )
     }
 }
@@ -748,6 +727,38 @@ fun AirQualityScale(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
+    val settings = SettingsManager.getInstance(context)
+
+    // Pre-compute string resources
+    val airQualityIndexShort = stringResource(R.string.air_quality_index_short)
+
+    // Pre-compute display name for selected pollutant unit
+    val pollutantUnitDisplayName = remember(selectedPollutant, locale, settings) {
+        selectedPollutant?.let {
+            PollutantIndex.getUnit(it).getDisplayName(
+                context,
+                locale,
+                useMeasureFormat = settings.useMeasureFormat
+            )
+        } ?: airQualityIndexShort
+    }
+
+    // Pre-compute AQI color, name, and harmless exposure for each threshold
+    val aqiData = remember(selectedPollutant, context, locale) {
+        (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds).mapIndexed { index, startingValue ->
+            val aqi = if (selectedPollutant == null) {
+                startingValue
+            } else {
+                selectedPollutant.getIndex(startingValue.toDouble())
+            }
+            Triple(
+                PollutantIndex.getAqiToColor(context, aqi),
+                PollutantIndex.getAqiToName(context, aqi)!!,
+                PollutantIndex.getAqiToHarmlessExposure(context, aqi)!!
+            )
+        }
+    }
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -776,29 +787,17 @@ fun AirQualityScale(
                     modifier = Modifier.weight(1.5f)
                 )
                 Text(
-                    selectedPollutant?.let {
-                        PollutantIndex
-                            .getUnit(it)
-                            .getDisplayName(
-                                context,
-                                context.currentLocale,
-                                useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
-                            )
-                    } ?: stringResource(R.string.air_quality_index_short),
+                    pollutantUnitDisplayName,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1.5f)
                 )
             }
             (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds).forEachIndexed { index, startingValue ->
-                val aqi = if (selectedPollutant == null) {
-                    startingValue
-                } else {
-                    selectedPollutant.getIndex(startingValue.toDouble())
-                }
+                val (color, name, harmlessExposure) = aqiData[index]
                 val endingValue = (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds)
                     .getOrElse(index + 1) { null }
-                    ?.let { " – ${(it - 1).format(decimals = 0, locale = context.currentLocale)}" }
+                    ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
                     ?: "+"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -817,18 +816,18 @@ fun AirQualityScale(
                                 .size(dimensionResource(R.dimen.material_icon_size)),
                             painter = painterResource(R.drawable.ic_circle),
                             contentDescription = null,
-                            tint = Color(PollutantIndex.getAqiToColor(context, aqi))
+                            tint = Color(color)
                         )
                         Text(
-                            text = PollutantIndex.getAqiToName(context, aqi)!!
+                            text = name
                         )
                     }
                     Text(
-                        text = PollutantIndex.getAqiToHarmlessExposure(context, aqi)!!,
+                        text = harmlessExposure,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(
-                        text = "${startingValue.format(decimals = 0, locale = context.currentLocale)}$endingValue",
+                        text = "${startingValue.format(decimals = 0, locale = locale)}$endingValue",
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1.5f)
                     )

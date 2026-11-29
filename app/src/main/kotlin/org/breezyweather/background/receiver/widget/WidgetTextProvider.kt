@@ -22,10 +22,7 @@ import android.content.Context
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import org.breezyweather.background.receiver.launchAsyncBroadcast
 import org.breezyweather.remoteviews.presenters.TextWidgetIMP
 import org.breezyweather.sources.SourceManager
 import javax.inject.Inject
@@ -45,7 +42,6 @@ class WidgetTextProvider : AppWidgetProvider() {
     @Inject
     lateinit var sourceManager: SourceManager
 
-    @OptIn(DelicateCoroutinesApi::class)
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -53,7 +49,7 @@ class WidgetTextProvider : AppWidgetProvider() {
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         if (TextWidgetIMP.isInUse(context)) {
-            GlobalScope.launch(Dispatchers.IO) {
+            launchAsyncBroadcast {
                 val location = locationRepository.getFirstLocation(withParameters = false)
                 TextWidgetIMP.updateWidgetView(
                     context,
