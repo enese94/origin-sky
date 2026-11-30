@@ -20,15 +20,24 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
@@ -76,9 +85,9 @@ class RadarTileRepository @Inject constructor(
         try {
             val request = Request.Builder()
                 .url("https://api.rainviewer.com/public/weather-maps.json")
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", resolveUserAgent())
                 .build()
-            okHttpClient.newCall(request).execute().use { response ->
+            okHttpClient.newCall(request).await().use { response ->
                 if (!response.isSuccessful) return@withContext emptyList()
                 val body = response.body.string()
                 val parsed = json.decodeFromString<RainViewerResponse>(body)
@@ -99,6 +108,8 @@ class RadarTileRepository @Inject constructor(
                 }
                 (pastFrames + forecastFrames)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -110,9 +121,9 @@ class RadarTileRepository @Inject constructor(
             try {
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", USER_AGENT)
+                    .header("User-Agent", resolveUserAgent())
                     .build()
-                okHttpClient.newCall(request).execute().use { response ->
+                okHttpClient.newCall(request).await().use { response ->
                     if (!response.isSuccessful) return@withContext null
                     val bytes = response.body.bytes()
                     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -121,15 +132,43 @@ class RadarTileRepository @Inject constructor(
                     tileCache.put(url, bmp)
                     bmp
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 null
             }
         }
     }
 
+    fun clearCache() {
+        tileCache.evictAll()
+    }
+
     companion object {
-        private val USER_AGENT =
-            "OriginSky/${BuildConfig.VERSION_NAME} (+https://github.com/enese94/origin-sky)"
+        internal fun resolveUserAgent(): String {
+            return runCatching { BreezyWeather.instance.userAgent }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "OriginSky/${BuildConfig.VERSION_NAME} (${BuildConfig.REPORT_ISSUE})"
+        }
+
+        private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation {
+                cancel()
+            }
+            enqueue(
+                object : Callback {
+                    override fun onResponse(call: Call, response: Response) {
+                        continuation.resume(response)
+                    }
+
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isCancelled) return
+                        continuation.resumeWithException(e)
+                    }
+                }
+            )
+        }
 
         fun baseMapTileUrl(z: Int, x: Int, y: Int, darkStyle: Boolean): String {
             return "https://tile.openstreetmap.org/$z/$x/$y.png"
@@ -161,5 +200,44 @@ class RadarTileRepository @Inject constructor(
             val latRad = atan(sinh(PI * (1.0 - 2.0 * y / n)))
             return Math.toDegrees(latRad)
         }
+    }
+}
+
+internal class RadarTileLruTracker(
+    private val maxEntries: Int = MAX_UI_LOADED_TILES,
+) {
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
+
+    private val accessOrder = LinkedHashMap<String, Unit>(maxEntries + 1, 0.75f, true)
+
+    fun touch(key: String) {
+        if (accessOrder.containsKey(key)) {
+            accessOrder[key]
+        }
+    }
+
+    fun recordInsert(key: String): List<String> {
+        accessOrder[key] = Unit
+        if (accessOrder.size <= maxEntries) return emptyList()
+        val evicted = mutableListOf<String>()
+        val iterator = accessOrder.entries.iterator()
+        while (accessOrder.size > maxEntries && iterator.hasNext()) {
+            evicted.add(iterator.next().key)
+            iterator.remove()
+        }
+        return evicted
+    }
+
+    fun clear() {
+        accessOrder.clear()
+    }
+
+    val size: Int
+        get() = accessOrder.size
+
+    companion object {
+        const val MAX_UI_LOADED_TILES = 64
     }
 }

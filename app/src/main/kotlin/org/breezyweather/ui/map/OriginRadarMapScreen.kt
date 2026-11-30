@@ -66,6 +66,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -177,8 +178,16 @@ fun OriginRadarMapScreen(
     }
 
     val loadedTiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val tileLru = remember { RadarTileLruTracker() }
     val density = LocalDensity.current
     val tileSizePx = with(density) { 256.dp.toPx() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            loadedTiles.clear()
+            tileLru.clear()
+        }
+    }
 
     val activeFrame = uiState.radarFrames.getOrNull(uiState.activeFrameIndex)
 
@@ -217,26 +226,36 @@ fun OriginRadarMapScreen(
             }
         }
         urlsToLoad.distinct().forEach { url ->
-            if (!loadedTiles.containsKey(url)) {
+            if (loadedTiles.containsKey(url)) {
+                tileLru.touch(url)
+            } else {
                 launch {
                     viewModel.loadTile(url)?.let { bmp ->
                         loadedTiles[url] = bmp
+                        tileLru.recordInsert(url).forEach { evictedUrl ->
+                            loadedTiles.remove(evictedUrl)
+                        }
                     }
                 }
             }
         }
     }
 
-    val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
-    val windPhase by windAnimTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "windPhase"
-    )
+    val windPhase = if (uiState.selectedLayer == WeatherMapLayer.WIND) {
+        val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
+        val phase by windAnimTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "windPhase"
+        )
+        phase
+    } else {
+        0f
+    }
 
     OriginWeatherTheme(location = selectedLoc, darkTheme = true) {
         val colors = OriginTheme.colors
