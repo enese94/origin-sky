@@ -20,6 +20,7 @@ import android.icu.number.LocalizedNumberFormatter
 import android.icu.number.NumberFormatter
 import android.icu.number.Precision
 import android.icu.text.NumberFormat
+import org.breezyweather.unit.supportsMeasureFormat
 import org.breezyweather.unit.supportsNumberFormatter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -44,7 +45,7 @@ fun Number.format(
             .sign(if (showSign) NumberFormatter.SignDisplay.ALWAYS else NumberFormatter.SignDisplay.AUTO)
             .format(if (decimals == 0) this.toDouble().roundToInt() else this)
             .toString()
-    } else if (useNumberFormat && !showSign) {
+    } else if (supportsMeasureFormat() && useNumberFormat && !showSign) {
         // showSign not supported by NumberFormat, skip
         NumberFormat.getNumberInstance(locale)
             .apply { maximumFractionDigits = decimals }

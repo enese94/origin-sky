@@ -25,6 +25,9 @@ import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import org.breezyweather.unit.formatting.formatWithMeasureFormat
 import org.breezyweather.unit.formatting.formatWithNumberFormatter
+import org.breezyweather.unit.supportsMeasureFormat
+import org.breezyweather.unit.supportsMeasureFormatPerUnit
+import org.breezyweather.unit.supportsNumberFormatter
 import java.util.Locale
 
 interface WeatherUnit {
@@ -165,7 +168,11 @@ interface WeatherUnit {
                 )
             }
 
-            if (!showSign && (getPerMeasureUnit() == null || supportsMeasureFormatPerUnit())) {
+            if (supportsMeasureFormat() &&
+                useMeasureFormat &&
+                !showSign &&
+                (getPerMeasureUnit() == null || supportsMeasureFormatPerUnit())
+            ) {
                 return getMeasureUnit()!!.formatWithMeasureFormat(
                     locale = locale,
                     value = value,

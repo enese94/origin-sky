@@ -16,4 +16,46 @@
 
 package org.breezyweather
 
-class LocationTest
+import breezyweather.domain.location.model.Location
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.util.TimeZone
+
+class LocationTest {
+
+    @Test
+    fun `formattedId returns CURRENT_POSITION_ID for current position and coordinates with source otherwise`() {
+        val current = Location(
+            latitude = 38.7223,
+            longitude = -9.1393,
+            forecastSource = "openmeteo",
+            isCurrentPosition = true
+        )
+        assertEquals(Location.CURRENT_POSITION_ID, current.formattedId)
+
+        val fixed = Location(
+            latitude = 38.7223,
+            longitude = -9.1393,
+            forecastSource = "openmeteo",
+            isCurrentPosition = false
+        )
+        assertEquals("38.722300&-9.139300&openmeteo", fixed.formattedId)
+    }
+
+    @Test
+    fun `isUsable and isTimeZoneInvalid reflect coordinates and timezone state`() {
+        val zeroCoords = Location()
+        assertFalse(zeroCoords.isUsable)
+        assertTrue(zeroCoords.isTimeZoneInvalid)
+
+        val lisbon = Location(
+            latitude = 38.7223,
+            longitude = -9.1393,
+            timeZone = TimeZone.getTimeZone("Europe/Lisbon")
+        )
+        assertTrue(lisbon.isUsable)
+        assertFalse(lisbon.isTimeZoneInvalid)
+    }
+}

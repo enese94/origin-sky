@@ -16,7 +16,9 @@ configure<LibraryExtension> {
 
 dependencies {
     implementation(projects.weatherUnit)
+    implementation(libs.annotation.jvm)
     implementation(libs.kotlinx.serialization.json)
 
-    api(libs.sqldelight.android.paging)
+    testImplementation(libs.bundles.test)
+    testRuntimeOnly(libs.junit.platform)
 }

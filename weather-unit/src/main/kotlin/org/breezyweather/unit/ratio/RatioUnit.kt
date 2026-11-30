@@ -26,6 +26,7 @@ import org.breezyweather.unit.formatting.UnitTranslation
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import org.breezyweather.unit.formatting.formatWithNumberFormatter
+import org.breezyweather.unit.supportsMeasureFormat
 import org.breezyweather.unit.supportsMeasureUnitPercent
 import org.breezyweather.unit.supportsMeasureUnitPermille
 import org.breezyweather.unit.supportsNumberFormatter
@@ -115,7 +116,7 @@ enum class RatioUnit(
             )
         }
 
-        if (this == PERCENT && !showSign) {
+        if (this == PERCENT && supportsMeasureFormat() && useMeasureFormat && !showSign) {
             return NumberFormat.getPercentInstance(locale)
                 .apply { maximumFractionDigits = getPrecision(valueWidth) }
                 .format(if (value.toDouble() > 0) value.toDouble().div(100.0) else 0)

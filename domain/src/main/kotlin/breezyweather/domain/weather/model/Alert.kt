@@ -16,7 +16,6 @@
 
 package breezyweather.domain.weather.model
 
-import android.graphics.Color
 import androidx.annotation.ColorInt
 import breezyweather.domain.weather.reference.AlertSeverity
 import java.io.Serializable
@@ -50,11 +49,11 @@ data class Alert(
         @ColorInt
         fun colorFromSeverity(severity: AlertSeverity): Int {
             return when (severity) {
-                AlertSeverity.EXTREME -> Color.rgb(212, 45, 65)
-                AlertSeverity.SEVERE -> Color.rgb(240, 140, 17)
-                AlertSeverity.MODERATE -> Color.rgb(244, 207, 0)
-                AlertSeverity.MINOR -> Color.rgb(57, 156, 199)
-                else -> Color.rgb(130, 168, 223)
+                AlertSeverity.EXTREME -> 0xFFD42D41.toInt()
+                AlertSeverity.SEVERE -> 0xFFF08C11.toInt()
+                AlertSeverity.MODERATE -> 0xFFF4CF00.toInt()
+                AlertSeverity.MINOR -> 0xFF399CC7.toInt()
+                else -> 0xFF82A8DF.toInt()
             }
         }
     }

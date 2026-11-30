@@ -46,6 +46,9 @@ fun supportsMeasureUnitPermille() = getVersionSdkInt() >= Build.VERSION_CODES.R
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.P)
 fun supportsUnitDisplayName() = getVersionSdkInt() >= Build.VERSION_CODES.P
 
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.N)
+fun supportsMeasureFormat() = getVersionSdkInt() >= Build.VERSION_CODES.N
+
 fun getVersionSdkInt(): Int {
     return Build.VERSION.SDK_INT
 }
