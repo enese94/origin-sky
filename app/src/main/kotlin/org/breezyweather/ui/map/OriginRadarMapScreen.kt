@@ -36,16 +36,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -487,6 +491,7 @@ fun OriginRadarMapScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(top = statusTop + 8.dp, start = 16.dp, end = 16.dp)
             ) {
                 Row(
@@ -571,6 +576,7 @@ fun OriginRadarMapScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(end = 14.dp)
                     .originGlassSurface(
                         shape = RoundedCornerShape(22.dp),
@@ -585,7 +591,7 @@ fun OriginRadarMapScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.origin_radar_zoom_in),
                         tint = colors.onGlassPrimary
                     )
                 }
@@ -595,7 +601,7 @@ fun OriginRadarMapScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Remove,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.origin_radar_zoom_out),
                         tint = colors.onGlassPrimary
                     )
                 }
@@ -606,6 +612,7 @@ fun OriginRadarMapScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(bottom = navBottom + 14.dp, start = 14.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {

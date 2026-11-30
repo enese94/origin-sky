@@ -34,15 +34,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -98,6 +103,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -196,6 +205,7 @@ fun OriginTopHeaderBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(top = statusTop + 10.dp, start = 18.dp, end = 18.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -237,7 +247,7 @@ fun OriginTopHeaderBar(
         Box {
             OriginHeaderActionIcon(
                 icon = Icons.Outlined.MoreVert,
-                contentDescription = stringResource(R.string.action_settings),
+                contentDescription = stringResource(R.string.action_more),
                 onClick = { menuExpanded = true }
             )
             val menuSpec = OriginGlassSpecs.resolve(
@@ -446,13 +456,8 @@ private fun OriginHeaderActionIcon(
     val isPressed by interactionSource.collectIsPressedAsState()
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .originGlassSurface(
-                shape = CircleShape,
-                role = OriginGlassSurfaceRole.CIRCLE_BUTTON,
-                isPressed = isPressed,
-                useOverlayBackdrop = true
-            )
+            .size(48.dp)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -460,12 +465,24 @@ private fun OriginHeaderActionIcon(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = colors.onGlassPrimary,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .originGlassSurface(
+                    shape = CircleShape,
+                    role = OriginGlassSurfaceRole.CIRCLE_BUTTON,
+                    isPressed = isPressed,
+                    useOverlayBackdrop = true
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.onGlassPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -1190,10 +1207,12 @@ fun OriginFloatingBottomBar(
 ) {
     val colors = OriginTheme.colors
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val switchCityDescription = stringResource(R.string.origin_switch_city)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(bottom = navBottom + 12.dp, start = 20.dp, end = 20.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1205,41 +1224,53 @@ fun OriginFloatingBottomBar(
         )
 
         if (indicatorTotal > 1) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .originGlassSurface(
-                        shape = RoundedCornerShape(percent = 50),
-                        role = OriginGlassSurfaceRole.PILL,
-                        useOverlayBackdrop = true
-                    )
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = switchCityDescription
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onNextLocation
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (isCurrentPosition) {
-                    Icon(
-                        imageVector = Icons.Outlined.MyLocation,
-                        contentDescription = null,
-                        tint = colors.onGlassPrimary,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                val visibleDots = indicatorTotal.coerceAtMost(8)
-                val activeDot = indicatorIndex.coerceIn(0, visibleDots - 1)
-                for (i in 0 until visibleDots) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (i == activeDot) 7.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (i == activeDot) colors.onGlassPrimary else colors.onGlassMuted.copy(alpha = 0.45f)
-                            )
-                    )
+                Row(
+                    modifier = Modifier
+                        .originGlassSurface(
+                            shape = RoundedCornerShape(percent = 50),
+                            role = OriginGlassSurfaceRole.PILL,
+                            useOverlayBackdrop = true
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isCurrentPosition) {
+                        Icon(
+                            imageVector = Icons.Outlined.MyLocation,
+                            contentDescription = null,
+                            tint = colors.onGlassPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    val visibleDots = indicatorTotal.coerceAtMost(8)
+                    val activeDot = indicatorIndex.coerceIn(0, visibleDots - 1)
+                    for (i in 0 until visibleDots) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (i == activeDot) 7.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (i == activeDot) colors.onGlassPrimary else colors.onGlassMuted.copy(alpha = 0.45f)
+                                )
+                        )
+                    }
                 }
             }
         } else {
@@ -1274,17 +1305,12 @@ private fun OriginFloatingCircleButton(
 
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .originGlassSurface(
-                shape = CircleShape,
-                role = OriginGlassSurfaceRole.CIRCLE_BUTTON,
-                isPressed = isPressed,
-                useOverlayBackdrop = true
-            )
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1292,12 +1318,24 @@ private fun OriginFloatingCircleButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = colors.onGlassPrimary,
-            modifier = Modifier.size(21.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .originGlassSurface(
+                    shape = CircleShape,
+                    role = OriginGlassSurfaceRole.CIRCLE_BUTTON,
+                    isPressed = isPressed,
+                    useOverlayBackdrop = true
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.onGlassPrimary,
+                modifier = Modifier.size(21.dp)
+            )
+        }
     }
 }
 

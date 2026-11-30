@@ -264,41 +264,55 @@ fun OriginDetailBottomSheet(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .originGlassSurface(
-                                shape = CircleShape,
-                                role = OriginGlassSurfaceRole.CIRCLE_BUTTON
-                            )
+                            .size(48.dp)
+                            .clip(CircleShape)
                             .clickable { onOpenFullScreen(selectedChart, currentPage) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInFull,
-                            contentDescription = stringResource(R.string.origin_open_full_details),
-                            tint = colors.onGlassPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .originGlassSurface(
+                                    shape = CircleShape,
+                                    role = OriginGlassSurfaceRole.CIRCLE_BUTTON
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.OpenInFull,
+                                contentDescription = stringResource(R.string.origin_open_full_details),
+                                tint = colors.onGlassPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .originGlassSurface(
-                                shape = CircleShape,
-                                role = OriginGlassSurfaceRole.CIRCLE_BUTTON
-                            )
+                            .size(48.dp)
+                            .clip(CircleShape)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = colors.onGlassPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .originGlassSurface(
+                                    shape = CircleShape,
+                                    role = OriginGlassSurfaceRole.CIRCLE_BUTTON
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = colors.onGlassPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }

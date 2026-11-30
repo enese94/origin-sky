@@ -565,7 +565,7 @@ private fun OriginLiveCityCard(
                     IconButton(onClick = onMoveUp, enabled = canMoveUp) {
                         Icon(
                             imageVector = Icons.Outlined.ArrowUpward,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.origin_action_move_up),
                             tint = if (canMoveUp) scheme.onGlassPrimary else scheme.onGlassMuted.copy(alpha = 0.35f),
                             modifier = Modifier.size(19.dp)
                         )
@@ -573,7 +573,7 @@ private fun OriginLiveCityCard(
                     IconButton(onClick = onMoveDown, enabled = canMoveDown) {
                         Icon(
                             imageVector = Icons.Outlined.ArrowDownward,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.origin_action_move_down),
                             tint = if (canMoveDown) scheme.onGlassPrimary else scheme.onGlassMuted.copy(alpha = 0.35f),
                             modifier = Modifier.size(19.dp)
                         )

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -112,7 +113,7 @@ fun OriginDailySection(
                     text = dateLabel,
                     style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal),
                     color = colors.onGlassPrimary,
-                    modifier = Modifier.width(56.dp),
+                    modifier = Modifier.widthIn(min = 56.dp),
                     maxLines = 1
                 )
 
@@ -123,7 +124,7 @@ fun OriginDailySection(
                         fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal
                     ),
                     color = if (isToday) colors.onGlassPrimary else colors.onGlassMuted,
-                    modifier = Modifier.width(86.dp),
+                    modifier = Modifier.widthIn(min = 86.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -154,7 +155,7 @@ fun OriginDailySection(
                     style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal),
                     color = colors.onGlassMuted,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(34.dp)
+                    modifier = Modifier.widthIn(min = 34.dp)
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -164,7 +165,7 @@ fun OriginDailySection(
                     style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     color = colors.onGlassPrimary,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(34.dp)
+                    modifier = Modifier.widthIn(min = 34.dp)
                 )
             }
         }
@@ -174,7 +175,7 @@ fun OriginDailySection(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .width(190.dp)
+                    .widthIn(min = 190.dp)
                     .clip(RoundedCornerShape(percent = 50))
                     .background(Color(0x20FFFFFF))
                     .clickable { expanded = !expanded }

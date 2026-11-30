@@ -44,15 +44,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +99,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -146,9 +152,31 @@ import java.util.Calendar
 import java.util.Date
 import org.breezyweather.common.extensions.toCalendarWithTimeZone
 
-private sealed interface OriginHomeBlock {
+internal data class OriginHomeLayoutSpec(
+    val bentoColumns: Int,
+    val contentMaxWidthDp: Int?,
+)
+
+internal fun computeOriginHomeLayoutSpec(screenWidthDp: Int): OriginHomeLayoutSpec {
+    return when {
+        screenWidthDp >= 840 -> OriginHomeLayoutSpec(
+            bentoColumns = 4,
+            contentMaxWidthDp = 960
+        )
+        screenWidthDp >= 600 -> OriginHomeLayoutSpec(
+            bentoColumns = 3,
+            contentMaxWidthDp = 760
+        )
+        else -> OriginHomeLayoutSpec(
+            bentoColumns = 2,
+            contentMaxWidthDp = null
+        )
+    }
+}
+
+internal sealed interface OriginHomeBlock {
     data class FullWidth(val card: CardDisplay) : OriginHomeBlock
-    data class BentoPair(val left: CardDisplay, val right: CardDisplay?) : OriginHomeBlock
+    data class BentoRow(val cards: List<CardDisplay>) : OriginHomeBlock
 }
 
 @Composable
@@ -178,6 +206,10 @@ fun OriginHomeScreen(
     onOpenFullDetails: (DetailScreen, Int) -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val layoutSpec = remember(configuration.screenWidthDp) {
+        computeOriginHomeLayoutSpec(configuration.screenWidthDp)
+    }
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val settings = remember(context) { SettingsManager.getInstance(context) }
@@ -326,8 +358,8 @@ fun OriginHomeScreen(
         filterVisibleCards(withOriginDefaults, location)
     }
 
-    val homeBlocks = remember(configuredCards) {
-        groupCardsIntoBentoBlocks(configuredCards)
+    val homeBlocks = remember(configuredCards, layoutSpec.bentoColumns) {
+        groupCardsIntoBentoBlocks(configuredCards, layoutSpec.bentoColumns)
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -572,6 +604,15 @@ fun OriginHomeScreen(
                         .fillMaxSize()
                         .then(if (supportsRenderEffect) Modifier.layerBackdrop(cardsBackdrop) else Modifier)
                 ) {
+                    val adaptiveCardWidthModifier = Modifier
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .let { base ->
+                            layoutSpec.contentMaxWidthDp?.let { maxDp ->
+                                base.widthIn(max = maxDp.dp)
+                            } ?: base
+                        }
+                        .fillMaxWidth()
+
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -585,13 +626,14 @@ fun OriginHomeScreen(
                             top = topHeaderHeight,
                             bottom = navBottom + 104.dp
                         ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+
                 if (location == null || weather == null) {
                     item(key = "empty_state") {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
+                            modifier = adaptiveCardWidthModifier
                                 .padding(top = 120.dp, start = 24.dp, end = 24.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -605,22 +647,24 @@ fun OriginHomeScreen(
                     }
                 } else {
                     item(key = "hero") {
-                        OriginHeroSection(
-                            location = location,
-                            temperatureUnit = temperatureUnit,
-                            onAqiClick = {
-                                activeDetailRequest = DetailScreen.TAG_AIR_QUALITY to (weather.todayIndex ?: 0)
-                            },
-                            onHeroTempClick = {
-                                activeDetailRequest = DetailScreen.TAG_CONDITIONS to (weather.todayIndex ?: 0)
-                            }
-                        )
+                        Box(modifier = adaptiveCardWidthModifier) {
+                            OriginHeroSection(
+                                location = location,
+                                temperatureUnit = temperatureUnit,
+                                onAqiClick = {
+                                    activeDetailRequest = DetailScreen.TAG_AIR_QUALITY to (weather.todayIndex ?: 0)
+                                },
+                                onHeroTempClick = {
+                                    activeDetailRequest = DetailScreen.TAG_CONDITIONS to (weather.todayIndex ?: 0)
+                                }
+                            )
+                        }
                     }
 
                     val activeAlerts = weather.currentAlertList
                     if (activeAlerts.isNotEmpty()) {
                         item(key = "alert_banner") {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
                                 OriginAlertBannerCard(
                                     alerts = activeAlerts,
                                     location = location,
@@ -634,7 +678,7 @@ fun OriginHomeScreen(
                         when (block) {
                             is OriginHomeBlock.FullWidth -> {
                                 item(key = "full_${block.card.id}_$index") {
-                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
                                         RenderFullWidthCard(
                                             card = block.card,
                                             location = location,
@@ -648,40 +692,32 @@ fun OriginHomeScreen(
                                     }
                                 }
                             }
-                            is OriginHomeBlock.BentoPair -> {
-                                item(key = "pair_${block.left.id}_${block.right?.id ?: "none"}_$index") {
+                            is OriginHomeBlock.BentoRow -> {
+                                val rowKey = block.cards.joinToString("_") { it.id }
+                                item(key = "row_${rowKey}_$index") {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
+                                        modifier = adaptiveCardWidthModifier
                                             .height(IntrinsicSize.Max)
                                             .padding(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        RenderBentoHalfCard(
-                                            card = block.left,
-                                            location = location,
-                                            temperatureUnit = temperatureUnit,
-                                            onOpenDetail = { screen ->
-                                                activeDetailRequest = screen to (weather.todayIndex ?: 0)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                        )
-                                        if (block.right != null) {
-                                            RenderBentoHalfCard(
-                                                card = block.right,
-                                                location = location,
-                                                temperatureUnit = temperatureUnit,
-                                                onOpenDetail = { screen ->
-                                                    activeDetailRequest = screen to (weather.todayIndex ?: 0)
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxHeight()
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.weight(1f))
+                                        for (col in 0 until layoutSpec.bentoColumns) {
+                                            val card = block.cards.getOrNull(col)
+                                            if (card != null) {
+                                                RenderBentoHalfCard(
+                                                    card = card,
+                                                    location = location,
+                                                    temperatureUnit = temperatureUnit,
+                                                    onOpenDetail = { screen ->
+                                                        activeDetailRequest = screen to (weather.todayIndex ?: 0)
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight()
+                                                )
+                                            } else {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }
@@ -704,8 +740,7 @@ fun OriginHomeScreen(
                                 style = typography.captionTabular,
                                 color = colors.onGlassMuted,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
+                                modifier = adaptiveCardWidthModifier
                                     .padding(horizontal = 24.dp, vertical = 12.dp)
                             )
                         }
@@ -714,6 +749,9 @@ fun OriginHomeScreen(
             }
             } // end contentBackdrop Box
 
+                val adaptiveChromeModifier = layoutSpec.contentMaxWidthDp?.let { maxDp ->
+                    Modifier.widthIn(max = maxDp.dp)
+                } ?: Modifier
                 val topScrimBrush = remember(colors.skyTop) {
                     Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -732,7 +770,8 @@ fun OriginHomeScreen(
                             if (alpha > 0.001f) {
                                 drawRect(brush = topScrimBrush, alpha = alpha)
                             }
-                        }
+                        },
+                    contentAlignment = Alignment.TopCenter
                 ) {
                 OriginTopHeaderBar(
                     location = location,
@@ -751,7 +790,8 @@ fun OriginHomeScreen(
                     onEditLocationClick = onEditLocationClick,
                     onSettingsClick = onSettingsClick,
                     onCardDisplayClick = onCardDisplayClick,
-                    onOpenInOtherAppClick = onOpenInOtherAppClick
+                    onOpenInOtherAppClick = onOpenInOtherAppClick,
+                    modifier = adaptiveChromeModifier
                 )
             }
 
@@ -792,7 +832,7 @@ fun OriginHomeScreen(
                     onPreviousLocation = onPreviousLocation,
                     onNextLocation = onNextLocation,
                     onManageLocationsClick = onManageLocationsClick,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = adaptiveChromeModifier.align(Alignment.BottomCenter)
                 )
             }
         }
@@ -1010,28 +1050,31 @@ private fun filterVisibleCards(
     }
 }
 
-private fun groupCardsIntoBentoBlocks(cards: List<CardDisplay>): List<OriginHomeBlock> {
+internal fun groupCardsIntoBentoBlocks(
+    cards: List<CardDisplay>,
+    columns: Int = 2,
+): List<OriginHomeBlock> {
+    val maxColumns = columns.coerceAtLeast(1)
     val result = mutableListOf<OriginHomeBlock>()
-    var pendingLeft: CardDisplay? = null
+    val pending = mutableListOf<CardDisplay>()
+    fun flushPending() {
+        if (pending.isNotEmpty()) {
+            result.add(OriginHomeBlock.BentoRow(pending.toList()))
+            pending.clear()
+        }
+    }
     for (card in cards) {
         if (isFullWidthOriginCard(card)) {
-            if (pendingLeft != null) {
-                result.add(OriginHomeBlock.BentoPair(pendingLeft, null))
-                pendingLeft = null
-            }
+            flushPending()
             result.add(OriginHomeBlock.FullWidth(card))
         } else {
-            if (pendingLeft == null) {
-                pendingLeft = card
-            } else {
-                result.add(OriginHomeBlock.BentoPair(pendingLeft, card))
-                pendingLeft = null
+            pending.add(card)
+            if (pending.size == maxColumns) {
+                flushPending()
             }
         }
     }
-    if (pendingLeft != null) {
-        result.add(OriginHomeBlock.BentoPair(pendingLeft, null))
-    }
+    flushPending()
     return result
 }
 

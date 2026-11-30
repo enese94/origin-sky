@@ -723,7 +723,7 @@ fun OriginPressureCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(78.dp),
+                .heightIn(min = 78.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             val norm = ((hpa - 970f) / 75f).coerceIn(0f, 1f)

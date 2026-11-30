@@ -944,6 +944,12 @@
     <string name="origin_radar_recenter">Centrar na cidade</string>
     <string name="origin_radar_legend_light">Fraca</string>
     <string name="origin_radar_legend_heavy">Intensa</string>
+    <string name="origin_radar_zoom_in">Aproximar</string>
+    <string name="origin_radar_zoom_out">Afastar</string>
+    <string name="origin_action_move_up">Mover para cima</string>
+    <string name="origin_action_move_down">Mover para baixo</string>
+    <string name="origin_switch_city">Mudar de cidade</string>
+    <string name="origin_hourly_page_indicator">Página %1$d de %2$d da previsão horária</string>
     <string name="origin_share_sheet_title">Partilhar Postal Meteorológico</string>
     <string name="origin_share_style_atmospheric">Atmosférico</string>
     <string name="origin_share_style_glass">Cristal Vidro</string>

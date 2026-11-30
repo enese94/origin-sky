@@ -36,14 +36,18 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
@@ -63,6 +67,7 @@ import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +93,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -456,12 +465,14 @@ fun OriginHourlySection(
         Spacer(modifier = Modifier.height(10.dp))
 
         // Integrated sleek footer: mode switcher (left) · page dots (center) · List/Hours toggle (right)
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
@@ -492,11 +503,16 @@ fun OriginHourlySection(
 
             if (viewStyle == OriginHourlyViewStyle.PAGED && pages.size > 1) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     repeat(pages.size) { pageIdx ->
                         val isActive = pagerState.currentPage == pageIdx
+                        val pageDescription = stringResource(
+                            R.string.origin_hourly_page_indicator,
+                            pageIdx + 1,
+                            pages.size
+                        )
                         val dotWidth by animateDpAsState(
                             targetValue = if (isActive) 14.dp else 4.5.dp,
                             animationSpec = spring(
@@ -516,10 +532,12 @@ fun OriginHourlySection(
                         )
                         Box(
                             modifier = Modifier
-                                .width(dotWidth)
-                                .height(4.5.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
-                                .background(dotColor)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = pageDescription
+                                }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -528,16 +546,25 @@ fun OriginHourlySection(
                                             pagerState.animateScrollToPage(pageIdx)
                                         }
                                     }
-                                )
-                        )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(dotWidth)
+                                    .height(4.5.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                        }
                     }
                 }
             }
 
-            Row(
+            Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White.copy(alpha = 0.08f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -548,11 +575,17 @@ fun OriginHourlySection(
                                 OriginHourlyViewStyle.PAGED
                             }
                         }
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                 Icon(
                     imageVector = if (viewStyle == OriginHourlyViewStyle.PAGED) {
                         Icons.Outlined.FormatListBulleted
@@ -578,6 +611,7 @@ fun OriginHourlySection(
                     color = colors.onGlassSecondary,
                     maxLines = 1
                 )
+                }
             }
         }
     }
@@ -637,22 +671,29 @@ private fun HourlyModeChip(
     )
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(percent = 50))
-            .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (selected) colors.onGlassPrimary else colors.onGlassMuted,
-            modifier = Modifier.size(14.dp)
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .background(bg)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (selected) colors.onGlassPrimary else colors.onGlassMuted,
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
 
@@ -691,9 +732,9 @@ private fun HourlyPagedColumn(
 
         Spacer(modifier = Modifier.height(5.dp))
 
-        // Fixed 40dp visual slot keeps every mode aligned vertically with zero layout jump
+        // Minimum 40dp visual slot keeps every mode aligned vertically while allowing large fontScale growth
         Column(
-            modifier = Modifier.height(40.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -795,7 +836,7 @@ private fun HourlyPagedColumn(
         Spacer(modifier = Modifier.height(5.dp))
 
         Box(
-            modifier = Modifier.height(20.dp),
+            modifier = Modifier.heightIn(min = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             val bottomText = when (mode) {
@@ -851,7 +892,7 @@ private fun SunEventPagedColumn(
         Spacer(modifier = Modifier.height(5.dp))
 
         Box(
-            modifier = Modifier.height(40.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -865,7 +906,7 @@ private fun SunEventPagedColumn(
         Spacer(modifier = Modifier.height(5.dp))
 
         Box(
-            modifier = Modifier.height(20.dp),
+            modifier = Modifier.heightIn(min = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -909,7 +950,7 @@ private fun HourlyListRow(
                 fontWeight = if (item.isNow) FontWeight.Medium else FontWeight.Normal
             ),
             color = if (item.isNow) colors.onGlassPrimary else colors.onGlassMuted,
-            modifier = Modifier.width(54.dp),
+            modifier = Modifier.widthIn(min = 54.dp),
             maxLines = 1
         )
 
