@@ -1,0 +1,230 @@
+name: Origin Sky Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, test, sign, and verify APKs without publishing a GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Verify & Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate version and resolve release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not extract versionName from app/build.gradle.kts"
+            exit 1
+          fi
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            EXPECTED_VERSION="${RELEASE_TAG#v}"
+            if [ "$VERSION_NAME" != "$EXPECTED_VERSION" ]; then
+              echo "::error::Tag $RELEASE_TAG expects versionName=$EXPECTED_VERSION, but app/build.gradle.kts has versionName=$VERSION_NAME"
+              exit 1
+            fi
+            IS_DRY_RUN="false"
+          else
+            RELEASE_TAG="v${VERSION_NAME}"
+            IS_DRY_RUN="${{ inputs.dry_run }}"
+          fi
+
+          echo "Resolved RELEASE_TAG=$RELEASE_TAG (versionName=$VERSION_NAME, dry_run=$IS_DRY_RUN)"
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "version_name=$VERSION_NAME"
+            echo "is_dry_run=$IS_DRY_RUN"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Accept Android SDK licenses
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Run unit tests
+        run: |
+          ./gradlew :weather-unit:testDebugUnitTest :domain:test :maps-utils:test :app:testBasicDebugUnitTest :app:testFreenetDebugUnitTest --no-daemon
+
+      - name: Build clean Release APKs
+        run: |
+          ./gradlew assembleBasicRelease assembleFreenetRelease --no-daemon
+
+      - name: Align, sign, and verify 4 release APKs
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          ORIGIN_SKY_KEYSTORE_BASE64: ${{ secrets.ORIGIN_SKY_KEYSTORE_BASE64 }}
+          ORIGIN_SKY_KEYSTORE_PASSWORD: ${{ secrets.ORIGIN_SKY_KEYSTORE_PASSWORD }}
+          ORIGIN_SKY_KEY_ALIAS: ${{ secrets.ORIGIN_SKY_KEY_ALIAS }}
+          ORIGIN_SKY_KEY_PASSWORD: ${{ secrets.ORIGIN_SKY_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          for var_name in ORIGIN_SKY_KEYSTORE_BASE64 ORIGIN_SKY_KEYSTORE_PASSWORD ORIGIN_SKY_KEY_ALIAS ORIGIN_SKY_KEY_PASSWORD; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Missing required GitHub secret: $var_name"
+              exit 1
+            fi
+          done
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::Android SDK build-tools directory not found under ANDROID_HOME/ANDROID_SDK_ROOT"
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          if [ ! -x "$ZIPALIGN" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::zipalign or apksigner missing in $BUILD_TOOLS_DIR"
+            exit 1
+          fi
+          echo "Using build-tools from: $BUILD_TOOLS_DIR"
+
+          KEYSTORE_PATH="$RUNNER_TEMP/origin-sky-release.jks"
+          printf '%s' "$ORIGIN_SKY_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          OUT_DIR="release-artifacts"
+          mkdir -p "$OUT_DIR"
+
+          EXPECTED_CERT_SHA256="15d9e6f1dd538b775f6a822abcb4647990d41d0f356e416cb819eb58a615c2ab"
+
+          declare -a PAIRS=(
+            "app/build/outputs/apk/basic/release/app-basic-arm64-v8a-release-unsigned.apk:origin-sky-${RELEASE_TAG}-basic-arm64-v8a.apk"
+            "app/build/outputs/apk/basic/release/app-basic-universal-release-unsigned.apk:origin-sky-${RELEASE_TAG}-basic-universal.apk"
+            "app/build/outputs/apk/freenet/release/app-freenet-arm64-v8a-release-unsigned.apk:origin-sky-${RELEASE_TAG}-freenet-arm64-v8a.apk"
+            "app/build/outputs/apk/freenet/release/app-freenet-universal-release-unsigned.apk:origin-sky-${RELEASE_TAG}-freenet-universal.apk"
+          )
+
+          for pair in "${PAIRS[@]}"; do
+            SRC_APK="${pair%%:*}"
+            DEST_NAME="${pair##*:}"
+            ALIGNED_TMP="$RUNNER_TEMP/${DEST_NAME}.aligned.tmp"
+            FINAL_APK="$OUT_DIR/$DEST_NAME"
+
+            if [ ! -f "$SRC_APK" ]; then
+              echo "::error::Expected unsigned APK not found: $SRC_APK"
+              exit 1
+            fi
+
+            "$ZIPALIGN" -f -p 4 "$SRC_APK" "$ALIGNED_TMP"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias "$ORIGIN_SKY_KEY_ALIAS" \
+              --ks-pass env:ORIGIN_SKY_KEYSTORE_PASSWORD \
+              --key-pass env:ORIGIN_SKY_KEY_PASSWORD \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$FINAL_APK" \
+              "$ALIGNED_TMP"
+            rm -f "$ALIGNED_TMP"
+
+            echo "=== Verifying $FINAL_APK ==="
+            VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$FINAL_APK")"
+            echo "$VERIFY_OUT"
+
+            echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            echo "$VERIFY_OUT" | grep -qi "certificate SHA-256 digest: ${EXPECTED_CERT_SHA256}"
+          done
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/origin-sky-release.jks"
+
+      - name: Generate SHA-256 checksums and release body
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## Origin Sky ${RELEASE_TAG}
+
+          Based on Breezy Weather 6.2.3.
+
+          ### Downloads & Verification
+          - **Basic flavor** (\`origin-sky-${RELEASE_TAG}-basic-*.apk\`): includes all upstream weather sources.
+          - **Freenet flavor** (\`origin-sky-${RELEASE_TAG}-freenet-*.apk\`): includes only sources hosted on FOSS networks (built without non-free network integrations or automatic GitHub update checks).
+          - Choose \`arm64-v8a\` for modern 64-bit ARM devices (smaller download) or \`universal\` for broad architecture compatibility.
+
+          **Signing Certificate (\`CN=Origin Sky, O=enese94\`)**
+          - SHA-256: \`15:D9:E6:F1:DD:53:8B:77:5F:6A:82:2A:BC:B4:64:79:90:D4:1D:0F:35:6E:41:6C:B8:19:EB:58:A6:15:C2:AB\`
+
+          **APK Checksums (SHA-256)**
+          EOF
+
+          for apk in \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-basic-arm64-v8a.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-basic-universal.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-freenet-arm64-v8a.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-freenet-universal.apk"; do
+            HASH="$(sha256sum "$apk" | awk '{print $1}')"
+            NAME="$(basename "$apk")"
+            echo "- \`$NAME\`: \`$HASH\`" >> "$NOTES_FILE"
+          done
+
+          cat "$NOTES_FILE"
+
+      - name: Upload signed APKs as dry-run artifact
+        if: steps.meta.outputs.is_dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: origin-sky-${{ steps.meta.outputs.release_tag }}-dry-run
+          path: release-artifacts/*.apk
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.is_dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-basic-arm64-v8a.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-basic-universal.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-freenet-arm64-v8a.apk" \
+            "release-artifacts/origin-sky-${RELEASE_TAG}-freenet-universal.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Origin Sky ${RELEASE_TAG}" \
+            --generate-notes \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
