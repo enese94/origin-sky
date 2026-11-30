@@ -95,11 +95,11 @@ class MaterialWeatherView(
             get() = FRAME_RATE_HIGH
 
         companion object {
-            /** For fast moving elements, such as rain drops or volumetric glows (120 Hz capable). */
-            const val FRAME_RATE_HIGH = 120
+            /** For fast moving elements, such as rain drops or volumetric glows. */
+            const val FRAME_RATE_HIGH = 60
 
             /** For slow atmospheric drift elements, such as clouds or stars. */
-            const val FRAME_RATE_LOW = 60
+            const val FRAME_RATE_LOW = 30
         }
     }
 

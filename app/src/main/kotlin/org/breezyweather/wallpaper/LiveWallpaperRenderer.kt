@@ -239,8 +239,14 @@ internal class LiveWallpaperRenderer(
     fun release() {
         handler.post {
             applyVisibility(false)
+            if (this::choreographer.isInitialized) {
+                choreographer.removeFrameCallback(frameCallback)
+            }
             implementor = null
             background = null
+            originSkyPaint = null
+            originGlowPaint = null
+            scene = null
         }
         thread.quitSafely()
     }
@@ -257,6 +263,8 @@ internal class LiveWallpaperRenderer(
             background = ResourcesCompat.getDrawable(context.resources, newScene.backgroundId, null)?.apply {
                 setBounds(0, 0, canvasSize[0], canvasSize[1])
             }
+        }
+        if (shouldUpdateOriginSkyPaints(oldScene, newScene)) {
             updateOriginBackgroundPaints()
         }
         if (oldScene == null ||
@@ -367,6 +375,7 @@ internal class LiveWallpaperRenderer(
                 choreographer.postFrameCallback(frameCallback)
                 needsRedraw = false
             } else {
+                fastFramesUntilNanos = 0L
                 choreographer.removeFrameCallback(frameCallback)
                 displayManager?.unregisterDisplayListener(displayListener)
                 voteFrameRate(0)
@@ -497,6 +506,15 @@ internal class LiveWallpaperRenderer(
         private const val NO_FRAME_RATE_VOTE = -1
         private const val DRAW_NOW_TIMEOUT_MILLIS = 500L
         private const val GRAVITY_SAMPLING_PERIOD_US = 1_000_000 / FRAME_RATE_LOW
+
+        internal fun shouldUpdateOriginSkyPaints(
+            oldScene: Scene?,
+            newScene: Scene,
+        ): Boolean = oldScene == null ||
+            oldScene.backgroundId != newScene.backgroundId ||
+            oldScene.darkMode != newScene.darkMode ||
+            oldScene.daytime != newScene.daytime ||
+            oldScene.weatherKind != newScene.weatherKind
 
         // Degrees per millisecond. Above it, the parallax effect moves elements by about a pixel per frame or more at
         // low frame rate
