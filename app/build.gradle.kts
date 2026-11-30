@@ -474,13 +474,13 @@ dependencies {
     implementation(libs.core.splashscreen)
 
     implementation(libs.cardview)
-    implementation(libs.swiperefreshlayout)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.material.ripple)
     implementation(libs.compose.animation)
-    implementation(libs.compose.ui.tooling)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
     implementation(libs.compose.ui.util)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
@@ -499,9 +499,6 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestUtil(libs.androidx.test.orchestrator)
-
-    // preference.
-    implementation(libs.preference.ktx)
 
     // db
     implementation(libs.bundles.sqlite)
@@ -545,7 +542,6 @@ dependencies {
 
     // ui.
     implementation(libs.vico.compose.m3)
-    implementation(libs.vico.views)
     implementation(libs.kyant.backdrop)
     implementation(libs.adaptiveiconview)
     implementation(libs.activity)

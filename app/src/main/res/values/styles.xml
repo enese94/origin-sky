@@ -301,12 +301,6 @@
         <item name="android:indeterminateTint" tools:ignore="NewApi">@color/lightPrimary_5</item>
     </style>
 
-    <!-- Charts -->
-    <style name="NowcastingChart">
-        <item name="layers">column</item>
-        <item name="showBottomAxis">true</item>
-    </style>
-
     <!-- Weather blocks -->
     <style name="Weather.TextAppearance.MainBlock.NumberDigit" parent="@style/TextAppearance.Material3.DisplaySmall">
         <item name="android:textSize">45sp</item>
