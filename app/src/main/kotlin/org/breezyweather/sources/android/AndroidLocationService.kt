@@ -34,6 +34,7 @@ import org.breezyweather.common.exceptions.LocationException
 import org.breezyweather.common.source.LocationPositionWrapper
 import org.breezyweather.common.source.LocationSource
 import org.breezyweather.common.utils.helpers.LogHelper
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -44,17 +45,13 @@ class AndroidLocationService @Inject constructor() : LocationSource {
     override val id = "native"
     override val name = "Android"
 
-    private lateinit var locationManager: LocationManager
-    private lateinit var locationListener: LocationListenerCompat
-
-    private val bestProvider: String
-        get() = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
-            locationManager.allProviders.contains(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            locationManager.allProviders.contains(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            else -> LocationManager.PASSIVE_PROVIDER
-        }
+    private fun bestProvider(locationManager: LocationManager): String = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+        locationManager.allProviders.contains(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+        locationManager.allProviders.contains(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+        else -> LocationManager.PASSIVE_PROVIDER
+    }
 
     override fun requestLocation(context: Context): Observable<LocationPositionWrapper> {
         if (!hasPermissions(context)) {
@@ -62,9 +59,7 @@ class AndroidLocationService @Inject constructor() : LocationSource {
             throw LocationException()
         }
 
-        if (!this::locationManager.isInitialized) {
-            locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        }
+        val locationManager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
         if (!LocationManagerCompat.isLocationEnabled(locationManager)) {
             LogHelper.log(msg = "Location service not enabled")
@@ -82,49 +77,57 @@ class AndroidLocationService @Inject constructor() : LocationSource {
                 }
             }
 
-            locationListener = LocationListenerCompat {
-                clearLocationUpdates(locationListener)
-                val result = trySend(LocationPositionWrapper(longitude = it.longitude, latitude = it.latitude))
+            val delivered = AtomicBoolean(false)
+            lateinit var listener: LocationListenerCompat
+            listener = LocationListenerCompat { location ->
+                if (!delivered.compareAndSet(false, true)) return@LocationListenerCompat
+                clearLocationUpdates(locationManager, listener)
+                val result = trySend(LocationPositionWrapper(longitude = location.longitude, latitude = location.latitude))
                 if (!result.isSuccess) {
                     close(LocationException())
                 }
             }
 
             try {
-                LocationManagerCompat.requestLocationUpdates(
-                    locationManager,
-                    bestProvider,
-                    LocationRequestCompat.Builder(1000).apply {
-                        setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
-                    }.build(),
-                    locationListener,
-                    Looper.getMainLooper()
-                )
-            } catch (e: SecurityException) {
-                getLastKnownLocation(locationManager)?.let { cached ->
-                    send(LocationPositionWrapper(longitude = cached.longitude, latitude = cached.latitude))
-                    return@rxObservable
+                try {
+                    LocationManagerCompat.requestLocationUpdates(
+                        locationManager,
+                        bestProvider(locationManager),
+                        LocationRequestCompat.Builder(1000).apply {
+                            setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+                        }.build(),
+                        listener,
+                        Looper.getMainLooper()
+                    )
+                } catch (e: SecurityException) {
+                    getLastKnownLocation(locationManager)?.let { cached ->
+                        send(LocationPositionWrapper(longitude = cached.longitude, latitude = cached.latitude))
+                        return@rxObservable
+                    }
+                    throw e
                 }
-                throw e
-            }
-            delay(TIMEOUT_MILLIS)
+                delay(TIMEOUT_MILLIS)
 
-            // Fall back to the last known location if it failed to find the location in the given time frame
-            clearLocationUpdates(locationListener)
-            getLastKnownLocation(locationManager)?.let {
-                send(LocationPositionWrapper(longitude = it.longitude, latitude = it.latitude))
-            } ?: run {
-                // Actually it’s a timeout, but it is more reasonable to say it failed to find location
-                throw LocationException()
-            }
-        }.doOnDispose {
-            if (this::locationListener.isInitialized) {
-                clearLocationUpdates(locationListener)
+                if (!delivered.get()) {
+                    // Fall back to the last known location if it failed to find the location in the given time frame
+                    clearLocationUpdates(locationManager, listener)
+                    getLastKnownLocation(locationManager)?.let {
+                        send(LocationPositionWrapper(longitude = it.longitude, latitude = it.latitude))
+                    } ?: run {
+                        // Actually it’s a timeout, but it is more reasonable to say it failed to find location
+                        throw LocationException()
+                    }
+                }
+            } finally {
+                clearLocationUpdates(locationManager, listener)
             }
         }
     }
 
-    private fun clearLocationUpdates(listener: LocationListenerCompat) {
+    private fun clearLocationUpdates(
+        locationManager: LocationManager,
+        listener: LocationListenerCompat,
+    ) {
         locationManager.removeUpdates(listener)
     }
 

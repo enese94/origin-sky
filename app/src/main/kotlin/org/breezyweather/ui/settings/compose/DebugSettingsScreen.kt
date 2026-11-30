@@ -128,7 +128,9 @@ fun DebugSettingsScreen(
                         enabled = hasNotificationPermission,
                         isLast = true
                     ) {
-                        WeatherUpdateJob.startNow(context)
+                        scope.launch {
+                            WeatherUpdateJob.startNow(context)
+                        }
                     }
                 }
 

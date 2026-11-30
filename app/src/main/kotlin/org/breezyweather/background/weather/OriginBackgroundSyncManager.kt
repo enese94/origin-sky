@@ -87,7 +87,7 @@ object OriginBackgroundSyncManager {
         return nowMs - lastWeatherMs < intervalMs
     }
 
-    fun triggerIfStale(
+    suspend fun triggerIfStale(
         context: Context,
         hasCurrentLocation: Boolean = true,
     ) {

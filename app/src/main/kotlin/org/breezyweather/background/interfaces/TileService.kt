@@ -27,8 +27,11 @@ import androidx.annotation.RequiresApi
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.domain.location.model.isDaylight
@@ -41,13 +44,15 @@ import kotlin.coroutines.CoroutineContext
 
 /**
  * Tile service.
- * TODO: Memory leak
  */
 @AndroidEntryPoint
 class TileService : TileService(), CoroutineScope {
 
+    private val serviceJob = SupervisorJob()
+    private var refreshJob: Job? = null
+
     override val coroutineContext: CoroutineContext
-        get() = Dispatchers.Main
+        get() = serviceJob + Dispatchers.IO
 
     @Inject
     lateinit var locationRepository: LocationRepository
@@ -60,7 +65,7 @@ class TileService : TileService(), CoroutineScope {
     }
 
     override fun onTileRemoved() {
-        // do nothing.
+        refreshJob?.cancel()
     }
 
     override fun onStartListening() {
@@ -68,7 +73,12 @@ class TileService : TileService(), CoroutineScope {
     }
 
     override fun onStopListening() {
-        refreshTile(this, qsTile)
+        refreshJob?.cancel()
+    }
+
+    override fun onDestroy() {
+        serviceJob.cancel()
+        super.onDestroy()
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
@@ -88,38 +98,45 @@ class TileService : TileService(), CoroutineScope {
 
     private fun refreshTile(context: Context, tile: Tile?) {
         if (tile == null) return
-        launch {
-            val location = locationRepository.getFirstLocation(withParameters = false) ?: return@launch
-            val locationRefreshed = location.copy(
-                weather = weatherRepository.getWeatherByLocationId(
-                    location.formattedId,
-                    withDaily = true, // isDaylight
-                    withHourly = false,
-                    withMinutely = false,
-                    withAlerts = false,
-                    withNormals = false
-                )
-            )
-            locationRefreshed.weather?.current?.let { current ->
-                val settings = SettingsManager.getInstance(context)
-                tile.apply {
-                    current.weatherCode?.let {
-                        icon = ResourceHelper.getMinimalIcon(
-                            ResourcesProviderFactory.newInstance,
-                            it,
-                            locationRefreshed.isDaylight
-                        )
-                    }
-                    label = current.temperature?.temperature?.formatMeasure(
-                        context,
-                        settings.getTemperatureUnit(context)
+        refreshJob?.cancel()
+        refreshJob = launch {
+            try {
+                val location = locationRepository.getFirstLocation(withParameters = false) ?: return@launch
+                val locationRefreshed = location.copy(
+                    weather = weatherRepository.getWeatherByLocationId(
+                        location.formattedId,
+                        withDaily = true, // isDaylight
+                        withHourly = false,
+                        withMinutely = false,
+                        withAlerts = false,
+                        withNormals = false
                     )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        subtitle = current.weatherText
+                )
+                locationRefreshed.weather?.current?.let { current ->
+                    val settings = SettingsManager.getInstance(context)
+                    tile.apply {
+                        current.weatherCode?.let {
+                            icon = ResourceHelper.getMinimalIcon(
+                                ResourcesProviderFactory.newInstance,
+                                it,
+                                locationRefreshed.isDaylight
+                            )
+                        }
+                        label = current.temperature?.temperature?.formatMeasure(
+                            context,
+                            settings.getTemperatureUnit(context)
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            subtitle = current.weatherText
+                        }
+                        state = Tile.STATE_ACTIVE
                     }
-                    state = Tile.STATE_ACTIVE
+                    tile.updateTile()
                 }
-                tile.updateTile()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Ignore transient errors if tile is torn down mid-query
             }
         }
     }

@@ -550,7 +550,7 @@ class WeatherUpdateJob @AssistedInject constructor(
             }
         }
 
-        fun startNow(
+        suspend fun startNow(
             context: Context,
             location: Location? = null,
         ): Boolean {
@@ -573,7 +573,7 @@ class WeatherUpdateJob @AssistedInject constructor(
             return true
         }
 
-        fun startOpportunisticAuto(context: Context): Boolean {
+        suspend fun startOpportunisticAuto(context: Context): Boolean {
             val wm = context.workManager
             if (wm.isRunning(TAG)) {
                 return false
@@ -594,21 +594,23 @@ class WeatherUpdateJob @AssistedInject constructor(
             return true
         }
 
-        fun stop(context: Context) {
+        suspend fun stop(context: Context) {
             val wm = context.workManager
             val workQuery = WorkQuery.Builder.fromTags(listOf(TAG))
                 .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
-            wm.getWorkInfos(workQuery).get()
-                // Should only return one work but just in case
-                .forEach {
-                    wm.cancelWorkById(it.id)
+            val runningWorks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                wm.getWorkInfos(workQuery).get()
+            }
+            // Should only return one work but just in case
+            runningWorks.forEach {
+                wm.cancelWorkById(it.id)
 
-                    // Re-enqueue cancelled scheduled work
-                    if (it.tags.contains(WORK_NAME_AUTO)) {
-                        setupTask(context)
-                    }
+                // Re-enqueue cancelled scheduled work
+                if (it.tags.contains(WORK_NAME_AUTO)) {
+                    setupTask(context)
                 }
+            }
         }
     }
 }

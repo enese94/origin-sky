@@ -20,7 +20,9 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.breezyweather.common.utils.helpers.LogHelper
 
 /**
@@ -50,7 +52,7 @@ suspend fun CoroutineWorker.setForegroundSafely() {
         LogHelper.log(msg = "Not allowed to set foreground job")
     }
 }
-fun WorkManager.isRunning(tag: String): Boolean {
+suspend fun WorkManager.isRunning(tag: String): Boolean = withContext(Dispatchers.IO) {
     val list = getWorkInfosByTag(tag).get()
-    return list.any { it.state == WorkInfo.State.RUNNING }
+    list.any { it.state == WorkInfo.State.RUNNING }
 }

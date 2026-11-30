@@ -62,7 +62,9 @@ class NotificationReceiver : BroadcastReceiver() {
      * @param context context of application
      */
     private fun cancelWeatherUpdate(context: Context) {
-        WeatherUpdateJob.stop(context)
+        launchAsyncBroadcast {
+            WeatherUpdateJob.stop(context)
+        }
     }
 
     companion object {
