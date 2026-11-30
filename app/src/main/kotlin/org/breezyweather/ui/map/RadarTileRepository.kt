@@ -26,6 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.breezyweather.BuildConfig
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.PI
@@ -127,8 +128,8 @@ class RadarTileRepository @Inject constructor(
     }
 
     companion object {
-        private const val USER_AGENT =
-            "OriginSky/6.2.3 (+https://github.com/enese94/origin-sky)"
+        private val USER_AGENT =
+            "OriginSky/${BuildConfig.VERSION_NAME} (+https://github.com/enese94/origin-sky)"
 
         fun baseMapTileUrl(z: Int, x: Int, y: Int, darkStyle: Boolean): String {
             return "https://tile.openstreetmap.org/$z/$x/$y.png"
