@@ -26,7 +26,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,7 +61,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,9 +72,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -80,16 +84,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Observer
 import breezyweather.domain.location.model.Location
 import org.breezyweather.R
+import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.formatValue
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.isDarkMode
+import org.breezyweather.common.extensions.isMotionReduced
+import org.breezyweather.common.extensions.powerManager
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.domain.settings.SettingsChangedMessage
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.originos.OriginColorTokens
 import org.breezyweather.ui.theme.originos.OriginTypography
@@ -110,22 +122,72 @@ fun OriginManagementLocationList(
     onDebugLocationClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val temperatureUnit = remember(context) {
-        SettingsManager.getInstance(context).getTemperatureUnit(context)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val temperatureUnit = remember(settings, context) {
+        settings.getTemperatureUnit(context)
     }
+    var elementsAnimationEnabled by remember(settings) {
+        mutableStateOf(settings.isElementsAnimationEnabled)
+    }
+    var motionReduced by remember(context) {
+        mutableStateOf(context.isMotionReduced)
+    }
+    var powerSaveMode by remember(context) {
+        mutableStateOf(context.powerManager.isPowerSaveMode)
+    }
+
+    DisposableEffect(context, lifecycleOwner) {
+        val observer = Observer<SettingsChangedMessage> {
+            val nextAnim = settings.isElementsAnimationEnabled
+            if (elementsAnimationEnabled != nextAnim) {
+                elementsAnimationEnabled = nextAnim
+            }
+        }
+        val bus = EventBus.instance.with(SettingsChangedMessage::class.java)
+        bus.observeForever(observer)
+
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nextMotion = context.isMotionReduced
+                if (motionReduced != nextMotion) motionReduced = nextMotion
+                val nextPowerSave = context.powerManager.isPowerSaveMode
+                if (powerSaveMode != nextPowerSave) powerSaveMode = nextPowerSave
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+        onDispose {
+            bus.removeObserver(observer)
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+        }
+    }
+
     var isEditMode by rememberSaveable { mutableStateOf(false) }
 
-    // Subtle global atmospheric drift shared by all live city cards
-    val infiniteTransition = rememberInfiniteTransition(label = "cityCardsShimmer")
-    val driftPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "cityCardDrift"
+    // Subtle global atmospheric drift shared by all live city cards, gated by animation/motion settings
+    val animateCityCards = shouldAnimateCityCards(
+        isElementsAnimationEnabled = elementsAnimationEnabled,
+        isMotionReduced = motionReduced,
+        isPowerSaveMode = powerSaveMode
     )
+    val driftPhaseState: State<Float> = if (animateCityCards) {
+        val infiniteTransition = rememberInfiniteTransition(label = "cityCardsShimmer")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "cityCardDrift"
+        )
+    } else {
+        remember { mutableFloatStateOf(0.5f) }
+    }
+    val driftPhaseProvider = remember(driftPhaseState) {
+        { driftPhaseState.value }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Inline borderless OriginOS Search Bar + Edit / Debug toggles
@@ -254,7 +316,7 @@ fun OriginManagementLocationList(
                     canMoveUp = index > 0,
                     canMoveDown = index < locations.lastIndex,
                     canDelete = locations.size > 1,
-                    driftPhase = driftPhase,
+                    driftPhaseProvider = driftPhaseProvider,
                     temperatureUnit = temperatureUnit,
                     onClick = { onLocationClick(location) },
                     onMoveUp = { onSwapLocations(index, index - 1) },
@@ -275,7 +337,7 @@ private fun OriginLiveCityCard(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     canDelete: Boolean,
-    driftPhase: Float,
+    driftPhaseProvider: () -> Float,
     temperatureUnit: org.breezyweather.unit.temperature.TemperatureUnit,
     onClick: () -> Unit,
     onMoveUp: () -> Unit,
@@ -327,6 +389,10 @@ private fun OriginLiveCityCard(
     }
     val activeAlerts = weather?.currentAlertList?.size ?: 0
 
+    val selectedBorderBrush = remember(scheme.accentPrimary, scheme.accentSecondary) {
+        Brush.horizontalGradient(listOf(scheme.accentPrimary, scheme.accentSecondary))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -339,7 +405,7 @@ private fun OriginLiveCityCard(
                 if (isSelected) {
                     Modifier.border(
                         width = 1.2.dp,
-                        brush = Brush.horizontalGradient(listOf(scheme.accentPrimary, scheme.accentSecondary)),
+                        brush = selectedBorderBrush,
                         shape = shape
                     )
                 } else {
@@ -352,32 +418,40 @@ private fun OriginLiveCityCard(
                 onClick = onClick
             )
     ) {
-        // Live mini-sky atmospheric canvas
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(scheme.skyTop, scheme.skyMid, scheme.skyBottom),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, size.height)
-                )
-            )
-            val glowCenter = Offset(
-                x = size.width * (0.68f + 0.14f * driftPhase),
-                y = size.height * 0.28f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        scheme.skyHorizonGlow,
-                        Color.Transparent
-                    ),
-                    center = glowCenter,
-                    radius = size.width * 0.45f
-                ),
-                radius = size.width * 0.45f,
-                center = glowCenter
-            )
-        }
+        // Live mini-sky atmospheric canvas (gradient brushes cached, phase read only in draw pass)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val skyBrush = Brush.linearGradient(
+                        colors = listOf(scheme.skyTop, scheme.skyMid, scheme.skyBottom),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                    val glowRadius = (size.width * 0.45f).coerceAtLeast(1f)
+                    val glowBrush = Brush.radialGradient(
+                        colors = listOf(
+                            scheme.skyHorizonGlow,
+                            Color.Transparent
+                        ),
+                        center = Offset.Zero,
+                        radius = glowRadius
+                    )
+                    val glowY = size.height * 0.28f
+
+                    onDrawBehind {
+                        drawRect(brush = skyBrush)
+                        val glowX = size.width * (0.68f + 0.14f * driftPhaseProvider())
+                        translate(left = glowX, top = glowY) {
+                            drawCircle(
+                                brush = glowBrush,
+                                radius = glowRadius,
+                                center = Offset.Zero
+                            )
+                        }
+                    }
+                }
+        )
 
         Column(
             modifier = Modifier
@@ -527,3 +601,9 @@ private fun OriginLiveCityCard(
         }
     }
 }
+
+internal fun shouldAnimateCityCards(
+    isElementsAnimationEnabled: Boolean,
+    isMotionReduced: Boolean,
+    isPowerSaveMode: Boolean = false,
+): Boolean = isElementsAnimationEnabled && !isMotionReduced && !isPowerSaveMode

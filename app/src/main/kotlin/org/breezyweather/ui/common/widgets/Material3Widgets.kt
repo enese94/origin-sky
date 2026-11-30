@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.breezyweather.R
@@ -124,6 +125,7 @@ fun Material3Scaffold(
 
     val skyBackdrop = rememberLayerBackdrop()
     val overlayBackdrop = rememberLayerBackdrop()
+    val combinedOverlayBackdrop = rememberCombinedBackdrop(skyBackdrop, overlayBackdrop)
     val originColors = org.breezyweather.ui.theme.originos.OriginTheme.colors
     val backdrop = if (isOriginAtmospheric) {
         originColors.skyBackdropBrush
@@ -194,7 +196,7 @@ fun Material3Scaffold(
 
         CompositionLocalProvider(
             LocalOriginBackdrop provides skyBackdrop,
-            LocalOriginOverlayBackdrop provides overlayBackdrop
+            LocalOriginOverlayBackdrop provides combinedOverlayBackdrop
         ) {
             Scaffold(
                 modifier = modifier,
