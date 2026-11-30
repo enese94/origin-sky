@@ -131,10 +131,16 @@ class OriginClockWeatherWidgetIMP : AbstractRemoteViewsPresenter() {
                                 if (day != null) {
                                     val label = if (idx == 0) context.getString(R.string.daily_today) else day.getWeek(location, context)
                                     setTextViewText(nameId, label)
+                                    setViewVisibility(iconId, View.VISIBLE)
                                     dailyIcons.getOrNull(idx)?.let { setImageViewBitmap(iconId, it) }
                                     val hi = OriginWidgetCanvasRenderer.formatTemp(context, day.day?.temperature?.temperature, unit)
                                     val lo = OriginWidgetCanvasRenderer.formatTemp(context, day.night?.temperature?.temperature, unit)
                                     setTextViewText(hiId, "$hi/$lo")
+                                } else {
+                                    setTextViewText(nameId, "")
+                                    setImageViewBitmap(iconId, null)
+                                    setViewVisibility(iconId, View.INVISIBLE)
+                                    setTextViewText(hiId, "")
                                 }
                             }
                         }

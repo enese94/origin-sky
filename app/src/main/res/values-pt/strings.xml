@@ -884,8 +884,6 @@
     <string name="origin_wind_direction_label">Direção</string>
     <string name="origin_humidity_dew_point_desc">O ponto de orvalho é de %1$s neste momento.</string>
     <string name="origin_moon_illumination">Iluminação</string>
-    <string name="origin_moon_rise">Nascer da lua</string>
-    <string name="origin_moon_set">Pôr da lua</string>
     <string name="origin_lifestyle_title">Índices de Vida</string>
     <string name="origin_lifestyle_clothing">Vestuário</string>
     <string name="origin_lifestyle_sport">Desporto</string>
@@ -921,7 +919,6 @@
     <string name="origin_lifestyle_allergy_low">Baixo pólen no ar e boa qualidade atmosférica.</string>
     <string name="origin_lifestyle_allergy_high">Pólen ou partículas elevadas; evite exposição prolongada.</string>
     <string name="origin_map_button">Mapa Meteorológico</string>
-    <string name="origin_radar_coming_phase3">Radar e Mapa Interativo disponível na Fase 3.</string>
     <string name="origin_share_weather">Partilhar</string>
     <string name="origin_open_full_details">Abrir Ecrã Completo</string>
     <string name="origin_search_preview_loading">A carregar pré-visualização…</string>
@@ -952,7 +949,7 @@
     <string name="origin_hourly_page_indicator">Página %1$d de %2$d da previsão horária</string>
     <string name="origin_share_sheet_title">Partilhar Postal Meteorológico</string>
     <string name="origin_share_style_atmospheric">Atmosférico</string>
-    <string name="origin_share_style_glass">Cristal Vidro</string>
+    <string name="origin_share_style_glass">Vidro Cristalino</string>
     <string name="origin_share_style_editorial">Noite Editorial</string>
     <string name="origin_share_image_button">Partilhar Imagem</string>
     <string name="origin_share_text_button">Partilhar Texto</string>
@@ -984,6 +981,11 @@
     <string name="origin_uv_level_prefix">Nível</string>
     <string name="origin_widget_peak">Pico</string>
     <string name="origin_widget_uv_short">UV</string>
+    <string name="origin_widget_high_low_format">Máx.:%1$s  Mín.:%2$s</string>
+    <string name="origin_compass_north">N</string>
+    <string name="origin_compass_south">S</string>
+    <string name="origin_compass_east">E</string>
+    <string name="origin_compass_west">O</string>
 
     <!-- Intervalo de Localização & Gestão de Energia OriginOS -->
     <string name="origin_location_update_interval_title">Frequência de atualização da localização</string>
@@ -998,10 +1000,10 @@
 
     <!-- Estilo de Vidro e Desfoque OriginOS -->
     <string name="settings_appearance_glass_style_title">Estilo de vidro e desfoque</string>
-    <string name="settings_appearance_glass_style_liquid">Liquid Glass Dinâmico</string>
+    <string name="settings_appearance_glass_style_liquid">Vidro Líquido Dinâmico</string>
     <string name="settings_appearance_glass_style_liquid_summary">Rebordo especular refrativo, brilho dinâmico suave e profundidade ótica</string>
-    <string name="settings_appearance_glass_style_frosted">Frosted Glass</string>
+    <string name="settings_appearance_glass_style_frosted">Vidro Fosco</string>
     <string name="settings_appearance_glass_style_frosted_summary">Vidro fosco acetinado mais denso, difusão forte e contorno mate uniforme</string>
-    <string name="settings_appearance_glass_style_simple">Blur Simples</string>
+    <string name="settings_appearance_glass_style_simple">Desfoque Simples</string>
     <string name="settings_appearance_glass_style_simple_summary">Desfoque minimalista limpo e leve, sem brilhos nem contornos marcados</string>
 </resources>

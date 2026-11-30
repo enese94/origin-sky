@@ -71,7 +71,12 @@ class HttpModule {
     @Provides
     @Singleton
     fun provideHttpLoggingInterceptor(): HttpLoggingInterceptor {
-        return HttpLoggingInterceptor().apply {
+        val logger = HttpLoggingInterceptor.Logger { message ->
+            HttpLoggingInterceptor.Logger.DEFAULT.log(sanitizeHttpLogMessage(message))
+        }
+        return HttpLoggingInterceptor(logger).apply {
+            redactHeader("Authorization")
+            redactHeader("X-API-Key")
             level = if (BreezyWeather.instance.debugMode) {
                 HttpLoggingInterceptor.Level.BODY
             } else {
@@ -165,4 +170,13 @@ class HttpModule {
             // https://github.com/square/retrofit/blob/master/CHANGELOG.md#version-260-2019-06-05
             .addCallAdapterFactory(callAdapterFactory)
     }*/
+}
+
+private val SENSITIVE_QUERY_PARAM_REGEX = Regex(
+    pattern = "([?&]|^|\\s)(apikey|api_key|appid|key|token)=([^&\\s#]+)",
+    option = RegexOption.IGNORE_CASE
+)
+
+internal fun sanitizeHttpLogMessage(message: String): String {
+    return SENSITIVE_QUERY_PARAM_REGEX.replace(message, "$1$2=REDACTED")
 }

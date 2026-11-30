@@ -135,7 +135,8 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
             )
             val hlText = OriginWidgetCanvasRenderer.formatHighLow(context, location, unit)
             val condText = current?.weatherText.orEmpty()
-            val uvStr = current?.uV?.index?.format(decimals = 0, locale = context.currentLocale)?.let { "UV $it" }
+            val uvSource = current?.uV?.takeIf { it.index != null } ?: weather?.today?.uV
+            val uvStr = uvSource?.index?.format(decimals = 0, locale = context.currentLocale)?.let { "UV $it" }
             val windStr = current?.wind?.getShortDescription(context)
             val aqiStr = current?.airQuality?.getIndex()?.let { "AQI $it" }
             val telemetry = listOfNotNull(uvStr, windStr, aqiStr).joinToString("   ·   ")

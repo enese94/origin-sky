@@ -295,6 +295,10 @@ fun OriginWindCard(
                 val compassColor = colors.onGlassSecondary
                 val primaryColor = colors.onGlassPrimary
                 val hasWindDegree = wind.degree != null && wind.degree!! >= 0.0
+                val compassNorth = stringResource(R.string.origin_compass_north)
+                val compassSouth = stringResource(R.string.origin_compass_south)
+                val compassEast = stringResource(R.string.origin_compass_east)
+                val compassWest = stringResource(R.string.origin_compass_west)
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -351,10 +355,10 @@ fun OriginWindCard(
                                 drawPath(minorTicksPath, color = minorTickColor, style = minorStroke)
 
                                 drawContext.canvas.nativeCanvas.apply {
-                                    drawText("N", center.x, center.y - labelDist - baselineOffset, textPaint)
-                                    drawText("S", center.x, center.y + labelDist - baselineOffset, textPaint)
-                                    drawText("E", center.x + labelDist, center.y - baselineOffset, textPaint)
-                                    drawText("W", center.x - labelDist, center.y - baselineOffset, textPaint)
+                                    drawText(compassNorth, center.x, center.y - labelDist - baselineOffset, textPaint)
+                                    drawText(compassSouth, center.x, center.y + labelDist - baselineOffset, textPaint)
+                                    drawText(compassEast, center.x + labelDist, center.y - baselineOffset, textPaint)
+                                    drawText(compassWest, center.x - labelDist, center.y - baselineOffset, textPaint)
                                 }
 
                                 if (hasWindDegree) {

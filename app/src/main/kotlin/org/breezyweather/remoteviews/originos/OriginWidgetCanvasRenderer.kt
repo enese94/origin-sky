@@ -1041,7 +1041,11 @@ object OriginWidgetCanvasRenderer {
             valueWidth = UnitWidth.NARROW,
             unitWidth = UnitWidth.NARROW
         )
-        return if (hi != null && lo != null) "H:$hi  L:$lo" else ""
+        return if (hi != null && lo != null) {
+            context.getString(R.string.origin_widget_high_low_format, hi, lo)
+        } else {
+            ""
+        }
     }
 
     /**

@@ -560,8 +560,9 @@ fun OriginHeroSection(
                     onClick = onHeroTempClick
                 )
             } else if (aqiIndex != null && !aqiName.isNullOrBlank()) {
+                val aqiLabel = stringResource(R.string.air_quality_index_short)
                 OriginHeroBadgeChip(
-                    tag = "AQI $aqiIndex",
+                    tag = "$aqiLabel $aqiIndex",
                     label = aqiName,
                     underlineColor = aqiColor ?: colors.accentPrimary,
                     onClick = onAqiClick

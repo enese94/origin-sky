@@ -1385,8 +1385,6 @@
     <string name="origin_wind_direction_label">Direction</string>
     <string name="origin_humidity_dew_point_desc">The dew point is %1$s right now.</string>
     <string name="origin_moon_illumination">Illumination</string>
-    <string name="origin_moon_rise">Moonrise</string>
-    <string name="origin_moon_set">Moonset</string>
     <string name="origin_lifestyle_title">Lifestyle Indices</string>
     <string name="origin_lifestyle_clothing">Clothing</string>
     <string name="origin_lifestyle_sport">Sport</string>
@@ -1422,7 +1420,6 @@
     <string name="origin_lifestyle_allergy_low">Low airborne pollen and clean air.</string>
     <string name="origin_lifestyle_allergy_high">Elevated pollen or particulates; limit prolonged exposure.</string>
     <string name="origin_map_button">Weather Map</string>
-    <string name="origin_radar_coming_phase3">Interactive Weather Radar &amp; Map arrives in Phase 3.</string>
     <string name="origin_share_weather">Share</string>
     <string name="origin_open_full_details">Open Full View</string>
     <string name="origin_search_preview_loading">Loading weather preview…</string>
@@ -1485,6 +1482,11 @@
     <string name="origin_uv_level_prefix">Level</string>
     <string name="origin_widget_peak">Peak</string>
     <string name="origin_widget_uv_short">UV</string>
+    <string name="origin_widget_high_low_format">H:%1$s  L:%2$s</string>
+    <string name="origin_compass_north">N</string>
+    <string name="origin_compass_south">S</string>
+    <string name="origin_compass_east">E</string>
+    <string name="origin_compass_west">W</string>
 
     <!-- Location Update Interval & OriginOS Power Resilience -->
     <string name="origin_location_update_interval_title">Current location refresh interval</string>

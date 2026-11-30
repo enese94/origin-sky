@@ -52,6 +52,14 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
             0xFFA855F7.toInt()
         )
 
+        internal fun resolveOriginUvSpfText(indexValue: Double?): String = when {
+            indexValue == null -> "--"
+            indexValue < 3.0 -> "8-12"
+            indexValue < 6.0 -> "15+"
+            indexValue < 8.0 -> "30+"
+            else -> "50+"
+        }
+
         fun isEnabled(context: Context): Boolean {
             return AppWidgetManager.getInstance(context).getAppWidgetIds(
                 ComponentName(context, WidgetOriginUvProvider::class.java)
@@ -89,13 +97,7 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
                 ?.getUVColor(context)
                 ?.takeIf { (it ushr 24) >= 0x80 }
                 ?: 0xFF22C55E.toInt()
-            val spfText = when {
-                indexValue == null -> "8-12"
-                indexValue < 3.0 -> "8-12"
-                indexValue < 6.0 -> "15+"
-                indexValue < 8.0 -> "30+"
-                else -> "50+"
-            }
+            val spfText = resolveOriginUvSpfText(indexValue)
             val glassStyle = SettingsManager.getInstance(context).originGlassStyle
 
             val compactPillBitmap = OriginWidgetCanvasRenderer.renderCompactUvPillBitmap(
