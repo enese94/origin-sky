@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/src/res_fork/drawable/ic_launcher_foreground.xml" alt="Origin Sky Logo" width="120" />
+  <img src="docs/assets/origin-sky-logo.png" alt="Origin Sky Logo" width="120" />
   <h1>Origin Sky</h1>
   <p><strong>An OriginOS-inspired weather app with real GPU Liquid Glass, forked from <a href="https://github.com/breezy-weather/breezy-weather">Breezy Weather</a>.</strong></p>
 
@@ -12,6 +12,18 @@
 </div>
 
 > **Fork Notice:** **Origin Sky** (`io.github.enese94.originsky`) is an independent, unofficial fork of [breezy-weather/breezy-weather](https://github.com/breezy-weather/breezy-weather). It is not affiliated with, endorsed by, or maintained by the upstream Breezy Weather project. Please report issues with Origin Sky to this fork's issue tracker rather than upstream.
+
+---
+
+## 📸 Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/01-home.webp" alt="Home screen with Liquid Glass cards" width="210" />
+  <img src="docs/screenshots/02-bento.webp" alt="Bento weather metric cards" width="210" />
+  <img src="docs/screenshots/03-details.webp" alt="Conditions detail sheet" width="210" />
+  <img src="docs/screenshots/04-radar.webp" alt="Multi-layer weather radar map" width="210" />
+  <img src="docs/screenshots/05-settings.webp" alt="OriginOS grouped glass settings" width="210" />
+</div>
 
 ---
 
