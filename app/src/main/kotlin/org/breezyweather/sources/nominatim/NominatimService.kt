@@ -23,6 +23,11 @@ import breezyweather.domain.source.SourceContinent
 import breezyweather.domain.source.SourceFeature
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.rxjava3.core.Observable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.rx3.rxSingle
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
@@ -38,6 +43,7 @@ import org.breezyweather.domain.settings.SourceConfigStore
 import org.breezyweather.sources.nominatim.json.NominatimAddress
 import org.breezyweather.sources.nominatim.json.NominatimLocationResult
 import retrofit2.Retrofit
+import java.net.URI
 import javax.inject.Inject
 import javax.inject.Named
 
@@ -74,18 +80,27 @@ class NominatimService @Inject constructor(
             .create(NominatimApi::class.java)
     }
 
-    private val userAgent = BreezyWeather.instance.userAgent
+    private val userAgent: String
+        get() = resolveUserAgent()
+
+    private fun <T : Any> withPublicRateLimit(call: () -> Observable<T>): Observable<T> {
+        val baseUrl = instance ?: NOMINATIM_BASE_URL
+        return throttleIfPublicHost(baseUrl, sharedRateLimiter, call)
+    }
 
     override fun requestLocationSearch(
         context: Context,
         query: String,
     ): Observable<List<LocationAddressInfo>> {
-        return mApi.searchLocations(
-            acceptLanguage = context.currentLocale.toLanguageTag(),
-            userAgent = userAgent,
-            q = query,
-            limit = 20
-        ).map { results ->
+        val acceptLanguage = context.currentLocale.toLanguageTag()
+        return withPublicRateLimit {
+            mApi.searchLocations(
+                acceptLanguage = acceptLanguage,
+                userAgent = userAgent,
+                q = query,
+                limit = 20
+            )
+        }.map { results ->
             results.mapNotNull {
                 convertLocation(it)
             }
@@ -97,12 +112,15 @@ class NominatimService @Inject constructor(
         latitude: Double,
         longitude: Double,
     ): Observable<List<LocationAddressInfo>> {
-        return mApi.getReverseLocation(
-            acceptLanguage = context.currentLocale.toLanguageTag(),
-            userAgent = userAgent,
-            lat = latitude,
-            lon = longitude
-        ).map {
+        val acceptLanguage = context.currentLocale.toLanguageTag()
+        return withPublicRateLimit {
+            mApi.getReverseLocation(
+                acceptLanguage = acceptLanguage,
+                userAgent = userAgent,
+                lat = latitude,
+                lon = longitude
+            )
+        }.map {
             if (it.address?.countryCode == null || it.address.countryCode.isEmpty()) {
                 throw InvalidLocationException()
             }
@@ -264,7 +282,7 @@ class NominatimService @Inject constructor(
 
     // This source needs to know how to contact the app maintainers
     // Make sure the app was compiled with the matching property in gradle.properties if failing here
-    override val isConfigured = BuildConfig.REPORT_ISSUE.isNotEmpty() && BreezyWeather.instance.userAgent.isNotEmpty()
+    override val isConfigured = BuildConfig.REPORT_ISSUE.isNotEmpty() && resolveUserAgent().isNotEmpty()
     override val isRestricted = false
 
     private var instance: String?
@@ -303,5 +321,61 @@ class NominatimService @Inject constructor(
 
     companion object {
         private const val NOMINATIM_BASE_URL = "https://nominatim.openstreetmap.org/"
+        private const val PUBLIC_NOMINATIM_HOST = "nominatim.openstreetmap.org"
+
+        private val sharedRateLimiter = NominatimRateLimiter()
+
+        internal fun resolveUserAgent(): String {
+            return runCatching { BreezyWeather.instance.userAgent }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "OriginSky/${BuildConfig.VERSION_NAME} (${BuildConfig.REPORT_ISSUE})"
+        }
+
+        internal fun isPublicNominatimHost(baseUrl: String): Boolean {
+            return runCatching { URI(baseUrl).host }
+                .getOrNull()
+                ?.equals(PUBLIC_NOMINATIM_HOST, ignoreCase = true) == true
+        }
+
+        internal fun <T : Any> throttleIfPublicHost(
+            baseUrl: String,
+            rateLimiter: NominatimRateLimiter,
+            call: () -> Observable<T>,
+        ): Observable<T> {
+            if (!isPublicNominatimHost(baseUrl)) return call()
+            return rxSingle(Dispatchers.IO) {
+                rateLimiter.acquire()
+            }.flatMapObservable {
+                call()
+            }
+        }
+    }
+}
+
+internal class NominatimRateLimiter(
+    private val minIntervalMs: Long = MIN_REQUEST_INTERVAL_MS,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
+) {
+    private val mutex = Mutex()
+    private var lastRequestMs: Long = Long.MIN_VALUE
+
+    suspend fun acquire() {
+        mutex.withLock {
+            val now = nowMs()
+            if (lastRequestMs != Long.MIN_VALUE) {
+                val elapsed = now - lastRequestMs
+                val remaining = minIntervalMs - elapsed
+                if (remaining > 0L) {
+                    delayFn(remaining)
+                }
+            }
+            lastRequestMs = nowMs()
+        }
+    }
+
+    companion object {
+        const val MIN_REQUEST_INTERVAL_MS = 1_000L
     }
 }
