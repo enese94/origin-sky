@@ -25,7 +25,7 @@ configure<ApplicationExtension> {
     defaultConfig {
         applicationId = "io.github.enese94.originsky"
         versionCode = 60203
-        versionName = "6.2.3"
+        versionName = "6.2.3-origin1"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getGitSha()}\"")
