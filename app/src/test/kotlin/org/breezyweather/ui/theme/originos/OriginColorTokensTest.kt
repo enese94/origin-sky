@@ -16,11 +16,15 @@
 
 package org.breezyweather.ui.theme.originos
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import breezyweather.domain.weather.reference.WeatherCode
 import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import org.breezyweather.ui.theme.WeatherViewController
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.OriginAtmosphericPalette
 import org.junit.jupiter.api.Test
 
 class OriginColorTokensTest {
@@ -50,6 +54,24 @@ class OriginColorTokensTest {
                 val scheme = OriginColorTokens.fromWeather(code, isDaylight = daylight, isDarkMode = true)
                 (scheme.accentPrimary.toArgb() in forbiddenArgb) shouldNotBe true
                 (scheme.accentSecondary.toArgb() in forbiddenArgb) shouldNotBe true
+            }
+        }
+    }
+
+    @Test
+    fun colorTokensShareSkySpecsFromOriginAtmosphericPalette() {
+        for (code in WeatherCode.entries) {
+            for (daylight in listOf(true, false)) {
+                val kind = WeatherViewController.getWeatherKind(code)
+                val spec = OriginAtmosphericPalette.getSpec(kind, daylight)
+                val scheme = OriginColorTokens.fromWeather(code, isDaylight = daylight)
+
+                scheme.skyTop shouldBe Color(spec.skyTop)
+                scheme.skyMid shouldBe Color(spec.skyMid)
+                scheme.skyBottom shouldBe Color(spec.skyBottom)
+                scheme.skyHorizonGlow shouldBe Color(spec.horizonGlow)
+                scheme.accentPrimary shouldBe Color(spec.accentPrimary)
+                scheme.accentSecondary shouldBe Color(spec.accentSecondary)
             }
         }
     }

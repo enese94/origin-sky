@@ -35,6 +35,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.breezyweather.common.extensions.currentLocale
+import org.breezyweather.common.preference.EditTextPreference
 import org.breezyweather.common.preference.ListPreference
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.accu.preferences.AccuPortalPreference
@@ -74,9 +75,15 @@ class AccuServiceTest {
         return prefs
     }
 
+    private data class CapturedRequest(
+        val host: String,
+        val authorizationHeader: String?,
+        val queryApiKey: String?,
+    )
+
     private fun createService(
         initialPrefs: Map<String, String?>,
-        requestedHosts: MutableList<String> = mutableListOf(),
+        capturedRequests: MutableList<CapturedRequest> = mutableListOf(),
     ): Pair<Context, AccuService> {
         val prefs = createInMemoryPrefs(initialPrefs)
         val context = mockk<Context>(relaxed = true)
@@ -98,7 +105,13 @@ class AccuServiceTest {
         val okHttp = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
-                requestedHosts.add(req.url.host)
+                capturedRequests.add(
+                    CapturedRequest(
+                        host = req.url.host,
+                        authorizationHeader = req.header("Authorization"),
+                        queryApiKey = req.url.queryParameter("apikey")
+                    )
+                )
                 val body = when {
                     req.url.encodedPath.contains("/forecasts/v1/daily/") -> """{"DailyForecasts":[]}"""
                     else -> "[]"
@@ -183,10 +196,10 @@ class AccuServiceTest {
 
     @Test
     fun requestWeatherWithZpkaKeyIgnoresUnsupportedEnterpriseFeaturesWithoutError() {
-        val requestedHosts = mutableListOf<String>()
+        val capturedRequests = mutableListOf<CapturedRequest>()
         val (context, service) = createService(
-            initialPrefs = mapOf("apikey" to "zpka_test_developer_key_12345"),
-            requestedHosts = requestedHosts
+            initialPrefs = mapOf("apikey" to "  zpka_test_developer_key_12345 \n"),
+            capturedRequests = capturedRequests
         )
 
         val lisbonWithAccuKey = Location(
@@ -214,6 +227,50 @@ class AccuServiceTest {
         wrapper.airQuality shouldBe null
         wrapper.minutelyForecast shouldBe null
         wrapper.normals shouldBe null
-        requestedHosts.distinct() shouldBe listOf("dataservice.accuweather.com")
+        capturedRequests.map { it.host }.distinct() shouldBe listOf("dataservice.accuweather.com")
+        capturedRequests.all { it.authorizationHeader == "Bearer zpka_test_developer_key_12345" } shouldBe true
+        capturedRequests.all { it.queryApiKey == null } shouldBe true
+    }
+
+    @Test
+    fun apiKeySetterTrimsWhitespaceAndAutoSelectsDeveloperPortalForZpka() {
+        val capturedRequests = mutableListOf<CapturedRequest>()
+        val (context, service) = createService(
+            initialPrefs = mapOf(
+                "apikey" to "classic_enterprise_key",
+                "portal" to "enterprise"
+            ),
+            capturedRequests = capturedRequests
+        )
+
+        val apiKeyPref = service.getPreferences(context)[1] as EditTextPreference
+        apiKeyPref.onValueChanged(" \t zpka_trimmed_dev_key_999 \n ")
+
+        val updatedPortalPref = service.getPreferences(context).first() as ListPreference
+        val updatedApiKeyPref = service.getPreferences(context)[1] as EditTextPreference
+        updatedPortalPref.selectedKey shouldBe AccuPortalPreference.DEVELOPER.id
+        updatedApiKeyPref.content shouldBe "zpka_trimmed_dev_key_999"
+
+        service.requestLocationSearch(context, "Lisbon").blockingFirst()
+        capturedRequests.single().host shouldBe "dataservice.accuweather.com"
+        capturedRequests.single().authorizationHeader shouldBe "Bearer zpka_trimmed_dev_key_999"
+        capturedRequests.single().queryApiKey shouldBe null
+    }
+
+    @Test
+    fun enterprisePortalSendsApiKeyAsQueryParameterWithoutBearerHeader() {
+        val capturedRequests = mutableListOf<CapturedRequest>()
+        val (context, service) = createService(
+            initialPrefs = mapOf(
+                "apikey" to "  classic_enterprise_key_123  ",
+                "portal" to "enterprise"
+            ),
+            capturedRequests = capturedRequests
+        )
+
+        service.requestLocationSearch(context, "Lisbon").blockingFirst()
+        capturedRequests.single().host shouldBe "api.accuweather.com"
+        capturedRequests.single().authorizationHeader shouldBe null
+        capturedRequests.single().queryApiKey shouldBe "classic_enterprise_key_123"
     }
 }
