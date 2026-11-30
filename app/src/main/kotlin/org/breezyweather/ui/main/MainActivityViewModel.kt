@@ -29,8 +29,11 @@ import breezyweather.domain.location.model.Location
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.model.LatLng
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
@@ -114,15 +117,16 @@ class MainActivityViewModel @Inject constructor(
 
     private val _initCompleted = MutableStateFlow(false)
     val initCompleted = _initCompleted.asStateFlow()
+    private val _isInitialLocationsLoaded = MutableStateFlow(false)
+    val isInitialLocationsLoaded = _isInitialLocationsLoaded.asStateFlow()
     private var updating = false
+    private var initJob: Job? = null
 
     // life cycle.
     fun init(formattedId: String? = null) {
         onCleared()
-
-        // init live data.
-        // TODO: Not doing that causes blinking, to be investigated
-        runBlocking {
+        initJob?.cancel()
+        initJob = viewModelScope.launch(Dispatchers.IO) {
             val validList = initLocations()
 
             val requestedId = formattedId ?: savedStateHandle.get<String>(KEY_FORMATTED_ID)
@@ -130,9 +134,9 @@ class MainActivityViewModel @Inject constructor(
                 validList.firstOrNull { item -> item.formattedId == targetId }
             } ?: validList.getOrNull(0)
 
-            current?.let {
-                _currentLocation.value = DayNightLocation(location = it)
+            _currentLocation.value = current?.let {
                 savedStateHandle[KEY_FORMATTED_ID] = it.formattedId
+                DayNightLocation(location = it)
             }
             _validLocationList.value = validList
             postUpdate(validList)
@@ -144,9 +148,10 @@ class MainActivityViewModel @Inject constructor(
             )
 
             locationPermissionsRequest.value = null
-            snackbarError.setValue(emptyList())
+            snackbarError.postValue(emptyList())
 
             _initCompleted.value = true
+            _isInitialLocationsLoaded.value = true
         }
     }
 

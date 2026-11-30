@@ -71,6 +71,7 @@ import breezyweather.domain.location.model.Location
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
@@ -251,6 +252,9 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition {
+            !::viewModel.isInitialized || !viewModel.isInitialLocationsLoaded.value
+        }
         splashScreen.setOnExitAnimationListener { splashScreenView ->
             val fadeOut = ObjectAnimator.ofFloat(splashScreenView.view, View.ALPHA, 1f, 0f).apply {
                 duration = 260L
@@ -290,13 +294,23 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
         initModel(savedInstanceState == null)
         initView()
 
-        if (viewModel.validLocationList.value.isEmpty()) {
-            setManagementFragmentVisibility(true)
-        } else if (viewModel.validLocationList.value.size == 1 && isLandscape && isDrawerLayoutVisible) {
-            setManagementFragmentVisibility(false)
-        }
+        lifecycleScope.launch {
+            viewModel.isInitialLocationsLoaded.first { it }
+            if (!BreezyWeather.instance.isImpersonatingBreezyWeather) {
+                if (viewModel.validLocationList.value.isEmpty()) {
+                    setManagementFragmentVisibility(true)
+                } else if (viewModel.validLocationList.value.size == 1 && isLandscape && isDrawerLayoutVisible) {
+                    setManagementFragmentVisibility(false)
+                }
+            }
 
-        consumeIntentAction(intent)
+            consumeIntentAction(this@MainActivity.intent)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                !BreezyWeather.instance.isImpersonatingBreezyWeather
+            ) {
+                viewModel.checkToUpdate()
+            }
+        }
 
         EventBus.instance
             .with(Location::class.java)
@@ -341,7 +355,9 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
             LicenseComplianceDialog.show(this)
         } else {
             WeatherUpdateJob.setupTask(this)
-            viewModel.checkToUpdate()
+            if (viewModel.isInitialLocationsLoaded.value) {
+                viewModel.checkToUpdate()
+            }
         }
 
         binding.root.doOnApplyWindowInsets { view, _ ->
