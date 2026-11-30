@@ -10,6 +10,7 @@ import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.provideDelegate
 import org.gradle.kotlin.dsl.the
 import org.gradle.kotlin.dsl.withType
+import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 val Project.libs get() = the<LibrariesForLibs>()
@@ -77,6 +78,12 @@ internal fun Project.configureCompose() {
         buildFeatures {
             compose = true
         }
+    }
+
+    extensions.getByType(ComposeCompilerGradlePluginExtension::class).apply {
+        stabilityConfigurationFiles.add(
+            rootProject.layout.projectDirectory.file("compose_compiler_config.conf")
+        )
     }
 }
 

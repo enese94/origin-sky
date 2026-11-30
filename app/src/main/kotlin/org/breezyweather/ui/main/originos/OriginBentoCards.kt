@@ -49,11 +49,15 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,7 +75,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import breezyweather.domain.location.model.Location
+import kotlinx.coroutines.delay
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
@@ -286,84 +294,95 @@ fun OriginWindCard(
             ) {
                 val compassColor = colors.onGlassSecondary
                 val primaryColor = colors.onGlassPrimary
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                    val radius = size.minDimension * 0.46f
+                val hasWindDegree = wind.degree != null && wind.degree!! >= 0.0
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawWithCache {
+                            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                            val radius = size.minDimension * 0.46f
 
-                    // Outer dotted ticks matching vivo OriginOS wind compass
-                    for (deg in 0 until 360 step 6) {
-                        val rad = (deg - 90.0) * PI / 180.0
-                        val inner = if (deg % 90 == 0) radius - 5.dp.toPx() else radius - 3.dp.toPx()
-                        val start = Offset(
-                            center.x + (inner * cos(rad)).toFloat(),
-                            center.y + (inner * sin(rad)).toFloat()
-                        )
-                        val end = Offset(
-                            center.x + (radius * cos(rad)).toFloat(),
-                            center.y + (radius * sin(rad)).toFloat()
-                        )
-                        drawLine(
-                            color = if (deg % 90 == 0) {
-                                primaryColor.copy(alpha = 0.65f)
-                            } else {
-                                compassColor.copy(alpha = 0.34f)
-                            },
-                            start = start,
-                            end = end,
-                            strokeWidth = if (deg % 90 == 0) 1.4.dp.toPx() else 0.9.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
+                            val majorTicksPath = Path()
+                            val minorTicksPath = Path()
+                            for (deg in 0 until 360 step 6) {
+                                val rad = (deg - 90.0) * PI / 180.0
+                                val isMajor = deg % 90 == 0
+                                val inner = if (isMajor) radius - 5.dp.toPx() else radius - 3.dp.toPx()
+                                val sx = center.x + (inner * cos(rad)).toFloat()
+                                val sy = center.y + (inner * sin(rad)).toFloat()
+                                val ex = center.x + (radius * cos(rad)).toFloat()
+                                val ey = center.y + (radius * sin(rad)).toFloat()
+                                val targetPath = if (isMajor) majorTicksPath else minorTicksPath
+                                targetPath.moveTo(sx, sy)
+                                targetPath.lineTo(ex, ey)
+                            }
+                            val majorStroke = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                            val minorStroke = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round)
+                            val majorTickColor = primaryColor.copy(alpha = 0.65f)
+                            val minorTickColor = compassColor.copy(alpha = 0.34f)
 
-                    // Cardinal letters
-                    val textPaint = android.graphics.Paint().apply {
-                        isAntiAlias = true
-                        color = android.graphics.Color.argb(225, 248, 250, 252)
-                        textSize = 11.sp.toPx()
-                        textAlign = android.graphics.Paint.Align.CENTER
-                        isFakeBoldText = true
-                    }
-                    val labelDist = radius - 14.dp.toPx()
-                    drawContext.canvas.nativeCanvas.apply {
-                        val baselineOffset = (textPaint.descent() + textPaint.ascent()) / 2f
-                        drawText("N", center.x, center.y - labelDist - baselineOffset, textPaint)
-                        drawText("S", center.x, center.y + labelDist - baselineOffset, textPaint)
-                        drawText("E", center.x + labelDist, center.y - baselineOffset, textPaint)
-                        drawText("W", center.x - labelDist, center.y - baselineOffset, textPaint)
-                    }
+                            val textPaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = android.graphics.Color.argb(225, 248, 250, 252)
+                                textSize = 11.sp.toPx()
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isFakeBoldText = true
+                            }
+                            val labelDist = radius - 14.dp.toPx()
+                            val baselineOffset = (textPaint.descent() + textPaint.ascent()) / 2f
 
-                    // Wind direction arrow passing across the dial
-                    if (wind.degree != null && wind.degree!! >= 0.0) {
-                        rotate(degrees = animatedDegree, pivot = center) {
-                            drawLine(
-                                color = primaryColor.copy(alpha = 0.72f),
-                                start = Offset(center.x, center.y + radius * 0.80f),
-                                end = Offset(center.x, center.y - radius * 0.76f),
-                                strokeWidth = 1.6.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+                            val arrowStart = Offset(center.x, center.y + radius * 0.80f)
+                            val arrowEnd = Offset(center.x, center.y - radius * 0.76f)
+                            val arrowStrokeWidth = 1.6.dp.toPx()
+                            val arrowTailRadius = 2.6.dp.toPx()
                             val arrowHead = Path().apply {
                                 moveTo(center.x, center.y - radius * 0.90f)
                                 lineTo(center.x - 4.2.dp.toPx(), center.y - radius * 0.66f)
                                 lineTo(center.x + 4.2.dp.toPx(), center.y - radius * 0.66f)
                                 close()
                             }
-                            drawPath(arrowHead, color = primaryColor)
-                            drawCircle(
-                                color = primaryColor.copy(alpha = 0.85f),
-                                radius = 2.6.dp.toPx(),
-                                center = Offset(center.x, center.y + radius * 0.80f)
-                            )
-                        }
-                    }
+                            val arrowLineColor = primaryColor.copy(alpha = 0.72f)
+                            val arrowTailColor = primaryColor.copy(alpha = 0.85f)
+                            val hubRadius = 22.dp.toPx()
+                            val hubColor = Color(0x4694A3B8)
 
-                    // Translucent center Beaufort hub
-                    drawCircle(
-                        color = Color(0x4694A3B8),
-                        radius = 22.dp.toPx(),
-                        center = center
-                    )
-                }
+                            onDrawBehind {
+                                drawPath(majorTicksPath, color = majorTickColor, style = majorStroke)
+                                drawPath(minorTicksPath, color = minorTickColor, style = minorStroke)
+
+                                drawContext.canvas.nativeCanvas.apply {
+                                    drawText("N", center.x, center.y - labelDist - baselineOffset, textPaint)
+                                    drawText("S", center.x, center.y + labelDist - baselineOffset, textPaint)
+                                    drawText("E", center.x + labelDist, center.y - baselineOffset, textPaint)
+                                    drawText("W", center.x - labelDist, center.y - baselineOffset, textPaint)
+                                }
+
+                                if (hasWindDegree) {
+                                    rotate(degrees = animatedDegree, pivot = center) {
+                                        drawLine(
+                                            color = arrowLineColor,
+                                            start = arrowStart,
+                                            end = arrowEnd,
+                                            strokeWidth = arrowStrokeWidth,
+                                            cap = StrokeCap.Round
+                                        )
+                                        drawPath(arrowHead, color = primaryColor)
+                                        drawCircle(
+                                            color = arrowTailColor,
+                                            radius = arrowTailRadius,
+                                            center = arrowStart
+                                        )
+                                    }
+                                }
+
+                                drawCircle(
+                                    color = hubColor,
+                                    radius = hubRadius,
+                                    center = center
+                                )
+                            }
+                        }
+                )
 
                 Text(
                     text = beaufortText,
@@ -947,83 +966,79 @@ fun OriginSunCard(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Canvas(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(78.dp)
-        ) {
-            val leftPad = 14.dp.toPx()
-            val rightPad = size.width - 14.dp.toPx()
-            val bottomY = size.height - 6.dp.toPx()
-            val peakHeight = size.height * 0.72f
-            val steps = 48
+                .drawWithCache {
+                    val leftPad = 14.dp.toPx()
+                    val rightPad = size.width - 14.dp.toPx()
+                    val bottomY = size.height - 6.dp.toPx()
+                    val peakHeight = size.height * 0.72f
+                    val steps = 48
 
-            fun curveY(t: Float): Float {
-                val bell = 0.5f * (1f - cos(2.0 * PI * t).toFloat())
-                return bottomY - peakHeight * bell
-            }
+                    fun curveY(t: Float): Float {
+                        val bell = 0.5f * (1f - cos(2.0 * PI * t).toFloat())
+                        return bottomY - peakHeight * bell
+                    }
 
-            val fullPath = Path().apply {
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    val x = leftPad + (rightPad - leftPad) * t
-                    val y = curveY(t)
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    val fullPath = Path().apply {
+                        for (i in 0..steps) {
+                            val t = i.toFloat() / steps
+                            val x = leftPad + (rightPad - leftPad) * t
+                            val y = curveY(t)
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                    }
+                    val fullStroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    val fullTrackColor = Color.White.copy(alpha = 0.14f)
+
+                    val litSteps = (orbProgress * steps).roundToInt().coerceIn(1, steps)
+                    val litPath = Path().apply {
+                        for (i in 0..litSteps) {
+                            val t = i.toFloat() / steps
+                            val x = leftPad + (rightPad - leftPad) * t
+                            val y = curveY(t)
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                    }
+                    val litStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                    val litTrackColor = Color.White.copy(alpha = 0.34f)
+
+                    val orbCenter = Offset(
+                        leftPad + (rightPad - leftPad) * orbProgress,
+                        curveY(orbProgress)
+                    )
+                    val outerOrbRadius = 9.5.dp.toPx()
+                    val outerOrbBgColor = Color(0xFF334155)
+                    val outerOrbBorderColor = Color.White.copy(alpha = 0.65f)
+                    val outerOrbBorderStroke = Stroke(width = 1.dp.toPx())
+                    val sunCoreRadius = 4.6.dp.toPx()
+                    val sunCoreColor = Color(0xFFFEF08A)
+                    val moonCoreRadius = 4.2.dp.toPx()
+                    val moonCoreColor = Color(0xFFF8FAFC)
+                    val moonCutoutRadius = 3.6.dp.toPx()
+                    val moonCutoutCenter = Offset(orbCenter.x + 2.2.dp.toPx(), orbCenter.y - 1.2.dp.toPx())
+
+                    onDrawBehind {
+                        drawPath(path = fullPath, color = fullTrackColor, style = fullStroke)
+                        drawPath(path = litPath, color = litTrackColor, style = litStroke)
+                        drawCircle(color = outerOrbBgColor, radius = outerOrbRadius, center = orbCenter)
+                        drawCircle(
+                            color = outerOrbBorderColor,
+                            radius = outerOrbRadius,
+                            center = orbCenter,
+                            style = outerOrbBorderStroke
+                        )
+                        if (isDaylight) {
+                            drawCircle(color = sunCoreColor, radius = sunCoreRadius, center = orbCenter)
+                        } else {
+                            drawCircle(color = moonCoreColor, radius = moonCoreRadius, center = orbCenter)
+                            drawCircle(color = outerOrbBgColor, radius = moonCutoutRadius, center = moonCutoutCenter)
+                        }
+                    }
                 }
-            }
-            drawPath(
-                path = fullPath,
-                color = Color.White.copy(alpha = 0.14f),
-                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            val litSteps = (orbProgress * steps).roundToInt().coerceIn(1, steps)
-            val litPath = Path().apply {
-                for (i in 0..litSteps) {
-                    val t = i.toFloat() / steps
-                    val x = leftPad + (rightPad - leftPad) * t
-                    val y = curveY(t)
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
-                }
-            }
-            drawPath(
-                path = litPath,
-                color = Color.White.copy(alpha = 0.34f),
-                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            val orbX = leftPad + (rightPad - leftPad) * orbProgress
-            val orbY = curveY(orbProgress)
-            drawCircle(
-                color = Color(0xFF334155),
-                radius = 9.5.dp.toPx(),
-                center = Offset(orbX, orbY)
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.65f),
-                radius = 9.5.dp.toPx(),
-                center = Offset(orbX, orbY),
-                style = Stroke(width = 1.dp.toPx())
-            )
-            if (isDaylight) {
-                drawCircle(
-                    color = Color(0xFFFEF08A),
-                    radius = 4.6.dp.toPx(),
-                    center = Offset(orbX, orbY)
-                )
-            } else {
-                drawCircle(
-                    color = Color(0xFFF8FAFC),
-                    radius = 4.2.dp.toPx(),
-                    center = Offset(orbX, orbY)
-                )
-                drawCircle(
-                    color = Color(0xFF334155),
-                    radius = 3.6.dp.toPx(),
-                    center = Offset(orbX + 2.2.dp.toPx(), orbY - 1.2.dp.toPx())
-                )
-            }
-        }
+        )
         HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.14f))
         Spacer(modifier = Modifier.height(10.dp))
         Row(
@@ -1310,7 +1325,18 @@ fun OriginClockCard(
 ) {
     val locale = currentLocale()
     val is12Hour = is12Hour()
-    val now = remember(location.formattedId) { Date() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var now by remember(location.formattedId) { mutableStateOf(Date()) }
+    LaunchedEffect(lifecycleOwner, location.formattedId) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = Date()
+                val currentMs = System.currentTimeMillis()
+                val delayToNextMinute = 60_000L - (currentMs % 60_000L)
+                delay(delayToNextMinute.coerceAtLeast(250L))
+            }
+        }
+    }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
 

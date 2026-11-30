@@ -187,11 +187,23 @@ fun OriginHourlySection(
     var mode by rememberSaveable { mutableStateOf(OriginHourlyMode.CONDITIONS) }
     var viewStyle by rememberSaveable { mutableStateOf(OriginHourlyViewStyle.PAGED) }
 
-    val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val speedUnit = settings.getSpeedUnit(context)
+    val precipitationUnit = settings.getPrecipitationUnit(context)
 
     // Precompute formatted display models so paging flings allocate zero strings/formatters per frame
     val nowLabel = stringResource(R.string.origin_hourly_now)
-    val allEntries = remember(hourlyList, weather.dailyForecast, location, temperatureUnit, locale, is12Hour, nowLabel, speedUnit) {
+    val allEntries = remember(
+        hourlyList,
+        weather.dailyForecast,
+        location,
+        temperatureUnit,
+        locale,
+        is12Hour,
+        nowLabel,
+        speedUnit,
+        precipitationUnit
+    ) {
         buildTimelineItems(
             nowLabel = nowLabel,
             context = context,
@@ -200,7 +212,8 @@ fun OriginHourlySection(
             hourlyList = hourlyList,
             location = location,
             temperatureUnit = temperatureUnit,
-            speedUnit = speedUnit
+            speedUnit = speedUnit,
+            precipitationUnit = precipitationUnit
         )
     }
 
@@ -1011,6 +1024,7 @@ private fun buildTimelineItems(
     location: Location,
     temperatureUnit: TemperatureUnit,
     speedUnit: SpeedUnit,
+    precipitationUnit: PrecipitationUnit,
 ): List<HourlyTimelineItem> {
     val sunEvents = location.weather?.dailyForecast
         ?.flatMap { daily ->
@@ -1039,7 +1053,7 @@ private fun buildTimelineItems(
         val precipAmountLabel = if (precipTotal != null && precipMm > 0.05) {
             precipTotal.formatMeasure(
                 context = context,
-                unit = PrecipitationUnit.MILLIMETER,
+                unit = precipitationUnit,
                 valueWidth = UnitWidth.NARROW,
                 unitWidth = UnitWidth.SHORT
             )

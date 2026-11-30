@@ -78,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -113,6 +114,7 @@ import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.extensions.toBitmap
 import org.breezyweather.domain.location.model.getPlace
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.domain.weather.model.getColor
 import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.domain.weather.model.getLevel
@@ -133,6 +135,8 @@ import org.breezyweather.ui.theme.originos.components.OriginSectionHeader
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 import org.breezyweather.unit.formatting.UnitWidth
+import org.breezyweather.unit.precipitation.PrecipitationUnit
+import org.breezyweather.unit.precipitation.toPrecipitation
 import org.breezyweather.unit.temperature.TemperatureUnit
 import java.util.Locale
 import kotlin.math.ceil
@@ -823,32 +827,56 @@ fun OriginNowcastCard(
     if (minutely.size < 3) return
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val precipitationUnit = settings.getPrecipitationUnit(context)
 
-    val intensitiesMm = remember(minutely) {
-        minutely.map { (it.precipitationIntensity?.inMillimeters ?: 0.0).coerceAtLeast(0.0) }
+    val intensitiesInUnit = remember(minutely, precipitationUnit) {
+        minutely.map { (it.precipitationIntensity?.toDouble(precipitationUnit) ?: 0.0).coerceAtLeast(0.0) }
     }
     val peakEntry = remember(minutely) {
         minutely.maxByOrNull { it.precipitationIntensity?.inMillimeters ?: 0.0 }
     }
-    val peakMm = remember(intensitiesMm) { intensitiesMm.maxOrNull() ?: 0.0 }
-    val scaleMaxMm = remember(peakMm) {
-        when {
-            peakMm <= 1.2 -> 2.0
-            peakMm <= 3.0 -> 4.0
-            peakMm <= 6.5 -> 8.0
-            peakMm <= 10.5 -> 12.0
-            peakMm <= 16.0 -> 20.0
-            else -> ceil(peakMm / 10.0) * 10.0
-        }
+    val peakMm = remember(peakEntry) { peakEntry?.precipitationIntensity?.inMillimeters ?: 0.0 }
+    val peakInUnit = remember(intensitiesInUnit) { intensitiesInUnit.maxOrNull() ?: 0.0 }
+    val scaleMaxInUnit = remember(peakInUnit, precipitationUnit) {
+        computeNowcastScaleMax(peakInUnit, precipitationUnit)
     }
-    val peakSummary = remember(peakEntry, peakMm, locale) {
+    val peakSummary = remember(peakEntry, peakMm, peakInUnit, precipitationUnit, locale) {
         if (peakMm <= 0.05 || peakEntry == null) {
             null
         } else {
-            val formattedPeak = String.format(locale, "%.1f mm/h", peakMm)
+            val formattedPeak = precipitationUnit.formatIntensity(
+                context = context,
+                value = peakInUnit,
+                valueWidth = UnitWidth.SHORT,
+                unitWidth = UnitWidth.SHORT,
+                locale = locale,
+                useNumberFormatter = settings.useNumberFormatter,
+                useMeasureFormat = settings.useMeasureFormat
+            )
             val level = peakEntry.getLevel(context)
             if (level.isNotBlank()) "$level · $formattedPeak" else formattedPeak
         }
+    }
+    val scaleMaxLabel = remember(scaleMaxInUnit, precipitationUnit, locale) {
+        precipitationUnit.formatIntensity(
+            context = context,
+            value = scaleMaxInUnit,
+            valueWidth = UnitWidth.NARROW,
+            unitWidth = UnitWidth.SHORT,
+            locale = locale,
+            useNumberFormatter = settings.useNumberFormatter,
+            useMeasureFormat = settings.useMeasureFormat
+        )
+    }
+    val scaleMidLabel = remember(scaleMaxInUnit, precipitationUnit, locale) {
+        (scaleMaxInUnit / 2.0)
+            .toPrecipitation(precipitationUnit)
+            .formatValue(
+                context = context,
+                unit = precipitationUnit,
+                width = UnitWidth.NARROW
+            )
     }
 
     val startLabel = remember(minutely, location, locale, is12Hour) {
@@ -933,147 +961,153 @@ fun OriginNowcastCard(
             verticalAlignment = Alignment.Top
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Canvas(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(chartHeight)
-                ) {
-                    val topPad = 4.dp.toPx()
-                    val bottomPad = 2.dp.toPx()
-                    val baseY = size.height - bottomPad
-                    val usableH = (baseY - topPad).coerceAtLeast(8f)
-                    val midY = topPad + usableH * 0.5f
+                        .drawWithCache {
+                            val topPad = 4.dp.toPx()
+                            val bottomPad = 2.dp.toPx()
+                            val baseY = size.height - bottomPad
+                            val usableH = (baseY - topPad).coerceAtLeast(8f)
+                            val midY = topPad + usableH * 0.5f
 
-                    val dashEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(4.dp.toPx(), 4.dp.toPx()),
-                        0f
-                    )
-                    val gridColor = colors.glassDivider.copy(alpha = 0.72f)
-
-                    // Top & Mid dashed reference scale lines
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, topPad),
-                        end = Offset(size.width, topPad),
-                        strokeWidth = 0.7.dp.toPx(),
-                        pathEffect = dashEffect
-                    )
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, midY),
-                        end = Offset(size.width, midY),
-                        strokeWidth = 0.7.dp.toPx(),
-                        pathEffect = dashEffect
-                    )
-                    // Subtle vertical center time guide
-                    drawLine(
-                        color = gridColor.copy(alpha = 0.45f),
-                        start = Offset(size.width * 0.5f, topPad),
-                        end = Offset(size.width * 0.5f, baseY),
-                        strokeWidth = 0.6.dp.toPx(),
-                        pathEffect = dashEffect
-                    )
-                    // Crisp solid baseline
-                    drawLine(
-                        color = colors.glassDivider,
-                        start = Offset(0f, baseY),
-                        end = Offset(size.width, baseY),
-                        strokeWidth = 0.9.dp.toPx()
-                    )
-
-                    val count = intensitiesMm.size
-                    if (count >= 2) {
-                        val points = ArrayList<Offset>(count)
-                        var maxPoint: Offset? = null
-                        var maxVal = 0.0
-                        for (i in 0 until count) {
-                            val v = intensitiesMm[i]
-                            val x = size.width * (i.toFloat() / (count - 1).toFloat())
-                            val frac = (v / scaleMaxMm).toFloat().coerceIn(0f, 1f)
-                            val y = baseY - usableH * frac
-                            val pt = Offset(x, y)
-                            points.add(pt)
-                            if (v > maxVal) {
-                                maxVal = v
-                                maxPoint = pt
-                            }
-                        }
-
-                        // Monotone-clamped cubic spline so zero segments stay strictly flat (no undershoot)
-                        val slopes = FloatArray(count)
-                        val secants = FloatArray(count - 1) { i ->
-                            val dx = (points[i + 1].x - points[i].x).coerceAtLeast(1e-3f)
-                            (points[i + 1].y - points[i].y) / dx
-                        }
-                        slopes[0] = secants[0]
-                        slopes[count - 1] = secants[count - 2]
-                        for (i in 1 until count - 1) {
-                            val s0 = secants[i - 1]
-                            val s1 = secants[i]
-                            slopes[i] = if (s0 * s1 <= 0f) 0f else (s0 + s1) * 0.5f
-                        }
-                        for (i in 0 until count - 1) {
-                            if (secants[i] == 0f) {
-                                slopes[i] = 0f
-                                slopes[i + 1] = 0f
-                            }
-                        }
-
-                        val linePath = Path().apply {
-                            moveTo(points.first().x, points.first().y)
-                            for (i in 0 until count - 1) {
-                                val p0 = points[i]
-                                val p1 = points[i + 1]
-                                val dx = (p1.x - p0.x) / 3f
-                                val c1y = (p0.y + slopes[i] * dx).coerceIn(topPad, baseY)
-                                val c2y = (p1.y - slopes[i + 1] * dx).coerceIn(topPad, baseY)
-                                cubicTo(p0.x + dx, c1y, p1.x - dx, c2y, p1.x, p1.y)
-                            }
-                        }
-
-                        val fillPath = Path().apply {
-                            addPath(linePath)
-                            lineTo(points.last().x, baseY)
-                            lineTo(points.first().x, baseY)
-                            close()
-                        }
-
-                        drawPath(
-                            path = fillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.accentPrimary.copy(alpha = 0.34f),
-                                    colors.accentPrimary.copy(alpha = 0.03f)
-                                ),
-                                startY = topPad,
-                                endY = baseY
+                            val dashEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(4.dp.toPx(), 4.dp.toPx()),
+                                0f
                             )
-                        )
+                            val gridColor = colors.glassDivider.copy(alpha = 0.72f)
+                            val guideColor = gridColor.copy(alpha = 0.45f)
+                            val baseLineColor = colors.glassDivider
+                            val hGridStroke = 0.7.dp.toPx()
+                            val vGuideStroke = 0.6.dp.toPx()
+                            val baseStroke = 0.9.dp.toPx()
 
-                        drawPath(
-                            path = linePath,
-                            color = colors.accentPrimary,
-                            style = Stroke(
+                            val count = intensitiesInUnit.size
+                            var linePath: Path? = null
+                            var fillPath: Path? = null
+                            var fillBrush: Brush? = null
+                            var maxPoint: Offset? = null
+                            val hasPeakHighlight = peakMm > 0.05
+
+                            if (count >= 2) {
+                                val points = ArrayList<Offset>(count)
+                                var maxVal = 0.0
+                                for (i in 0 until count) {
+                                    val v = intensitiesInUnit[i]
+                                    val x = size.width * (i.toFloat() / (count - 1).toFloat())
+                                    val frac = (v / scaleMaxInUnit).toFloat().coerceIn(0f, 1f)
+                                    val y = baseY - usableH * frac
+                                    val pt = Offset(x, y)
+                                    points.add(pt)
+                                    if (v > maxVal) {
+                                        maxVal = v
+                                        maxPoint = pt
+                                    }
+                                }
+
+                                // Monotone-clamped cubic spline so zero segments stay strictly flat (no undershoot)
+                                val slopes = FloatArray(count)
+                                val secants = FloatArray(count - 1) { i ->
+                                    val dx = (points[i + 1].x - points[i].x).coerceAtLeast(1e-3f)
+                                    (points[i + 1].y - points[i].y) / dx
+                                }
+                                slopes[0] = secants[0]
+                                slopes[count - 1] = secants[count - 2]
+                                for (i in 1 until count - 1) {
+                                    val s0 = secants[i - 1]
+                                    val s1 = secants[i]
+                                    slopes[i] = if (s0 * s1 <= 0f) 0f else (s0 + s1) * 0.5f
+                                }
+                                for (i in 0 until count - 1) {
+                                    if (secants[i] == 0f) {
+                                        slopes[i] = 0f
+                                        slopes[i + 1] = 0f
+                                    }
+                                }
+
+                                val builtLine = Path().apply {
+                                    moveTo(points.first().x, points.first().y)
+                                    for (i in 0 until count - 1) {
+                                        val p0 = points[i]
+                                        val p1 = points[i + 1]
+                                        val dx = (p1.x - p0.x) / 3f
+                                        val c1y = (p0.y + slopes[i] * dx).coerceIn(topPad, baseY)
+                                        val c2y = (p1.y - slopes[i + 1] * dx).coerceIn(topPad, baseY)
+                                        cubicTo(p0.x + dx, c1y, p1.x - dx, c2y, p1.x, p1.y)
+                                    }
+                                }
+                                linePath = builtLine
+                                fillPath = Path().apply {
+                                    addPath(builtLine)
+                                    lineTo(points.last().x, baseY)
+                                    lineTo(points.first().x, baseY)
+                                    close()
+                                }
+                                fillBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.accentPrimary.copy(alpha = 0.34f),
+                                        colors.accentPrimary.copy(alpha = 0.03f)
+                                    ),
+                                    startY = topPad,
+                                    endY = baseY
+                                )
+                            }
+
+                            val lineStroke = Stroke(
                                 width = 1.9.dp.toPx(),
                                 cap = StrokeCap.Round,
                                 join = StrokeJoin.Round
                             )
-                        )
+                            val lineColor = colors.accentPrimary
+                            val haloColor = colors.accentPrimary.copy(alpha = 0.28f)
+                            val dotColor = colors.onGlassPrimary
+                            val haloRadius = 5.dp.toPx()
+                            val dotRadius = 2.4.dp.toPx()
 
-                        if (maxPoint != null && maxVal > 0.05) {
-                            drawCircle(
-                                color = colors.accentPrimary.copy(alpha = 0.28f),
-                                radius = 5.dp.toPx(),
-                                center = maxPoint
-                            )
-                            drawCircle(
-                                color = colors.onGlassPrimary,
-                                radius = 2.4.dp.toPx(),
-                                center = maxPoint
-                            )
+                            onDrawBehind {
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(0f, topPad),
+                                    end = Offset(size.width, topPad),
+                                    strokeWidth = hGridStroke,
+                                    pathEffect = dashEffect
+                                )
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(0f, midY),
+                                    end = Offset(size.width, midY),
+                                    strokeWidth = hGridStroke,
+                                    pathEffect = dashEffect
+                                )
+                                drawLine(
+                                    color = guideColor,
+                                    start = Offset(size.width * 0.5f, topPad),
+                                    end = Offset(size.width * 0.5f, baseY),
+                                    strokeWidth = vGuideStroke,
+                                    pathEffect = dashEffect
+                                )
+                                drawLine(
+                                    color = baseLineColor,
+                                    start = Offset(0f, baseY),
+                                    end = Offset(size.width, baseY),
+                                    strokeWidth = baseStroke
+                                )
+
+                                val cachedLine = linePath
+                                val cachedFill = fillPath
+                                val cachedBrush = fillBrush
+                                if (cachedLine != null && cachedFill != null && cachedBrush != null) {
+                                    drawPath(path = cachedFill, brush = cachedBrush)
+                                    drawPath(path = cachedLine, color = lineColor, style = lineStroke)
+                                    if (maxPoint != null && hasPeakHighlight) {
+                                        drawCircle(color = haloColor, radius = haloRadius, center = maxPoint)
+                                        drawCircle(color = dotColor, radius = dotRadius, center = maxPoint)
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -1109,7 +1143,7 @@ fun OriginNowcastCard(
                 horizontalAlignment = Alignment.End
             ) {
                 Text(
-                    text = "${scaleMaxMm.roundToInt()} mm/h",
+                    text = scaleMaxLabel,
                     style = typography.bodyCompact.copy(
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -1119,7 +1153,7 @@ fun OriginNowcastCard(
                     maxLines = 1
                 )
                 Text(
-                    text = "${(scaleMaxMm / 2.0).roundToInt()}",
+                    text = scaleMidLabel,
                     style = typography.bodyCompact.copy(
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -1264,5 +1298,33 @@ private fun OriginFloatingCircleButton(
             tint = colors.onGlassPrimary,
             modifier = Modifier.size(21.dp)
         )
+    }
+}
+
+internal fun computeNowcastScaleMax(
+    peakValue: Double,
+    unit: PrecipitationUnit,
+): Double = when (unit) {
+    PrecipitationUnit.INCH -> when {
+        peakValue <= 0.08 -> 0.1
+        peakValue <= 0.16 -> 0.2
+        peakValue <= 0.40 -> 0.5
+        peakValue <= 0.80 -> 1.0
+        else -> ceil(peakValue)
+    }
+    PrecipitationUnit.CENTIMETER -> when {
+        peakValue <= 0.15 -> 0.2
+        peakValue <= 0.40 -> 0.5
+        peakValue <= 0.80 -> 1.0
+        peakValue <= 1.60 -> 2.0
+        else -> ceil(peakValue)
+    }
+    else -> when {
+        peakValue <= 1.2 -> 2.0
+        peakValue <= 3.0 -> 4.0
+        peakValue <= 6.5 -> 8.0
+        peakValue <= 10.5 -> 12.0
+        peakValue <= 16.0 -> 20.0
+        else -> ceil(peakValue / 10.0) * 10.0
     }
 }
