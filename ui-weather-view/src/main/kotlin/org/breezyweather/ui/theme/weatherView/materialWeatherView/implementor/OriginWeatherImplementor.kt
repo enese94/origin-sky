@@ -20,13 +20,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.annotation.Size
-import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
 import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
@@ -157,6 +157,7 @@ class OriginWeatherImplementor(
     private val hailParticles = mutableListOf<HailParticle>()
     private val windRibbons = mutableListOf<WindRibbon>()
     private val windRibbonPath = Path()
+    private val rainShaderMatrix = Matrix()
     private val tmpRect = RectF()
     private val airMotes = mutableListOf<AirMote>()
 
@@ -254,6 +255,10 @@ class OriginWeatherImplementor(
                 initCloudDeck(dense = false, storm = false, windFast = true)
                 initWindRibbons()
             }
+
+            WeatherView.WEATHER_KIND_NULL -> Unit
+
+            else -> Unit
         }
     }
 
@@ -716,15 +721,24 @@ class OriginWeatherImplementor(
 
         if (rainParticles.isNotEmpty()) {
             val slantAngle = RAIN_SLANT_DEG + (rotation2D * 0.14f).coerceIn(-6f, 6f)
+            val slantRad = slantAngle * PI.toFloat() / 180f
+            val dirX = sin(slantRad)
+            val dirY = -cos(slantRad)
             for (drop in rainParticles) {
-                rainPaint.shader = rainShaders[drop.tier]
+                val shader = rainShaders[drop.tier]
+                rainShaderMatrix.setRotate(slantAngle)
+                rainShaderMatrix.postTranslate(drop.x, drop.y)
+                shader.setLocalMatrix(rainShaderMatrix)
+                rainPaint.shader = shader
                 rainPaint.strokeWidth = drop.widthPx
                 rainPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
-                canvas.withTranslation(drop.x, drop.y) {
-                    canvas.withRotation(slantAngle) {
-                        drawLine(0f, -drop.len, 0f, 0f, rainPaint)
-                    }
-                }
+                canvas.drawLine(
+                    drop.x + dirX * drop.len,
+                    drop.y + dirY * drop.len,
+                    drop.x,
+                    drop.y,
+                    rainPaint
+                )
             }
         }
 

@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
+import androidx.core.animation.doOnCancel
 import androidx.core.animation.doOnEnd
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -269,6 +270,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
             AnimatorSet().apply {
                 playTogether(animators)
                 doOnEnd { splashScreenView.remove() }
+                doOnCancel { splashScreenView.remove() }
                 start()
             }
         }

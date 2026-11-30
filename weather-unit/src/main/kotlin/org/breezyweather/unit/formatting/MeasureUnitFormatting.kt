@@ -16,6 +16,7 @@
 
 package org.breezyweather.unit.formatting
 
+import android.annotation.SuppressLint
 import android.icu.number.LocalizedNumberFormatter
 import android.icu.number.NumberFormatter
 import android.icu.number.Precision
@@ -76,6 +77,7 @@ fun MeasureUnit.isDurationUnit(): Boolean {
  * @param value
  * @param perUnit an optional per unit. /!\ Only supported on Android SDK >= 26
  */
+@SuppressLint("NewApi")
 fun MeasureUnit.formatWithMeasureFormat(
     locale: Locale,
     value: Number,
