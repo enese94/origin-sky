@@ -46,7 +46,25 @@ class MainActivityInstrumentedTest {
     fun mainActivity_launchesSuccessfully() {
         assertNotNull(composeRule.activity)
         assertFalse(composeRule.activity.isFinishing)
-        assertTrue(composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty())
+
+        // Home/Management legitimately run continuous ambient animations (liquid glass sheen,
+        // sky particles, city card shimmer), so autoAdvance = true pumps frames indefinitely in waitForIdle().
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.waitUntil(timeoutMillis = 10_000L) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodes(isRoot())
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    .isNotEmpty()
+            }
+            assertTrue(
+                composeRule.onAllNodes(isRoot())
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    .isNotEmpty()
+            )
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
     }
 
     @Test
