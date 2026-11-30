@@ -49,16 +49,23 @@ abstract class AccuServiceStub :
 
     protected val weatherAttribution = "AccuWeather"
     override val locationSearchAttribution = weatherAttribution
-    override val supportedFeatures = mapOf(
-        SourceFeature.FORECAST to weatherAttribution,
-        SourceFeature.CURRENT to weatherAttribution,
-        SourceFeature.AIR_QUALITY to weatherAttribution,
-        SourceFeature.POLLEN to weatherAttribution,
-        SourceFeature.MINUTELY to weatherAttribution,
-        SourceFeature.ALERT to weatherAttribution,
-        SourceFeature.NORMALS to weatherAttribution,
-        SourceFeature.REVERSE_GEOCODING to weatherAttribution
-    )
+    override val supportedFeatures: Map<SourceFeature, String>
+        get() = buildMap {
+            put(SourceFeature.FORECAST, weatherAttribution)
+            put(SourceFeature.CURRENT, weatherAttribution)
+            if (portal == AccuPortalPreference.ENTERPRISE) {
+                put(SourceFeature.AIR_QUALITY, weatherAttribution)
+            }
+            put(SourceFeature.POLLEN, weatherAttribution)
+            if (portal == AccuPortalPreference.ENTERPRISE) {
+                put(SourceFeature.MINUTELY, weatherAttribution)
+            }
+            put(SourceFeature.ALERT, weatherAttribution)
+            if (portal == AccuPortalPreference.ENTERPRISE) {
+                put(SourceFeature.NORMALS, weatherAttribution)
+            }
+            put(SourceFeature.REVERSE_GEOCODING, weatherAttribution)
+        }
 
     // We have no way to distinguish the ones below. Others were deduced with other info in the code above
     override val knownAmbiguousCountryCodes = arrayOf(

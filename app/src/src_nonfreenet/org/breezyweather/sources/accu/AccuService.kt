@@ -159,10 +159,10 @@ class AccuService @Inject constructor(
             (
                 SourceFeature.FORECAST in requestedFeatures ||
                     SourceFeature.CURRENT in requestedFeatures ||
-                    SourceFeature.AIR_QUALITY in requestedFeatures ||
+                    (SourceFeature.AIR_QUALITY in requestedFeatures && isEnterprise) ||
                     SourceFeature.POLLEN in requestedFeatures ||
-                    SourceFeature.NORMALS in requestedFeatures ||
-                    (SourceFeature.ALERT in requestedFeatures && isEnterprise)
+                    (SourceFeature.NORMALS in requestedFeatures && isEnterprise) ||
+                    SourceFeature.ALERT in requestedFeatures
                 ) &&
             locationKey.isNullOrEmpty()
         ) {
@@ -338,7 +338,7 @@ class AccuService @Inject constructor(
                 } else {
                     null
                 },
-                airQuality = if (SourceFeature.AIR_QUALITY in requestedFeatures) {
+                airQuality = if (SourceFeature.AIR_QUALITY in requestedFeatures && isEnterprise) {
                     getAirQualityWrapper(accuAirQualityResult.data)
                 } else {
                     null
@@ -348,7 +348,7 @@ class AccuService @Inject constructor(
                 } else {
                     null
                 },
-                minutelyForecast = if (SourceFeature.MINUTELY in requestedFeatures) {
+                minutelyForecast = if (SourceFeature.MINUTELY in requestedFeatures && isEnterprise) {
                     getMinutelyList(accuMinutelyResult)
                 } else {
                     null
@@ -359,6 +359,7 @@ class AccuService @Inject constructor(
                     null
                 },
                 normals = if (SourceFeature.NORMALS in requestedFeatures &&
+                    isEnterprise &&
                     accuClimoResult.Normals?.Temperatures != null
                 ) {
                     mapOf(
@@ -961,11 +962,12 @@ class AccuService @Inject constructor(
     ): Boolean {
         if (coordinatesChanged) return true
 
+        val isEnterprise = portal == AccuPortalPreference.ENTERPRISE
         return if (SourceFeature.FORECAST in features ||
             SourceFeature.CURRENT in features ||
-            SourceFeature.AIR_QUALITY in features ||
+            (SourceFeature.AIR_QUALITY in features && isEnterprise) ||
             SourceFeature.POLLEN in features ||
-            SourceFeature.NORMALS in features ||
+            (SourceFeature.NORMALS in features && isEnterprise) ||
             SourceFeature.ALERT in features
         ) {
             val currentLocationKey = location.parameters.getOrElse(id) { null }?.getOrElse("locationKey") { null }

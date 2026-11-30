@@ -78,6 +78,7 @@ import org.breezyweather.common.utils.helpers.LogHelper
 import org.breezyweather.common.utils.helpers.ShortcutsHelper
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.domain.location.model.sanitizeUnsupportedSecondarySources
 import org.breezyweather.domain.settings.CurrentLocationStore
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.domain.settings.SourceConfigStore
@@ -559,6 +560,35 @@ class RefreshHelper @Inject constructor(
                     listOf(RefreshError(RefreshErrorType.INVALID_LOCATION))
                 )
             }
+
+            val sanitizedLocation = location.sanitizeUnsupportedSecondarySources(sourceManager)
+            if (persist && sanitizedLocation != location) {
+                locationRepository.update(sanitizedLocation)
+            }
+            return getWeatherForSanitizedLocation(
+                context = context,
+                location = sanitizedLocation,
+                coordinatesChanged = coordinatesChanged,
+                ignoreCaching = ignoreCaching,
+                persist = persist
+            )
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            return WeatherResult(
+                location.weather,
+                listOf(RefreshError(RefreshErrorType.DATA_REFRESH_FAILED))
+            )
+        }
+    }
+
+    private suspend fun getWeatherForSanitizedLocation(
+        context: Context,
+        location: Location,
+        coordinatesChanged: Boolean,
+        ignoreCaching: Boolean,
+        persist: Boolean,
+    ): WeatherResult {
+        try {
 
             // Group data requested to sources by source
             val featuresBySources: MutableMap<String, MutableList<SourceFeature>> = mutableMapOf()

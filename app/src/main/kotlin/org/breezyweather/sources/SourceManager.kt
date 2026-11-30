@@ -517,12 +517,22 @@ class SourceManager @Inject constructor(
                 it.isFeatureSupportedForLocation(location, feature) && BuildConfig.FLAVOR != "freenet"
             }
 
-            SourceFeature.ALERT -> if (BuildConfig.FLAVOR != "freenet") getWeatherSource("accu") else null
+            SourceFeature.ALERT -> if (BuildConfig.FLAVOR != "freenet") {
+                getWeatherSource("accu")?.takeIf {
+                    it.supportedFeatures.containsKey(feature) &&
+                        it.isFeatureSupportedForLocation(location, feature)
+                }
+            } else {
+                null
+            }
 
             SourceFeature.NORMALS -> if (!location.countryCode.equals("CN", ignoreCase = true) &&
                 BuildConfig.FLAVOR != "freenet"
             ) {
-                getWeatherSource("accu")
+                getWeatherSource("accu")?.takeIf {
+                    it.supportedFeatures.containsKey(feature) &&
+                        it.isFeatureSupportedForLocation(location, feature)
+                }
             } else {
                 null
             }

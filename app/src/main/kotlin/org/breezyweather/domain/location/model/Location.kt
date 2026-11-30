@@ -22,7 +22,11 @@ import breezyweather.domain.location.model.Location.Companion.CLOSE_DISTANCE
 import breezyweather.domain.source.SourceFeature
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.model.LatLng
+import org.breezyweather.BuildConfig
 import org.breezyweather.R
+import org.breezyweather.common.source.ConfigurableSource
+import org.breezyweather.common.source.NonFreeNetSource
+import org.breezyweather.common.source.RemovedSource
 import org.breezyweather.domain.weather.model.getRiseProgress
 import org.breezyweather.sources.SourceManager
 
@@ -70,6 +74,64 @@ fun Location.applyDefaultPreset(sourceManager: SourceManager): Location {
         reverseGeocodingSource = sourceManager
             .getBestSourceForFeatureOrDefault(this, SourceFeature.REVERSE_GEOCODING)?.id
     )
+}
+
+/**
+ * Replaces or clears secondary weather sources that are no longer supported by their assigned provider
+ * (for example, after switching an AccuWeather key to the Developer portal).
+ */
+fun Location.sanitizeUnsupportedSecondarySources(sourceManager: SourceManager): Location {
+    fun resolveSecondarySource(sourceId: String?, feature: SourceFeature): String? {
+        if (sourceId.isNullOrEmpty()) return sourceId
+        val service = sourceManager.getWeatherSource(sourceId) ?: return sourceId
+        if (service is RemovedSource) return sourceId
+        if (service.supportedFeatures.containsKey(feature) &&
+            service.isFeatureSupportedForLocation(this, feature)
+        ) {
+            return sourceId
+        }
+        val fallback = sourceManager.getBestSourceForFeatureOrDefault(this, feature)
+            ?.takeIf { candidate ->
+                candidate.id != sourceId &&
+                    candidate.supportedFeatures.containsKey(feature) &&
+                    candidate.isFeatureSupportedForLocation(this, feature) &&
+                    (candidate !is ConfigurableSource || candidate.isConfigured) &&
+                    (BuildConfig.FLAVOR != "freenet" || candidate !is NonFreeNetSource)
+            }
+            ?.id
+        return if (feature == SourceFeature.CURRENT && fallback == forecastSource) {
+            null
+        } else {
+            fallback
+        }
+    }
+
+    val sanitizedCurrent = resolveSecondarySource(currentSource, SourceFeature.CURRENT)
+    val sanitizedAirQuality = resolveSecondarySource(airQualitySource, SourceFeature.AIR_QUALITY)
+    val sanitizedPollen = resolveSecondarySource(pollenSource, SourceFeature.POLLEN)
+    val sanitizedMinutely = resolveSecondarySource(minutelySource, SourceFeature.MINUTELY)
+    val sanitizedAlert = resolveSecondarySource(alertSource, SourceFeature.ALERT)
+    val sanitizedNormals = resolveSecondarySource(normalsSource, SourceFeature.NORMALS)
+
+    return if (
+        sanitizedCurrent == currentSource &&
+        sanitizedAirQuality == airQualitySource &&
+        sanitizedPollen == pollenSource &&
+        sanitizedMinutely == minutelySource &&
+        sanitizedAlert == alertSource &&
+        sanitizedNormals == normalsSource
+    ) {
+        this
+    } else {
+        copy(
+            currentSource = sanitizedCurrent,
+            airQualitySource = sanitizedAirQuality,
+            pollenSource = sanitizedPollen,
+            minutelySource = sanitizedMinutely,
+            alertSource = sanitizedAlert,
+            normalsSource = sanitizedNormals
+        )
+    }
 }
 
 fun Location.isCloseTo(location: Location): Boolean {
