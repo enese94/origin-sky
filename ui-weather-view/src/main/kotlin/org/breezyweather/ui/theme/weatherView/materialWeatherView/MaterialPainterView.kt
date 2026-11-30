@@ -460,8 +460,7 @@ class MaterialPainterView(
             weatherKind,
             daylight,
             canvasSize,
-            animatable,
-            isOriginStyle
+            animatable
         )
         rotators = arrayOf(
             DelayRotateController(

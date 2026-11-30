@@ -47,7 +47,7 @@ import org.breezyweather.ui.main.originos.OriginHomeScreen
 import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
-import org.breezyweather.ui.theme.weatherView.WeatherViewController
+import org.breezyweather.ui.theme.WeatherViewController
 import org.breezyweather.unit.formatting.UnitWidth
 
 class HomeFragment : MainModuleFragment() {

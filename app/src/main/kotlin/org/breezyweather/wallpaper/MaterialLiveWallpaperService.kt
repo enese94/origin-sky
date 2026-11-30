@@ -49,7 +49,7 @@ import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.common.extensions.powerManager
 import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.domain.settings.SettingsManager
-import org.breezyweather.ui.theme.weatherView.WeatherViewController
+import org.breezyweather.ui.theme.WeatherViewController
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_HIGH
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor.Companion.FRAME_RATE_LOW
 import javax.inject.Inject

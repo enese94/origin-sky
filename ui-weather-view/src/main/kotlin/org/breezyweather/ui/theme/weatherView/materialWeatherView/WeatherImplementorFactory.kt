@@ -17,149 +17,32 @@
 package org.breezyweather.ui.theme.weatherView.materialWeatherView
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.Size
 import org.breezyweather.ui.theme.weatherView.R
 import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.CloudImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.HailImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.MeteorShowerImplementor
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.OriginWeatherImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.RainImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SnowImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SunImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.WindImplementor
 
 object WeatherImplementorFactory {
 
-    @JvmOverloads
+    @Suppress("UNUSED_PARAMETER")
     fun getWeatherImplementor(
         context: Context,
         @WeatherKindRule weatherKind: Int,
         daytime: Boolean,
         @Size(2) sizes: IntArray,
         animate: Boolean,
-        isOriginStyle: Boolean = true,
-    ): WeatherAnimationImplementor? {
-        if (isOriginStyle && weatherKind != WeatherView.WEATHER_KIND_NULL) {
-            return OriginWeatherImplementor(
-                canvasSizes = sizes,
-                weatherKind = weatherKind,
-                daylight = daytime,
-                animate = animate
-            )
-        }
-        val darkMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return when (weatherKind) {
-            WeatherView.WEATHER_KIND_CLEAR -> if (daytime) {
-                SunImplementor(
-                    sizes,
-                    animate,
-                    darkMode,
-                    isOriginStyle
-                )
-            } else {
-                MeteorShowerImplementor(
-                    sizes,
-                    animate
-                )
-            }
-
-            WeatherView.WEATHER_KIND_CLOUD ->
-                CloudImplementor(
-                    sizes,
-                    animate,
-                    CloudImplementor.TYPE_CLOUD,
-                    daytime,
-                    darkMode
-                )
-
-            WeatherView.WEATHER_KIND_CLOUDY ->
-                CloudImplementor(
-                    sizes,
-                    animate,
-                    CloudImplementor.TYPE_CLOUDY,
-                    daytime,
-                    darkMode
-                )
-
-            WeatherView.WEATHER_KIND_FOG ->
-                CloudImplementor(
-                    sizes,
-                    animate,
-                    CloudImplementor.TYPE_FOG,
-                    daytime,
-                    darkMode
-                )
-
-            WeatherView.WEATHER_KIND_HAZE ->
-                CloudImplementor(
-                    sizes,
-                    animate,
-                    CloudImplementor.TYPE_HAZE,
-                    daytime,
-                    darkMode
-                )
-
-            WeatherView.WEATHER_KIND_RAINY ->
-                RainImplementor(
-                    sizes,
-                    animate,
-                    RainImplementor.TYPE_RAIN,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_SLEET ->
-                RainImplementor(
-                    sizes,
-                    animate,
-                    RainImplementor.TYPE_SLEET,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_SNOW ->
-                SnowImplementor(
-                    sizes,
-                    animate,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_HAIL ->
-                HailImplementor(
-                    sizes,
-                    animate,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_THUNDERSTORM ->
-                RainImplementor(
-                    sizes,
-                    animate,
-                    RainImplementor.TYPE_THUNDERSTORM,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_THUNDER ->
-                CloudImplementor(
-                    sizes,
-                    animate,
-                    CloudImplementor.TYPE_THUNDER,
-                    daytime
-                )
-
-            WeatherView.WEATHER_KIND_WIND ->
-                WindImplementor(
-                    sizes,
-                    animate,
-                    daytime
-                )
-
-            else -> null
-        }
+    ): WeatherAnimationImplementor? = if (weatherKind == WeatherView.WEATHER_KIND_NULL) {
+        null
+    } else {
+        OriginWeatherImplementor(
+            canvasSizes = sizes,
+            weatherKind = weatherKind,
+            daylight = daytime,
+            animate = animate
+        )
     }
 
     @DrawableRes

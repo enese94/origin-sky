@@ -51,7 +51,7 @@ import org.breezyweather.remoteviews.trend.WidgetItemView
 import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
-import org.breezyweather.ui.theme.weatherView.WeatherViewController
+import org.breezyweather.ui.theme.WeatherViewController
 import org.breezyweather.unit.formatting.UnitWidth
 import java.util.Date
 import kotlin.math.max

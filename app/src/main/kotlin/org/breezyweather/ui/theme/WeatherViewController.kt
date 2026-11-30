@@ -14,13 +14,14 @@
  * along with Breezy Weather. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package org.breezyweather.ui.theme.weatherView
+package org.breezyweather.ui.theme
 
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.reference.WeatherCode
 import org.breezyweather.BreezyWeather
 import org.breezyweather.R
 import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 
 object WeatherViewController {

@@ -72,9 +72,7 @@ import org.breezyweather.ui.common.charts.compose.EphemerisChart
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.astro.MoonPhaseView
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherThemeDelegate
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.MeteorShowerImplementor
-import org.breezyweather.ui.theme.weatherView.materialWeatherView.implementor.SunImplementor
+import org.breezyweather.ui.theme.weatherView.materialWeatherView.WeatherThemeColors
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.temperature.TemperatureUnit
 import org.shredzone.commons.suncalc.MoonPosition
@@ -220,12 +218,12 @@ fun EphemerisChart(
         { _: Any?, value: Double, _: Any? -> formatter(value) },
         lineColors = if (mappedMoonValues.isNotEmpty()) {
             persistentListOf(
-                MaterialWeatherThemeDelegate.getBrighterColor(MeteorShowerImplementor.themeColor), // Moon
-                SunImplementor.themeColor // Sun
+                WeatherThemeColors.getBrighterColor(WeatherThemeColors.MOON_THEME_COLOR), // Moon
+                WeatherThemeColors.SUN_THEME_COLOR // Sun
             )
         } else {
             persistentListOf(
-                SunImplementor.themeColor // Sun
+                WeatherThemeColors.SUN_THEME_COLOR // Sun
             )
         },
         startingDate = startingDate.time,

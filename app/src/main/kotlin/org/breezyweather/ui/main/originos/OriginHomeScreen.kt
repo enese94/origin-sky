@@ -147,7 +147,7 @@ import org.breezyweather.ui.theme.originos.OriginWeatherTheme
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 import org.breezyweather.ui.theme.weatherView.WeatherView
-import org.breezyweather.ui.theme.weatherView.WeatherViewController
+import org.breezyweather.ui.theme.WeatherViewController
 import java.util.Calendar
 import java.util.Date
 import org.breezyweather.common.extensions.toCalendarWithTimeZone

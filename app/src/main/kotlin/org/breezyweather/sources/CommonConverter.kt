@@ -46,7 +46,7 @@ import org.breezyweather.common.extensions.ensurePositive
 import org.breezyweather.common.extensions.getIsoFormattedDate
 import org.breezyweather.common.extensions.toCalendarWithTimeZone
 import org.breezyweather.domain.weather.model.validate
-import org.breezyweather.ui.theme.weatherView.WeatherViewController
+import org.breezyweather.ui.theme.WeatherViewController
 import org.breezyweather.unit.computing.computeApparentTemperature
 import org.breezyweather.unit.computing.computeDewPoint
 import org.breezyweather.unit.computing.computeHumidex

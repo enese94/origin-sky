@@ -115,8 +115,7 @@ internal class OriginSkyCanvasState(
                 weatherKind = weatherKind,
                 daytime = daylight,
                 sizes = canvasSize,
-                animate = animate,
-                isOriginStyle = true
+                animate = animate
             )?.also { created ->
                 created.updateData(
                     canvasSize,
