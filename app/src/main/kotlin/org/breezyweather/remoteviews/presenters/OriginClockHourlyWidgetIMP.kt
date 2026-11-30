@@ -49,24 +49,49 @@ class OriginClockHourlyWidgetIMP : AbstractRemoteViewsPresenter() {
 
         fun updateWidgetView(context: Context, location: Location?) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
+            val widgetIds = appWidgetManager.getAppWidgetIds(
+                ComponentName(context, WidgetOriginClockHourlyProvider::class.java)
+            )
+            if (widgetIds.isEmpty()) return
+
             val provider = ResourcesProviderFactory.newInstance
-            val unit = SettingsManager.getInstance(context).getTemperatureUnit(context)
+            val settings = SettingsManager.getInstance(context)
+            val unit = settings.getTemperatureUnit(context)
+            val glassStyle = settings.originGlassStyle
             val isDark = context.isDarkMode
 
-            appWidgetManager.getAppWidgetIds(
-                ComponentName(context, WidgetOriginClockHourlyProvider::class.java)
-            ).forEach { widgetId ->
+            val weather = location?.weather
+            val current = weather?.current
+            val isDaylight = location?.isDaylight ?: true
+            val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
+            val heroIcon = OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
+                provider = provider,
+                code = current?.weatherCode,
+                isDaylight = isDaylight,
+                sizePx = 96
+            )
+            val hourlyIcons = OriginWidgetCanvasRenderer.preRenderHourlySlotIcons(
+                provider = provider,
+                location = location,
+                count = 5
+            )
+            val city = location?.getPlace(context) ?: context.getString(R.string.app_name)
+            val tempStr = OriginWidgetCanvasRenderer.formatTemp(
+                context,
+                current?.temperature?.temperature,
+                unit
+            )
+            val hlText = OriginWidgetCanvasRenderer.formatHighLow(context, location, unit)
+            val cond = current?.weatherText
+            val subtitle = listOfNotNull(cond?.ifEmpty { null }, hlText.ifEmpty { null }).joinToString(" · ")
+
+            widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(
                     appWidgetManager = appWidgetManager,
                     widgetId = widgetId,
                     defaultWidthDp = 292f,
                     defaultHeightDp = 156f
                 ) { dpW, dpH, sizeCount ->
-                    val weather = location?.weather
-                    val current = weather?.current
-                    val isDaylight = location?.isDaylight ?: true
-                    val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
-
                     val backdrop = OriginWidgetCanvasRenderer.renderAtmosphericBackdrop(
                         dpW,
                         dpH,
@@ -74,23 +99,8 @@ class OriginClockHourlyWidgetIMP : AbstractRemoteViewsPresenter() {
                         scheme,
                         current?.weatherCode,
                         isDaylight,
-                        SettingsManager.getInstance(context).originGlassStyle
+                        glassStyle
                     )
-                    val heroIcon = OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
-                        provider = provider,
-                        code = current?.weatherCode,
-                        isDaylight = isDaylight,
-                        sizePx = 96
-                    )
-                    val city = location?.getPlace(context) ?: context.getString(R.string.app_name)
-                    val tempStr = OriginWidgetCanvasRenderer.formatTemp(
-                        context,
-                        current?.temperature?.temperature,
-                        unit
-                    )
-                    val hlText = OriginWidgetCanvasRenderer.formatHighLow(context, location, unit)
-                    val cond = current?.weatherText
-                    val subtitle = listOfNotNull(cond?.ifEmpty { null }, hlText.ifEmpty { null }).joinToString(" · ")
 
                     RemoteViews(context.packageName, R.layout.widget_origin_clock_hourly).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
@@ -132,7 +142,8 @@ class OriginClockHourlyWidgetIMP : AbstractRemoteViewsPresenter() {
                                     R.id.origin_h4_temp,
                                     R.id.origin_h5_temp
                                 ),
-                                firstSlotNow = true
+                                firstSlotNow = true,
+                                preRenderedIcons = hourlyIcons
                             )
                         }
 

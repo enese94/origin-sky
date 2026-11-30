@@ -1270,6 +1270,19 @@ object OriginWidgetCanvasRenderer {
         return bitmap
     }
 
+    fun preRenderHourlySlotIcons(
+        provider: ResourceProvider,
+        location: Location?,
+        count: Int,
+        sizePx: Int = 72,
+    ): List<Bitmap?> {
+        val hours: List<Hourly> = location?.weather?.nextHourlyForecast.orEmpty()
+        return List(count) { i ->
+            val hour = hours.getOrNull(i) ?: return@List null
+            renderWeatherIconBitmap(provider, hour.weatherCode, hour.isDaylight, sizePx)
+        }
+    }
+
     fun bindHourlySlots(
         views: RemoteViews,
         context: Context,
@@ -1280,6 +1293,7 @@ object OriginWidgetCanvasRenderer {
         iconIds: IntArray,
         tempIds: IntArray,
         firstSlotNow: Boolean = false,
+        preRenderedIcons: List<Bitmap?>? = null,
     ) {
         val hours: List<Hourly> = location?.weather?.nextHourlyForecast.orEmpty()
         val nullText = context.getString(R.string.null_data_text)
@@ -1293,9 +1307,12 @@ object OriginWidgetCanvasRenderer {
                     views.setTextViewText(tId, formatTemp(context, hour.temperature?.temperature, unit))
                 }
                 iconIds.getOrNull(i)?.let { iconId ->
-                    renderWeatherIconBitmap(provider, hour.weatherCode, hour.isDaylight, 72)?.let {
-                        views.setImageViewBitmap(iconId, it)
+                    val iconBmp = if (preRenderedIcons != null) {
+                        preRenderedIcons.getOrNull(i)
+                    } else {
+                        renderWeatherIconBitmap(provider, hour.weatherCode, hour.isDaylight, 72)
                     }
+                    iconBmp?.let { views.setImageViewBitmap(iconId, it) }
                 }
             } else {
                 views.setTextViewText(timeIds[i], "--")

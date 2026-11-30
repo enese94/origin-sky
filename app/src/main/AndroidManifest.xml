@@ -218,101 +218,57 @@
         <activity
             android:name=".remoteviews.config.DayWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.WeekWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.DayWeekWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.ClockDayHorizontalWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.ClockDayDetailsWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.ClockDayVerticalWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.ClockDayWeekWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.TextWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.DailyTrendWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.HourlyTrendWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <activity
             android:name=".remoteviews.config.MultiCityWidgetConfigActivity"
             android:theme="@style/BreezyWeatherTheme"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <!-- service -->
         <service
@@ -369,7 +325,7 @@
                 android:resource="@xml/widget_origin_sky_window" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -382,7 +338,7 @@
                 android:resource="@xml/widget_origin_clock" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -395,7 +351,7 @@
                 android:resource="@xml/widget_origin_clock_hourly" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -408,7 +364,7 @@
                 android:resource="@xml/widget_origin_uv" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -421,7 +377,7 @@
                 android:resource="@xml/widget_origin_aqi" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -434,7 +390,7 @@
                 android:resource="@xml/widget_origin_large" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 
@@ -447,7 +403,7 @@
                 android:resource="@xml/widget_origin_multicity" />
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.ACTION_APPWIDGET_DISABLED" />
+                <action android:name="android.appwidget.action.APPWIDGET_DISABLED" />
             </intent-filter>
         </receiver>
 

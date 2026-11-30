@@ -49,26 +49,46 @@ class OriginMultiCityWidgetIMP : AbstractRemoteViewsPresenter() {
 
         fun updateWidgetView(context: Context, locationList: List<Location>) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
+            val widgetIds = appWidgetManager.getAppWidgetIds(
+                ComponentName(context, WidgetOriginMultiCityProvider::class.java)
+            )
+            if (widgetIds.isEmpty()) return
+
             val provider = ResourcesProviderFactory.newInstance
-            val unit = SettingsManager.getInstance(context).getTemperatureUnit(context)
+            val settings = SettingsManager.getInstance(context)
+            val unit = settings.getTemperatureUnit(context)
+            val glassStyle = settings.originGlassStyle
             val isDark = context.isDarkMode
 
-            appWidgetManager.getAppWidgetIds(
-                ComponentName(context, WidgetOriginMultiCityProvider::class.java)
-            ).forEach { widgetId ->
+            val primary = locationList.firstOrNull()
+            val isDaylight = primary?.isDaylight ?: true
+            val scheme = OriginColorTokens.fromWeather(
+                primary?.weather?.current?.weatherCode,
+                isDaylight,
+                isDark
+            )
+            val cardIcons = List(3) { idx ->
+                val loc = locationList.getOrNull(idx) ?: return@List null
+                OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
+                    provider,
+                    loc.weather?.current?.weatherCode,
+                    loc.isDaylight,
+                    84
+                )
+            }
+            val cardIds = arrayOf(
+                CardIds(R.id.origin_mc_card1, R.id.origin_mc_city1, R.id.origin_mc_cond1, R.id.origin_mc_icon1, R.id.origin_mc_temp1, R.id.origin_mc_hl1),
+                CardIds(R.id.origin_mc_card2, R.id.origin_mc_city2, R.id.origin_mc_cond2, R.id.origin_mc_icon2, R.id.origin_mc_temp2, R.id.origin_mc_hl2),
+                CardIds(R.id.origin_mc_card3, R.id.origin_mc_city3, R.id.origin_mc_cond3, R.id.origin_mc_icon3, R.id.origin_mc_temp3, R.id.origin_mc_hl3)
+            )
+
+            widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(
                     appWidgetManager = appWidgetManager,
                     widgetId = widgetId,
                     defaultWidthDp = 292f,
                     defaultHeightDp = 156f
                 ) { dpW, dpH, sizeCount ->
-                    val primary = locationList.firstOrNull()
-                    val isDaylight = primary?.isDaylight ?: true
-                    val scheme = OriginColorTokens.fromWeather(
-                        primary?.weather?.current?.weatherCode,
-                        isDaylight,
-                        isDark
-                    )
                     val backdrop = OriginWidgetCanvasRenderer.renderAtmosphericBackdrop(
                         dpW,
                         dpH,
@@ -76,13 +96,7 @@ class OriginMultiCityWidgetIMP : AbstractRemoteViewsPresenter() {
                         scheme,
                         primary?.weather?.current?.weatherCode,
                         isDaylight,
-                        SettingsManager.getInstance(context).originGlassStyle
-                    )
-
-                    val cardIds = arrayOf(
-                        CardIds(R.id.origin_mc_card1, R.id.origin_mc_city1, R.id.origin_mc_cond1, R.id.origin_mc_icon1, R.id.origin_mc_temp1, R.id.origin_mc_hl1),
-                        CardIds(R.id.origin_mc_card2, R.id.origin_mc_city2, R.id.origin_mc_cond2, R.id.origin_mc_icon2, R.id.origin_mc_temp2, R.id.origin_mc_hl2),
-                        CardIds(R.id.origin_mc_card3, R.id.origin_mc_city3, R.id.origin_mc_cond3, R.id.origin_mc_icon3, R.id.origin_mc_temp3, R.id.origin_mc_hl3)
+                        glassStyle
                     )
 
                     RemoteViews(context.packageName, R.layout.widget_origin_multicity).apply {
@@ -93,12 +107,7 @@ class OriginMultiCityWidgetIMP : AbstractRemoteViewsPresenter() {
                                 setViewVisibility(ids.container, View.VISIBLE)
                                 setTextViewText(ids.city, loc.getPlace(context))
                                 setTextViewText(ids.cond, loc.weather?.current?.weatherText.orEmpty())
-                                OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
-                                    provider,
-                                    loc.weather?.current?.weatherCode,
-                                    loc.isDaylight,
-                                    84
-                                )?.let { setImageViewBitmap(ids.icon, it) }
+                                cardIcons.getOrNull(idx)?.let { setImageViewBitmap(ids.icon, it) }
                                 setTextViewText(
                                     ids.temp,
                                     OriginWidgetCanvasRenderer.formatTemp(

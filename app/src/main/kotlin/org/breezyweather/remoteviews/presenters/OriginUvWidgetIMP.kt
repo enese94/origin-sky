@@ -60,50 +60,61 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
 
         fun updateWidgetView(context: Context, location: Location?) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
-            val isDark = context.isDarkMode
-
-            appWidgetManager.getAppWidgetIds(
+            val widgetIds = appWidgetManager.getAppWidgetIds(
                 ComponentName(context, WidgetOriginUvProvider::class.java)
-            ).forEach { widgetId ->
+            )
+            if (widgetIds.isEmpty()) return
+
+            val isDark = context.isDarkMode
+            val weather = location?.weather
+            val current = weather?.current
+            val uv = current?.uV?.takeIf { it.index != null }
+                ?: weather?.today?.uV?.takeIf { it.index != null }
+                ?: current?.uV
+            val isDaylight = location?.isDaylight ?: true
+            val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
+            val indexValue = uv?.index
+            val nullText = context.getString(R.string.null_data_text)
+            val valueStr = indexValue?.format(decimals = 0, locale = context.currentLocale) ?: nullText
+            val levelStr = uv?.getLevel(context) ?: nullText
+            val cityName = location?.getPlace(context) ?: context.getString(R.string.app_name)
+            val advice = when {
+                indexValue == null -> nullText
+                indexValue < 3.0 -> context.getString(R.string.origin_uv_advice_low)
+                indexValue < 6.0 -> context.getString(R.string.origin_uv_advice_moderate)
+                else -> context.getString(R.string.origin_uv_advice_high)
+            }
+            val fraction = ((indexValue ?: 0.0) / 11.0).toFloat()
+            val uvColor = uv?.takeIf { it.index != null }
+                ?.getUVColor(context)
+                ?.takeIf { (it ushr 24) >= 0x80 }
+                ?: 0xFF22C55E.toInt()
+            val spfText = when {
+                indexValue == null -> "8-12"
+                indexValue < 3.0 -> "8-12"
+                indexValue < 6.0 -> "15+"
+                indexValue < 8.0 -> "30+"
+                else -> "50+"
+            }
+            val glassStyle = SettingsManager.getInstance(context).originGlassStyle
+
+            val compactPillBitmap = OriginWidgetCanvasRenderer.renderCompactUvPillBitmap(
+                fraction = fraction,
+                activeColor = uvColor
+            )
+            val uvBarBitmap = OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
+                fraction = fraction,
+                colors = UV_GRADIENT
+            )
+
+            widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(
                     appWidgetManager = appWidgetManager,
                     widgetId = widgetId,
                     defaultWidthDp = 156f,
                     defaultHeightDp = 118f
                 ) { dpW, dpH, sizeCount ->
-                    val weather = location?.weather
-                    val current = weather?.current
-                    val uv = current?.uV?.takeIf { it.index != null }
-                        ?: weather?.today?.uV?.takeIf { it.index != null }
-                        ?: current?.uV
-                    val isDaylight = location?.isDaylight ?: true
-                    val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
                     val isCompact = dpH < 130f
-
-                    val indexValue = uv?.index
-                    val nullText = context.getString(R.string.null_data_text)
-                    val valueStr = indexValue?.format(decimals = 0, locale = context.currentLocale) ?: nullText
-                    val levelStr = uv?.getLevel(context) ?: nullText
-                    val cityName = location?.getPlace(context) ?: context.getString(R.string.app_name)
-                    val advice = when {
-                        indexValue == null -> nullText
-                        indexValue < 3.0 -> context.getString(R.string.origin_uv_advice_low)
-                        indexValue < 6.0 -> context.getString(R.string.origin_uv_advice_moderate)
-                        else -> context.getString(R.string.origin_uv_advice_high)
-                    }
-                    val fraction = ((indexValue ?: 0.0) / 11.0).toFloat()
-                    val uvColor = uv?.takeIf { it.index != null }
-                        ?.getUVColor(context)
-                        ?.takeIf { (it ushr 24) >= 0x80 }
-                        ?: 0xFF22C55E.toInt()
-                    val spfText = when {
-                        indexValue == null -> "8-12"
-                        indexValue < 3.0 -> "8-12"
-                        indexValue < 6.0 -> "15+"
-                        indexValue < 8.0 -> "30+"
-                        else -> "50+"
-                    }
-                    val glassStyle = SettingsManager.getInstance(context).originGlassStyle
                     val backdrop = if (isCompact) {
                         OriginWidgetCanvasRenderer.renderDarkTelemetryBackdrop(
                             dpWidth = dpW,
@@ -134,13 +145,7 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
                             setTextViewText(R.id.widget_origin_uv_compact_level, levelStr)
                             setTextViewText(R.id.widget_origin_uv_spf_value, spfText)
                             setTextColor(R.id.widget_origin_uv_spf_value, uvColor)
-                            setImageViewBitmap(
-                                R.id.widget_origin_uv_compact_pill,
-                                OriginWidgetCanvasRenderer.renderCompactUvPillBitmap(
-                                    fraction = fraction,
-                                    activeColor = uvColor
-                                )
-                            )
+                            setImageViewBitmap(R.id.widget_origin_uv_compact_pill, compactPillBitmap)
                         } else {
                             setTextViewText(
                                 R.id.widget_origin_metric_title,
@@ -149,13 +154,7 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
                             setTextViewText(R.id.widget_origin_city, cityName)
                             setTextViewText(R.id.widget_origin_uv_value, valueStr)
                             setTextViewText(R.id.widget_origin_uv_level, levelStr)
-                            setImageViewBitmap(
-                                R.id.widget_origin_uv_bar,
-                                OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
-                                    fraction = fraction,
-                                    colors = UV_GRADIENT
-                                )
-                            )
+                            setImageViewBitmap(R.id.widget_origin_uv_bar, uvBarBitmap)
                             setTextViewText(R.id.widget_origin_uv_advice, advice)
                         }
                         setOnClickPendingIntent(

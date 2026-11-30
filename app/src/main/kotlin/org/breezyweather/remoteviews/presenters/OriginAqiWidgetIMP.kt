@@ -61,48 +61,57 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
 
         fun updateWidgetView(context: Context, location: Location?) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
-            val isDark = context.isDarkMode
-
-            appWidgetManager.getAppWidgetIds(
+            val widgetIds = appWidgetManager.getAppWidgetIds(
                 ComponentName(context, WidgetOriginAqiProvider::class.java)
-            ).forEach { widgetId ->
+            )
+            if (widgetIds.isEmpty()) return
+
+            val isDark = context.isDarkMode
+            val weather = location?.weather
+            val current = weather?.current
+            val aqi = current?.airQuality
+            val isDaylight = location?.isDaylight ?: true
+            val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
+            val indexVal = aqi?.getIndex()
+            val pm25Int = aqi?.pM25?.inMicrogramsPerCubicMeter?.roundToInt()
+            val nullText = context.getString(R.string.null_data_text)
+            val valueStr = indexVal?.toString() ?: nullText
+            val compactValueStr = pm25Int?.toString() ?: indexVal?.toString() ?: nullText
+            val levelStr = aqi?.getName(context) ?: nullText
+            val cityName = location?.getPlace(context) ?: context.getString(R.string.app_name)
+            val peakVal = weather?.nextHourlyForecast?.take(12).orEmpty()
+                .mapNotNull { it.airQuality?.pM25?.inMicrogramsPerCubicMeter?.roundToInt() ?: it.airQuality?.getIndex() }
+                .maxOrNull()
+                ?: pm25Int
+                ?: indexVal
+            val peakText = "${context.getString(R.string.origin_widget_peak)}  ${peakVal?.toString() ?: nullText}"
+            val fraction = ((indexVal ?: 0) / 300f).coerceIn(0f, 1f)
+            val aqiColor = aqi?.takeIf { it.getIndex() != null }
+                ?.getColor(context)
+                ?.takeIf { (it ushr 24) >= 0x80 }
+                ?: 0xFF22C55E.toInt()
+            val pm25 = pm25Int?.let { "PM2.5 $it" }
+            val pm10 = aqi?.pM10?.inMicrogramsPerCubicMeter?.roundToInt()?.let { "PM10 $it" }
+            val o3 = aqi?.o3?.inMicrogramsPerCubicMeter?.roundToInt()?.let { "O₃ $it" }
+            val chipLine = listOfNotNull(pm25, pm10, o3).joinToString("  ·  ").ifEmpty { nullText }
+            val glassStyle = SettingsManager.getInstance(context).originGlassStyle
+
+            val bellCurveBitmap = OriginWidgetCanvasRenderer.renderPm25BellCurveBitmap(
+                peakFraction = (0.40f + fraction * 0.25f)
+            )
+            val aqiBarBitmap = OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
+                fraction = fraction,
+                colors = AQI_GRADIENT
+            )
+
+            widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(
                     appWidgetManager = appWidgetManager,
                     widgetId = widgetId,
                     defaultWidthDp = 156f,
                     defaultHeightDp = 118f
                 ) { dpW, dpH, sizeCount ->
-                    val weather = location?.weather
-                    val current = weather?.current
-                    val aqi = current?.airQuality
-                    val isDaylight = location?.isDaylight ?: true
-                    val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
                     val isCompact = dpH < 130f
-
-                    val indexVal = aqi?.getIndex()
-                    val pm25Int = aqi?.pM25?.inMicrogramsPerCubicMeter?.roundToInt()
-                    val nullText = context.getString(R.string.null_data_text)
-                    val valueStr = indexVal?.toString() ?: nullText
-                    val compactValueStr = pm25Int?.toString() ?: indexVal?.toString() ?: nullText
-                    val levelStr = aqi?.getName(context) ?: nullText
-                    val cityName = location?.getPlace(context) ?: context.getString(R.string.app_name)
-                    val peakVal = weather?.nextHourlyForecast?.take(12).orEmpty()
-                        .mapNotNull { it.airQuality?.pM25?.inMicrogramsPerCubicMeter?.roundToInt() ?: it.airQuality?.getIndex() }
-                        .maxOrNull()
-                        ?: pm25Int
-                        ?: indexVal
-                    val peakText = "${context.getString(R.string.origin_widget_peak)}  ${peakVal?.toString() ?: nullText}"
-                    val fraction = ((indexVal ?: 0) / 300f).coerceIn(0f, 1f)
-                    val aqiColor = aqi?.takeIf { it.getIndex() != null }
-                        ?.getColor(context)
-                        ?.takeIf { (it ushr 24) >= 0x80 }
-                        ?: 0xFF22C55E.toInt()
-                    val pm25 = pm25Int?.let { "PM2.5 $it" }
-                    val pm10 = aqi?.pM10?.inMicrogramsPerCubicMeter?.roundToInt()?.let { "PM10 $it" }
-                    val o3 = aqi?.o3?.inMicrogramsPerCubicMeter?.roundToInt()?.let { "O₃ $it" }
-                    val chipLine = listOfNotNull(pm25, pm10, o3).joinToString("  ·  ").ifEmpty { nullText }
-
-                    val glassStyle = SettingsManager.getInstance(context).originGlassStyle
                     val backdrop = if (isCompact) {
                         OriginWidgetCanvasRenderer.renderDarkTelemetryBackdrop(
                             dpWidth = dpW,
@@ -132,12 +141,7 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
                             setTextViewText(R.id.widget_origin_aqi_compact_city, cityName)
                             setTextViewText(R.id.widget_origin_aqi_compact_value, compactValueStr)
                             setTextViewText(R.id.widget_origin_aqi_peak, peakText)
-                            setImageViewBitmap(
-                                R.id.widget_origin_aqi_bell_curve,
-                                OriginWidgetCanvasRenderer.renderPm25BellCurveBitmap(
-                                    peakFraction = (0.40f + fraction * 0.25f)
-                                )
-                            )
+                            setImageViewBitmap(R.id.widget_origin_aqi_bell_curve, bellCurveBitmap)
                         } else {
                             setTextViewText(
                                 R.id.widget_origin_metric_title,
@@ -146,13 +150,7 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
                             setTextViewText(R.id.widget_origin_city, cityName)
                             setTextViewText(R.id.widget_origin_aqi_value, valueStr)
                             setTextViewText(R.id.widget_origin_aqi_level, levelStr)
-                            setImageViewBitmap(
-                                R.id.widget_origin_aqi_bar,
-                                OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
-                                    fraction = fraction,
-                                    colors = AQI_GRADIENT
-                                )
-                            )
+                            setImageViewBitmap(R.id.widget_origin_aqi_bar, aqiBarBitmap)
                             setTextViewText(R.id.widget_origin_aqi_chips, chipLine)
                         }
                         setOnClickPendingIntent(
