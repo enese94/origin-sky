@@ -41,8 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +80,11 @@ fun OriginDailySection(
 
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+    val dateSlotWidth = (46f * fontScale).dp
+    val iconSlotWidth = 24.dp
+    val precipSlotWidth = (34f * fontScale).dp
+    val tempSlotWidth = (34f * fontScale).dp
     var expanded by rememberSaveable { mutableStateOf(false) }
     val visibleDays = if (expanded || days.size <= 8) days else days.take(8)
 
@@ -109,63 +114,107 @@ fun OriginDailySection(
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = dateLabel,
-                    style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal),
-                    color = colors.onGlassPrimary,
-                    modifier = Modifier.widthIn(min = 56.dp),
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = dateLabel,
+                        style = typography.bodyCompact.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.onGlassPrimary,
+                        modifier = Modifier.width(dateSlotWidth),
+                        maxLines = 1,
+                        softWrap = false
+                    )
 
-                Text(
-                    text = dayLabel,
-                    style = typography.bodyCompact.copy(
-                        fontSize = 15.sp,
-                        fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal
-                    ),
-                    color = if (isToday) colors.onGlassPrimary else colors.onGlassMuted,
-                    modifier = Modifier.widthIn(min = 86.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Text(
+                        text = dayLabel,
+                        style = typography.bodyCompact.copy(
+                            fontSize = 15.sp,
+                            fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (isToday) colors.onGlassPrimary else colors.onGlassMuted,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Start
                 ) {
-                    OriginWeatherIcon(
-                        provider = resourceProvider,
-                        weatherCode = daily.day?.weatherCode ?: daily.night?.weatherCode,
-                        isDaylight = true,
-                        size = 24.dp
-                    )
-                    if (precipProb >= 15) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "$precipProb%",
-                            style = typography.captionTabular.copy(fontSize = 11.5.sp),
-                            color = colors.onGlassSecondary
+                    Box(
+                        modifier = Modifier.width(iconSlotWidth),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OriginWeatherIcon(
+                            provider = resourceProvider,
+                            weatherCode = daily.day?.weatherCode ?: daily.night?.weatherCode,
+                            isDaylight = true,
+                            size = 24.dp
                         )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Box(
+                        modifier = Modifier.width(precipSlotWidth),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (precipProb >= 15) {
+                            Text(
+                                text = "$precipProb%",
+                                style = typography.captionTabular.copy(
+                                    fontSize = 11.5.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.onGlassSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Text(
                     text = lowTemp?.formatValue(context, temperatureUnit, UnitWidth.NARROW) ?: "--",
-                    style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal),
+                    style = typography.bodyCompact.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = colors.onGlassMuted,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(min = 34.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(tempSlotWidth)
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
                     text = highTemp?.formatValue(context, temperatureUnit, UnitWidth.NARROW) ?: "--",
-                    style = typography.bodyCompact.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    style = typography.bodyCompact.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = colors.onGlassPrimary,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(min = 34.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(tempSlotWidth)
                 )
             }
         }

@@ -36,8 +36,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +65,6 @@ import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +85,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -110,9 +106,7 @@ import kotlinx.coroutines.launch
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
-import org.breezyweather.common.extensions.formatMeasureCompose
 import org.breezyweather.common.extensions.formatValue
-import org.breezyweather.common.extensions.formatValueCompose
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.getHour
 import org.breezyweather.common.extensions.is12Hour
@@ -464,46 +458,50 @@ fun OriginHourlySection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Integrated sleek footer: mode switcher (left) · page dots (center) · List/Hours toggle (right)
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(
+        // Integrated sleek single-line footer: mode switcher (left) · page dots (center) · List/Hours toggle (right)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
             ) {
-                HourlyModeChip(
-                    icon = Icons.Outlined.CloudQueue,
-                    selected = mode == OriginHourlyMode.CONDITIONS,
-                    contentDescription = stringResource(R.string.origin_hourly_mode_conditions),
-                    onClick = { mode = OriginHourlyMode.CONDITIONS }
-                )
-                HourlyModeChip(
-                    icon = Icons.Outlined.WaterDrop,
-                    selected = mode == OriginHourlyMode.PRECIPITATION,
-                    contentDescription = stringResource(R.string.origin_hourly_mode_precipitation),
-                    onClick = { mode = OriginHourlyMode.PRECIPITATION }
-                )
-                HourlyModeChip(
-                    icon = Icons.Outlined.Air,
-                    selected = mode == OriginHourlyMode.WIND,
-                    contentDescription = stringResource(R.string.origin_hourly_mode_wind),
-                    onClick = { mode = OriginHourlyMode.WIND }
-                )
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HourlyModeChip(
+                        icon = Icons.Outlined.CloudQueue,
+                        selected = mode == OriginHourlyMode.CONDITIONS,
+                        contentDescription = stringResource(R.string.origin_hourly_mode_conditions),
+                        onClick = { mode = OriginHourlyMode.CONDITIONS }
+                    )
+                    HourlyModeChip(
+                        icon = Icons.Outlined.WaterDrop,
+                        selected = mode == OriginHourlyMode.PRECIPITATION,
+                        contentDescription = stringResource(R.string.origin_hourly_mode_precipitation),
+                        onClick = { mode = OriginHourlyMode.PRECIPITATION }
+                    )
+                    HourlyModeChip(
+                        icon = Icons.Outlined.Air,
+                        selected = mode == OriginHourlyMode.WIND,
+                        contentDescription = stringResource(R.string.origin_hourly_mode_wind),
+                        onClick = { mode = OriginHourlyMode.WIND }
+                    )
+                }
             }
 
             if (viewStyle == OriginHourlyViewStyle.PAGED && pages.size > 1) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     repeat(pages.size) { pageIdx ->
@@ -532,7 +530,6 @@ fun OriginHourlySection(
                         )
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .semantics {
                                     role = Role.Button
@@ -546,7 +543,8 @@ fun OriginHourlySection(
                                             pagerState.animateScrollToPage(pageIdx)
                                         }
                                     }
-                                ),
+                                )
+                                .padding(horizontal = 2.5.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -562,55 +560,56 @@ fun OriginHourlySection(
             }
 
             Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(percent = 50))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            viewStyle = if (viewStyle == OriginHourlyViewStyle.PAGED) {
-                                OriginHourlyViewStyle.LIST
-                            } else {
-                                OriginHourlyViewStyle.PAGED
-                            }
-                        }
-                    ),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
             ) {
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 34.dp)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(Color.White.copy(alpha = 0.08f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClick = {
+                                viewStyle = if (viewStyle == OriginHourlyViewStyle.PAGED) {
+                                    OriginHourlyViewStyle.LIST
+                                } else {
+                                    OriginHourlyViewStyle.PAGED
+                                }
+                            }
+                        )
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                Icon(
-                    imageVector = if (viewStyle == OriginHourlyViewStyle.PAGED) {
-                        Icons.Outlined.FormatListBulleted
-                    } else {
-                        Icons.Outlined.ViewColumn
-                    },
-                    contentDescription = null,
-                    tint = colors.onGlassSecondary,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = stringResource(
-                        if (viewStyle == OriginHourlyViewStyle.PAGED) {
-                            R.string.origin_hourly_view_cards
+                    Icon(
+                        imageVector = if (viewStyle == OriginHourlyViewStyle.PAGED) {
+                            Icons.Outlined.FormatListBulleted
                         } else {
-                            R.string.origin_hourly_view_hours
-                        }
-                    ),
-                    style = typography.bodyCompact.copy(
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = colors.onGlassSecondary,
-                    maxLines = 1
-                )
+                            Icons.Outlined.ViewColumn
+                        },
+                        contentDescription = null,
+                        tint = colors.onGlassSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (viewStyle == OriginHourlyViewStyle.PAGED) {
+                                R.string.origin_hourly_view_cards
+                            } else {
+                                R.string.origin_hourly_view_hours
+                            }
+                        ),
+                        style = typography.bodyCompact.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = colors.onGlassSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -671,29 +670,23 @@ private fun HourlyModeChip(
     )
     Box(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(percent = 50))
+            .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Button,
                 onClick = onClick
-            ),
+            )
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .background(bg)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) colors.onGlassPrimary else colors.onGlassMuted,
-                modifier = Modifier.size(14.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (selected) colors.onGlassPrimary else colors.onGlassMuted,
+            modifier = Modifier.size(14.dp)
+        )
     }
 }
 
