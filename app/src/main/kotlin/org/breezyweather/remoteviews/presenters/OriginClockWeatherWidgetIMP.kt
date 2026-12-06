@@ -116,6 +116,11 @@ class OriginClockWeatherWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_clock).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isDark || !isDaylight
+                        )
                         setTextViewText(R.id.widget_origin_city, city)
                         setTextViewText(R.id.widget_origin_temp, tempStr)
                         setTextViewText(R.id.widget_origin_hl, subtitle)
@@ -129,12 +134,26 @@ class OriginClockWeatherWidgetIMP : AbstractRemoteViewsPresenter() {
                             slots.forEachIndexed { idx, (nameId, iconId, hiId) ->
                                 val day = daily.getOrNull(idx)
                                 if (day != null) {
-                                    val label = if (idx == 0) context.getString(R.string.daily_today) else day.getWeek(location, context)
+                                    val label = if (idx ==
+                                        0
+                                    ) {
+                                        context.getString(R.string.daily_today)
+                                    } else {
+                                        day.getWeek(location, context)
+                                    }
                                     setTextViewText(nameId, label)
                                     setViewVisibility(iconId, View.VISIBLE)
                                     dailyIcons.getOrNull(idx)?.let { setImageViewBitmap(iconId, it) }
-                                    val hi = OriginWidgetCanvasRenderer.formatTemp(context, day.day?.temperature?.temperature, unit)
-                                    val lo = OriginWidgetCanvasRenderer.formatTemp(context, day.night?.temperature?.temperature, unit)
+                                    val hi = OriginWidgetCanvasRenderer.formatTemp(
+                                        context,
+                                        day.day?.temperature?.temperature,
+                                        unit
+                                    )
+                                    val lo = OriginWidgetCanvasRenderer.formatTemp(
+                                        context,
+                                        day.night?.temperature?.temperature,
+                                        unit
+                                    )
                                     setTextViewText(hiId, "$hi/$lo")
                                 } else {
                                     setTextViewText(nameId, "")

@@ -18,6 +18,7 @@ package org.breezyweather.ui.settings.compose
 
 import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -42,16 +43,16 @@ import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.main.utils.RefreshErrorType
 import org.breezyweather.ui.settings.activities.SettingsActivity
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
 import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
 import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
-import org.breezyweather.ui.settings.preference.switchPreferenceItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 
 @Composable
 fun DebugSettingsScreen(
@@ -63,12 +64,13 @@ fun DebugSettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_debug)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_debug),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -76,7 +78,8 @@ fun DebugSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 listPreferenceItem(R.string.settings_notifications_permission) { title ->
@@ -97,68 +100,64 @@ fun DebugSettingsScreen(
                             ),
                             isFirst = true,
                             isLast = true,
+                            modifier = Modifier.padding(bottom = dimensionResource(R.dimen.normal_margin)),
                             onClick = {
                                 postNotificationPermissionEnsurer { /* no callback */ }
                             }
                         )
-                        largeSeparatorItem()
                     }
                 }
             }
-            clickablePreferenceItem(R.string.settings_debug_dump_crash_logs_title) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+
+            preferenceGroupItem("group_debug_actions") {
+                PreferenceView(
+                    titleId = R.string.settings_debug_dump_crash_logs_title,
                     summaryId = R.string.settings_debug_dump_crash_logs_summary,
-                    enabled = hasNotificationPermission,
-                    isFirst = true,
-                    isLast = !BreezyWeather.instance.debugMode
+                    enabled = hasNotificationPermission
                 ) {
                     scope.launch {
                         CrashLogUtils(context).dumpLogs()
                     }
                 }
-            }
 
-            if (BreezyWeather.instance.debugMode) {
-                smallSeparatorItem()
-                clickablePreferenceItem(R.string.settings_debug_force_weather_update) { id ->
-                    PreferenceViewWithCard(
-                        title = stringResource(id),
+                if (BreezyWeather.instance.debugMode) {
+                    OriginSettingsDivider()
+                    PreferenceView(
+                        title = stringResource(R.string.settings_debug_force_weather_update),
                         summary = "Execute job for debugging purpose",
-                        enabled = hasNotificationPermission,
-                        isLast = true
+                        enabled = hasNotificationPermission
                     ) {
                         scope.launch {
                             WeatherUpdateJob.startNow(context)
                         }
                     }
                 }
+            }
 
+            if (BreezyWeather.instance.debugMode) {
                 largeSeparatorItem()
 
                 sectionHeaderItem(R.string.settings_debug_section_unit_formatting)
-                switchPreferenceItem(R.string.settings_debug_use_numberformatter) { id ->
+                preferenceGroupItem("group_unit_formatting") {
                     SwitchPreferenceView(
-                        titleId = id,
+                        titleId = R.string.settings_debug_use_numberformatter,
                         summaryOnId = R.string.settings_enabled,
                         summaryOffId = R.string.settings_disabled,
                         checked = SettingsManager.getInstance(context).useNumberFormatter &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-                        isFirst = true,
+                        card = false,
                         onValueChanged = {
                             SettingsManager.getInstance(context).useNumberFormatter = it
                         }
                     )
-                }
-                smallSeparatorItem()
-                switchPreferenceItem(R.string.settings_debug_use_measureformat) { id ->
+                    OriginSettingsDivider()
                     SwitchPreferenceView(
-                        titleId = id,
+                        titleId = R.string.settings_debug_use_measureformat,
                         summaryOnId = R.string.settings_enabled,
                         summaryOffId = R.string.settings_disabled,
                         checked = SettingsManager.getInstance(context).useMeasureFormat,
-                        isLast = true,
+                        card = false,
                         onValueChanged = {
                             SettingsManager.getInstance(context).useMeasureFormat = it
                         }
@@ -169,26 +168,24 @@ fun DebugSettingsScreen(
                 largeSeparatorItem()
 
                 sectionHeaderItem(R.string.settings_debug_section_refresh_error)
-                RefreshErrorType.entries.forEachIndexed { index, refreshError ->
-                    clickablePreferenceItem(refreshError.shortMessage) { shortMessage ->
-                        PreferenceViewWithCard(
-                            titleId = shortMessage,
-                            isFirst = index == 0,
-                            isLast = index == RefreshErrorType.entries.lastIndex,
+                preferenceGroupItem("group_refresh_error") {
+                    RefreshErrorType.entries.forEachIndexed { index, refreshError ->
+                        if (index > 0) {
+                            OriginSettingsDivider()
+                        }
+                        PreferenceView(
+                            titleId = refreshError.shortMessage,
                             onClick = {
                                 refreshError.showDialogAction?.let { showDialogAction ->
                                     SnackbarHelper.showSnackbar(
-                                        content = context.getString(shortMessage),
+                                        content = context.getString(refreshError.shortMessage),
                                         action = context.getString(refreshError.actionButtonMessage)
                                     ) {
                                         showDialogAction(context)
                                     }
-                                } ?: SnackbarHelper.showSnackbar(context.getString(shortMessage))
+                                } ?: SnackbarHelper.showSnackbar(context.getString(refreshError.shortMessage))
                             }
                         )
-                    }
-                    if (index != RefreshErrorType.entries.lastIndex) {
-                        smallSeparatorItem()
                     }
                 }
                 sectionFooterItem(R.string.settings_debug_section_refresh_error)

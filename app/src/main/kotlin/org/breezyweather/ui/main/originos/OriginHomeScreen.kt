@@ -26,19 +26,24 @@ import android.os.Build
 import android.os.PowerManager
 import android.view.MotionEvent
 import android.view.Surface
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,6 +64,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,15 +88,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -119,9 +129,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.source.SourceFeature
+import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
 import kotlinx.coroutines.awaitCancellation
 import org.breezyweather.R
 import org.breezyweather.common.bus.EventBus
@@ -141,6 +154,7 @@ import org.breezyweather.domain.weather.originos.LifestyleIndexCalculator
 import org.breezyweather.sources.SourceManager
 import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
+import org.breezyweather.ui.theme.originos.LocalOriginTiltOffset
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
@@ -179,6 +193,16 @@ internal sealed interface OriginHomeBlock {
     data class BentoRow(val cards: List<CardDisplay>) : OriginHomeBlock
 }
 
+private class CitySwitchTracker(
+    var lastLocationId: String?,
+    var lastIndicatorIndex: Int,
+    var direction: Int = 1,
+)
+
+private class RetainedLocationRef(
+    var value: Location?,
+)
+
 @Composable
 fun OriginHomeScreen(
     location: Location?,
@@ -214,7 +238,10 @@ fun OriginHomeScreen(
     val haptic = LocalHapticFeedback.current
     val settings = remember(context) { SettingsManager.getInstance(context) }
     val temperatureUnit = remember(context, location) { settings.getTemperatureUnit(context) }
-    val listState = rememberLazyListState()
+    val fallbackListState = rememberLazyListState()
+    var activeListState by remember { mutableStateOf(fallbackListState) }
+    var activeHeroHeightPx by remember { mutableIntStateOf(0) }
+    val currentActiveListState by rememberUpdatedState(activeListState)
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
     val currentOnForceRefresh by rememberUpdatedState(onForceRefresh)
@@ -255,7 +282,8 @@ fun OriginHomeScreen(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || currentIsRefreshing) return Offset.Zero
-                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                val list = currentActiveListState
+                val atTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
                 val isVerticalDown = available.y > 0f && (isDraggingPull || available.y > kotlin.math.abs(available.x) * 1.15f)
                 if (isVerticalDown && gestureStartedAtTop && atTop) {
                     isDraggingPull = true
@@ -313,16 +341,12 @@ fun OriginHomeScreen(
     var activeLifestyleType by rememberSaveable { mutableStateOf<String?>(null) }
     var shareSheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(activeListState) {
         snapshotFlow {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0
         }.collect { canScrollUp ->
             onCanScrollUpChanged(canScrollUp)
         }
-    }
-
-    LaunchedEffect(location?.formattedId) {
-        listState.scrollToItem(0)
     }
 
     val pollenIndexSource: PollenIndexSource? = remember(location) {
@@ -333,46 +357,25 @@ fun OriginHomeScreen(
         }
     }
 
-    val weather = location?.weather
-    val configuredCards = remember(location, settings.cardDisplayList) {
-        val raw = settings.cardDisplayList
-        // Ensure legacy saved preferences still expose Highlights and Lifestyle when migrating
-        val withOriginDefaults = buildList {
-            if (CardDisplay.CARD_HIGHLIGHTS !in raw &&
-                CardDisplay.CARD_FEELS_LIKE !in raw &&
-                CardDisplay.CARD_AVERAGES !in raw &&
-                CardDisplay.CARD_LIFESTYLE !in raw
-            ) {
-                addAll(raw)
-                add(CardDisplay.CARD_FEELS_LIKE)
-                add(CardDisplay.CARD_AVERAGES)
-                add(CardDisplay.CARD_HIGHLIGHTS)
-                add(CardDisplay.CARD_LIFESTYLE)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topHeaderHeight = statusTop + 64.dp
+    val collapseSpanPx = with(density) { 130.dp.toPx() }
+    val hasCurrentWeather = location?.weather != null
+    val activeCollapseProgressState = remember(collapseSpanPx, hasCurrentWeather) {
+        derivedStateOf {
+            if (!hasCurrentWeather) {
+                0f
             } else {
-                addAll(raw.filterNot { it == CardDisplay.CARD_HIGHLIGHTS })
-                if (CardDisplay.CARD_HIGHLIGHTS in raw) {
-                    add(CardDisplay.CARD_HIGHLIGHTS)
+                val currentList = activeListState
+                if (currentList.firstVisibleItemIndex > 0) {
+                    1f
+                } else {
+                    (currentList.firstVisibleItemScrollOffset / collapseSpanPx).coerceIn(0f, 1f)
                 }
             }
         }
-        filterVisibleCards(withOriginDefaults, location)
     }
-
-    val homeBlocks = remember(configuredCards, layoutSpec.bentoColumns) {
-        groupCardsIntoBentoBlocks(configuredCards, layoutSpec.bentoColumns)
-    }
-
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val isScrolled by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36
-        }
-    }
-    val statusScrimAlphaState = animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        label = "statusScrimAlpha"
-    )
 
     OriginWeatherTheme(
         location = location,
@@ -463,10 +466,26 @@ fun OriginHomeScreen(
             isBackgroundAnimationEnabled &&
             !powerSaveMode
 
-        val scrollFadeSpanPx = with(density) { statusTop.toPx() } + 500f
-        val scrollRateState = remember(scrollFadeSpanPx) {
+        val scrollFadeSpanPx = with(density) { statusTop.toPx() + 420.dp.toPx() }
+        val defaultHeroHeightPx = with(density) { 210.dp.toPx() }
+        val itemSpacingPx = with(density) { 12.dp.toPx() }
+        val fallbackItemStridePx = with(density) { 200.dp.toPx() }
+        val scrollRateState = remember(
+            scrollFadeSpanPx,
+            defaultHeroHeightPx,
+            itemSpacingPx,
+            fallbackItemStridePx
+        ) {
             derivedStateOf {
-                val approxScrollY = listState.firstVisibleItemIndex * 280 + listState.firstVisibleItemScrollOffset
+                val currentList = activeListState
+                val firstIdx = currentList.firstVisibleItemIndex
+                val firstOffset = currentList.firstVisibleItemScrollOffset.toFloat()
+                val approxScrollY = if (firstIdx == 0) {
+                    firstOffset
+                } else {
+                    val heroPx = if (activeHeroHeightPx > 0) activeHeroHeightPx.toFloat() else defaultHeroHeightPx
+                    heroPx + itemSpacingPx + (firstIdx - 1) * fallbackItemStridePx + firstOffset
+                }
                 (approxScrollY / scrollFadeSpanPx).coerceIn(0f, 1f)
             }
         }
@@ -482,16 +501,28 @@ fun OriginHomeScreen(
             skyState.configure(weatherKind, daylight, shouldAnimateSky, canvasWidthPx, canvasHeightPx)
         }
 
-        // Lifecycle-aware ~30fps sky animation loop; halts when animations are off,
-        // battery saver is active, or the user has scrolled past the hero sky.
-        LaunchedEffect(skyState, shouldAnimateSky, isSkyVisible, lifecycleOwner) {
+        val isHighFrameRateWeather = when (weatherKind) {
+            WeatherView.WEATHER_KIND_RAINY,
+            WeatherView.WEATHER_KIND_SLEET,
+            WeatherView.WEATHER_KIND_HAIL,
+            WeatherView.WEATHER_KIND_WIND,
+            WeatherView.WEATHER_KIND_THUNDERSTORM,
+            WeatherView.WEATHER_KIND_THUNDER,
+            -> true
+            else -> false
+        }
+        val frameIntervalNs = if (isHighFrameRateWeather) 15_500_000L else 32_000_000L
+
+        // Lifecycle-aware adaptive sky animation loop (~60fps for rain/hail/wind/storms, ~30fps otherwise);
+        // halts when animations are off, battery saver is active, or the user has scrolled past the sky span.
+        LaunchedEffect(skyState, shouldAnimateSky, isSkyVisible, frameIntervalNs, lifecycleOwner) {
             if (!shouldAnimateSky || !isSkyVisible) return@LaunchedEffect
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 skyState.resetFrameClock()
                 var lastTickNs = 0L
                 while (true) {
                     withFrameNanos { frameTimeNs ->
-                        if (lastTickNs == 0L || frameTimeNs - lastTickNs >= 33_000_000L) {
+                        if (lastTickNs == 0L || frameTimeNs - lastTickNs >= frameIntervalNs) {
                             lastTickNs = frameTimeNs
                             skyState.step(frameTimeNs)
                         }
@@ -527,16 +558,18 @@ fun OriginHomeScreen(
 
         CompositionLocalProvider(
             LocalOriginBackdrop provides if (supportsRenderEffect) skyBackdrop else null,
-            LocalOriginOverlayBackdrop provides if (supportsRenderEffect) overlayBackdrop else null
+            LocalOriginOverlayBackdrop provides if (supportsRenderEffect) overlayBackdrop else null,
+            LocalOriginTiltOffset provides skyState.tiltAngleOffsetState
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(listState) {
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            gestureStartedAtTop = listState.firstVisibleItemIndex == 0 &&
-                                listState.firstVisibleItemScrollOffset == 0
+                            val list = currentActiveListState
+                            gestureStartedAtTop = list.firstVisibleItemIndex == 0 &&
+                                list.firstVisibleItemScrollOffset == 0
                             crossedHapticThreshold = false
                             consumeNextPullFling = false
                             var releasedNormally = false
@@ -572,8 +605,6 @@ fun OriginHomeScreen(
                         }
                     }
             ) {
-                val topHeaderHeight = statusTop + 60.dp
-
                 // 1. Live weather sky rendered directly into a single Compose Canvas (sibling, never nested!)
                 Canvas(
                     modifier = Modifier
@@ -599,201 +630,189 @@ fun OriginHomeScreen(
 
                 // 2. Scrollable forecast cards recorded into sibling cardsBackdrop so floating chrome
                 //    composites skyBackdrop + cardsBackdrop via rememberCombinedBackdrop without nesting.
+                val citySwitchTracker = remember {
+                    CitySwitchTracker(
+                        lastLocationId = location?.formattedId,
+                        lastIndicatorIndex = indicatorIndex
+                    )
+                }
+                val citySwitchDirection = remember(location?.formattedId, indicatorIndex, indicatorTotal) {
+                    val currentId = location?.formattedId
+                    if (citySwitchTracker.lastLocationId != currentId) {
+                        citySwitchTracker.direction = when {
+                            indicatorTotal <= 1 -> 1
+                            indicatorTotal > 2 && indicatorIndex == 0 && citySwitchTracker.lastIndicatorIndex == indicatorTotal - 1 -> 1
+                            indicatorTotal > 2 && indicatorIndex == indicatorTotal - 1 && citySwitchTracker.lastIndicatorIndex == 0 -> -1
+                            indicatorIndex >= citySwitchTracker.lastIndicatorIndex -> 1
+                            else -> -1
+                        }
+                        citySwitchTracker.lastLocationId = currentId
+                    }
+                    citySwitchTracker.lastIndicatorIndex = indicatorIndex
+                    citySwitchTracker.direction
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (supportsRenderEffect) Modifier.layerBackdrop(cardsBackdrop) else Modifier)
                 ) {
-                    val adaptiveCardWidthModifier = Modifier
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                        .let { base ->
-                            layoutSpec.contentMaxWidthDp?.let { maxDp ->
-                                base.widthIn(max = maxDp.dp)
-                            } ?: base
-                        }
-                        .fillMaxWidth()
-
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationY = contentShiftPxState.value
-                            }
-                            .nestedScroll(longPullNestedScroll)
-                            .nestedScroll(nestedScrollInterop),
-                        contentPadding = PaddingValues(
-                            top = topHeaderHeight,
-                            bottom = navBottom + 104.dp
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-
-                if (location == null || weather == null) {
-                    item(key = "empty_state") {
-                        Box(
-                            modifier = adaptiveCardWidthModifier
-                                .padding(top = 120.dp, start = 24.dp, end = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_pull_down_to_refresh),
-                                style = typography.bodyCompact,
-                                color = colors.onGlassPrimary,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                } else {
-                    item(key = "hero") {
-                        Box(modifier = adaptiveCardWidthModifier) {
-                            OriginHeroSection(
-                                location = location,
-                                temperatureUnit = temperatureUnit,
-                                onAqiClick = {
-                                    activeDetailRequest = DetailScreen.TAG_AIR_QUALITY to (weather.todayIndex ?: 0)
-                                },
-                                onHeroTempClick = {
-                                    activeDetailRequest = DetailScreen.TAG_CONDITIONS to (weather.todayIndex ?: 0)
-                                }
-                            )
-                        }
-                    }
-
-                    val activeAlerts = weather.currentAlertList
-                    if (activeAlerts.isNotEmpty()) {
-                        item(key = "alert_banner") {
-                            Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
-                                OriginAlertBannerCard(
-                                    alerts = activeAlerts,
-                                    location = location,
-                                    onAlertClick = { alert -> onOpenAlert(alert.alertId) }
-                                )
-                            }
-                        }
-                    }
-
-                    homeBlocks.forEachIndexed { index, block ->
-                        when (block) {
-                            is OriginHomeBlock.FullWidth -> {
-                                item(key = "full_${block.card.id}_$index") {
-                                    Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
-                                        RenderFullWidthCard(
-                                            card = block.card,
-                                            location = location,
-                                            resourceProvider = resourceProvider,
-                                            temperatureUnit = temperatureUnit,
-                                            onOpenDetail = { screen, dayIdx ->
-                                                activeDetailRequest = screen to (dayIdx ?: (weather.todayIndex ?: 0))
-                                            },
-                                            onLifestyleClick = { activeLifestyleType = it.type.name }
-                                        )
-                                    }
-                                }
-                            }
-                            is OriginHomeBlock.BentoRow -> {
-                                val rowKey = block.cards.joinToString("_") { it.id }
-                                item(key = "row_${rowKey}_$index") {
-                                    Row(
-                                        modifier = adaptiveCardWidthModifier
-                                            .height(IntrinsicSize.Max)
-                                            .padding(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        for (col in 0 until layoutSpec.bentoColumns) {
-                                            val card = block.cards.getOrNull(col)
-                                            if (card != null) {
-                                                RenderBentoHalfCard(
-                                                    card = card,
-                                                    location = location,
-                                                    temperatureUnit = temperatureUnit,
-                                                    onOpenDetail = { screen ->
-                                                        activeDetailRequest = screen to (weather.todayIndex ?: 0)
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .fillMaxHeight()
-                                                )
-                                            } else {
-                                                Spacer(modifier = Modifier.weight(1f))
+                    AnimatedContent(
+                        targetState = location?.formattedId,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            if (motionReduced) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val enterSlide = citySwitchDirection
+                                (fadeIn(animationSpec = tween(durationMillis = 240)) +
+                                    slideInHorizontally(animationSpec = tween(durationMillis = 280)) { width ->
+                                        enterSlide * (width / 8)
+                                    })
+                                    .togetherWith(
+                                        fadeOut(animationSpec = tween(durationMillis = 180)) +
+                                            slideOutHorizontally(animationSpec = tween(durationMillis = 240)) { width ->
+                                                -enterSlide * (width / 10)
                                             }
-                                        }
-                                    }
-                                }
+                                    )
+                            }
+                        },
+                        label = "originCitySwitchTransition"
+                    ) { targetId ->
+                        val retainedRef = remember(targetId) { RetainedLocationRef(location) }
+                        val pageLocation = if (targetId == location?.formattedId) {
+                            retainedRef.value = location
+                            location
+                        } else {
+                            retainedRef.value
+                        }
+                        val pageListState = rememberLazyListState()
+                        val isCurrentTarget = targetId == location?.formattedId
+                        SideEffect {
+                            if (isCurrentTarget && activeListState !== pageListState) {
+                                activeListState = pageListState
+                                activeHeroHeightPx = 0
                             }
                         }
-                    }
 
-                    item(key = "attribution_footer") {
-                        val forecastSource = remember(location.forecastSource) {
-                            sourceManager.getWeatherSource(location.forecastSource)
-                        }
-                        val attribution = forecastSource
-                            ?.supportedFeatures
-                            ?.get(SourceFeature.FORECAST)
-                            ?: forecastSource?.name
-                            ?: ""
-                        if (attribution.isNotBlank()) {
-                            Text(
-                                text = attribution,
-                                style = typography.captionTabular,
-                                color = colors.onGlassMuted,
-                                textAlign = TextAlign.Center,
-                                modifier = adaptiveCardWidthModifier
-                                    .padding(horizontal = 24.dp, vertical = 12.dp)
-                            )
-                        }
+                        OriginCityWeatherFeed(
+                            location = pageLocation,
+                            listState = pageListState,
+                            layoutSpec = layoutSpec,
+                            settings = settings,
+                            resourceProvider = resourceProvider,
+                            sourceManager = sourceManager,
+                            temperatureUnit = temperatureUnit,
+                            topHeaderHeight = topHeaderHeight,
+                            navBottom = navBottom,
+                            collapseSpanPx = collapseSpanPx,
+                            motionReduced = motionReduced,
+                            contentShiftPxProvider = { contentShiftPxState.value },
+                            longPullNestedScroll = longPullNestedScroll,
+                            nestedScrollInterop = nestedScrollInterop,
+                            onHeroHeightChanged = { heightPx ->
+                                if (isCurrentTarget && activeHeroHeightPx != heightPx) {
+                                    activeHeroHeightPx = heightPx
+                                }
+                            },
+                            onOpenDetail = { screen, dayIdx ->
+                                activeDetailRequest = screen to dayIdx
+                            },
+                            onOpenAlert = onOpenAlert,
+                            onLifestyleClick = { activeLifestyleType = it.type.name }
+                        )
                     }
-                }
-            }
-            } // end contentBackdrop Box
+                } // end contentBackdrop Box
 
                 val adaptiveChromeModifier = layoutSpec.contentMaxWidthDp?.let { maxDp ->
                     Modifier.widthIn(max = maxDp.dp)
                 } ?: Modifier
-                val topScrimBrush = remember(colors.skyTop) {
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to colors.skyTop.copy(alpha = 0.98f),
-                            0.80f to colors.skyTop.copy(alpha = 0.92f),
-                            1f to Color.Transparent
-                        )
-                    )
+                val headerSurfaceTint = remember(colors.skyTop, colors.isLightSky) {
+                    if (colors.isLightSky) {
+                        lerp(colors.skyTop, Color(0xFF0F1E36), 0.35f).copy(alpha = 0.36f)
+                    } else {
+                        colors.skyTop.copy(alpha = 0.36f)
+                    }
                 }
+                val headerFallbackColor = remember(colors.skyTop) {
+                    lerp(colors.skyTop, Color(0xFF0F1E36), 0.30f).copy(alpha = 0.86f)
+                }
+                val headerHairlineColor = remember { Color.White.copy(alpha = 0.18f) }
+                val headerShapeProvider: () -> Shape = remember { { RectangleShape } }
+                val headerBlurEffects: BackdropEffectScope.() -> Unit = remember {
+                    {
+                        blur(radius = 22.dp.toPx())
+                    }
+                }
+                val headerDrawSurface: DrawScope.() -> Unit = remember(headerSurfaceTint) {
+                    { drawRect(headerSurfaceTint) }
+                }
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .drawBehind {
-                            val alpha = statusScrimAlphaState.value.coerceIn(0f, 1f)
-                            if (alpha > 0.001f) {
-                                drawRect(brush = topScrimBrush, alpha = alpha)
-                            }
-                        },
+                        .clipToBounds(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                OriginTopHeaderBar(
-                    location = location,
-                    hasCurrentLocation = hasCurrentLocation,
-                    onManageLocationsClick = onManageLocationsClick,
-                    onAddClick = onAddLocationClick,
-                    onAddCurrentLocationClick = onAddCurrentLocationClick,
-                    onForceRefreshClick = { currentOnForceRefresh() },
-                    onShareClick = {
-                        if (location?.weather != null) {
-                            shareSheetOpen = true
-                        } else {
-                            onShareClick()
-                        }
-                    },
-                    onEditLocationClick = onEditLocationClick,
-                    onSettingsClick = onSettingsClick,
-                    onCardDisplayClick = onCardDisplayClick,
-                    onOpenInOtherAppClick = onOpenInOtherAppClick,
-                    modifier = adaptiveChromeModifier
-                )
-            }
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                alpha = activeCollapseProgressState.value
+                            }
+                            .then(
+                                if (supportsRenderEffect) {
+                                    Modifier.drawPlainBackdrop(
+                                        backdrop = overlayBackdrop,
+                                        shape = headerShapeProvider,
+                                        effects = headerBlurEffects,
+                                        onDrawSurface = headerDrawSurface
+                                    )
+                                } else {
+                                    Modifier.drawBehind {
+                                        drawRect(headerFallbackColor)
+                                    }
+                                }
+                            )
+                    )
+
+                    OriginTopHeaderBar(
+                        location = location,
+                        hasCurrentLocation = hasCurrentLocation,
+                        onManageLocationsClick = onManageLocationsClick,
+                        onAddClick = onAddLocationClick,
+                        onAddCurrentLocationClick = onAddCurrentLocationClick,
+                        onForceRefreshClick = { currentOnForceRefresh() },
+                        onShareClick = {
+                            if (location?.weather != null) {
+                                shareSheetOpen = true
+                            } else {
+                                onShareClick()
+                            }
+                        },
+                        onEditLocationClick = onEditLocationClick,
+                        onSettingsClick = onSettingsClick,
+                        onCardDisplayClick = onCardDisplayClick,
+                        onOpenInOtherAppClick = onOpenInOtherAppClick,
+                        temperatureUnit = temperatureUnit,
+                        collapseProgressState = activeCollapseProgressState,
+                        modifier = adaptiveChromeModifier
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .graphicsLayer {
+                                alpha = activeCollapseProgressState.value
+                            }
+                            .drawBehind {
+                                drawRect(headerHairlineColor)
+                            }
+                    )
+                }
 
             // Sleek OriginOS long-pull refresh pill right beneath the top header bar
             val showPullPill by remember(isRefreshing) {
@@ -832,6 +851,7 @@ fun OriginHomeScreen(
                     onPreviousLocation = onPreviousLocation,
                     onNextLocation = onNextLocation,
                     onManageLocationsClick = onManageLocationsClick,
+                    isMotionReduced = motionReduced,
                     modifier = adaptiveChromeModifier.align(Alignment.BottomCenter)
                 )
             }
@@ -871,6 +891,221 @@ fun OriginHomeScreen(
                 onShareTextFallback = onShareClick,
                 onDismiss = { shareSheetOpen = false }
             )
+        }
+    }
+}
+
+@Composable
+private fun OriginCityWeatherFeed(
+    location: Location?,
+    listState: LazyListState,
+    layoutSpec: OriginHomeLayoutSpec,
+    settings: SettingsManager,
+    resourceProvider: ResourceProvider,
+    sourceManager: SourceManager,
+    temperatureUnit: org.breezyweather.unit.temperature.TemperatureUnit,
+    topHeaderHeight: androidx.compose.ui.unit.Dp,
+    navBottom: androidx.compose.ui.unit.Dp,
+    collapseSpanPx: Float,
+    motionReduced: Boolean,
+    contentShiftPxProvider: () -> Float,
+    longPullNestedScroll: NestedScrollConnection,
+    nestedScrollInterop: NestedScrollConnection,
+    onHeroHeightChanged: (Int) -> Unit,
+    onOpenDetail: (DetailScreen, Int) -> Unit,
+    onOpenAlert: (String?) -> Unit,
+    onLifestyleClick: (LifestyleIndex) -> Unit,
+) {
+    val colors = OriginTheme.colors
+    val typography = OriginTheme.typography
+    val weather = location?.weather
+    val hasWeather = weather != null
+    val collapseProgressState = remember(listState, collapseSpanPx, hasWeather) {
+        derivedStateOf {
+            if (!hasWeather) {
+                0f
+            } else if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / collapseSpanPx).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    val configuredCards = remember(location, settings.cardDisplayList) {
+        val raw = settings.cardDisplayList
+        // Ensure legacy saved preferences still expose Highlights and Lifestyle when migrating
+        val withOriginDefaults = buildList {
+            if (CardDisplay.CARD_HIGHLIGHTS !in raw &&
+                CardDisplay.CARD_FEELS_LIKE !in raw &&
+                CardDisplay.CARD_AVERAGES !in raw &&
+                CardDisplay.CARD_LIFESTYLE !in raw
+            ) {
+                addAll(raw)
+                add(CardDisplay.CARD_FEELS_LIKE)
+                add(CardDisplay.CARD_AVERAGES)
+                add(CardDisplay.CARD_HIGHLIGHTS)
+                add(CardDisplay.CARD_LIFESTYLE)
+            } else {
+                addAll(raw.filterNot { it == CardDisplay.CARD_HIGHLIGHTS })
+                if (CardDisplay.CARD_HIGHLIGHTS in raw) {
+                    add(CardDisplay.CARD_HIGHLIGHTS)
+                }
+            }
+        }
+        filterVisibleCards(withOriginDefaults, location)
+    }
+
+    val homeBlocks = remember(configuredCards, layoutSpec.bentoColumns) {
+        groupCardsIntoBentoBlocks(configuredCards, layoutSpec.bentoColumns)
+    }
+
+    val adaptiveCardWidthModifier = Modifier
+        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        .let { base ->
+            layoutSpec.contentMaxWidthDp?.let { maxDp ->
+                base.widthIn(max = maxDp.dp)
+            } ?: base
+        }
+        .fillMaxWidth()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = contentShiftPxProvider()
+            }
+            .nestedScroll(longPullNestedScroll)
+            .nestedScroll(nestedScrollInterop),
+        contentPadding = PaddingValues(
+            top = topHeaderHeight,
+            bottom = navBottom + 104.dp
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (location == null || weather == null) {
+            item(key = "empty_state") {
+                Box(
+                    modifier = adaptiveCardWidthModifier
+                        .padding(top = 120.dp, start = 24.dp, end = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_pull_down_to_refresh),
+                        style = typography.bodyCompact,
+                        color = colors.onGlassPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            item(key = "hero") {
+                Box(
+                    modifier = adaptiveCardWidthModifier.onSizeChanged { size ->
+                        onHeroHeightChanged(size.height)
+                    }
+                ) {
+                    OriginHeroSection(
+                        location = location,
+                        temperatureUnit = temperatureUnit,
+                        collapseProgressState = collapseProgressState,
+                        isMotionReduced = motionReduced,
+                        onAqiClick = {
+                            onOpenDetail(DetailScreen.TAG_AIR_QUALITY, weather.todayIndex ?: 0)
+                        },
+                        onHeroTempClick = {
+                            onOpenDetail(DetailScreen.TAG_CONDITIONS, weather.todayIndex ?: 0)
+                        }
+                    )
+                }
+            }
+
+            val activeAlerts = weather.currentAlertList
+            if (activeAlerts.isNotEmpty()) {
+                item(key = "alert_banner") {
+                    Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
+                        OriginAlertBannerCard(
+                            alerts = activeAlerts,
+                            location = location,
+                            onAlertClick = { alert -> onOpenAlert(alert.alertId) }
+                        )
+                    }
+                }
+            }
+
+            homeBlocks.forEachIndexed { index, block ->
+                when (block) {
+                    is OriginHomeBlock.FullWidth -> {
+                        item(key = "full_${block.card.id}_$index") {
+                            Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
+                                RenderFullWidthCard(
+                                    card = block.card,
+                                    location = location,
+                                    resourceProvider = resourceProvider,
+                                    temperatureUnit = temperatureUnit,
+                                    onOpenDetail = { screen, dayIdx ->
+                                        onOpenDetail(screen, dayIdx ?: (weather.todayIndex ?: 0))
+                                    },
+                                    onLifestyleClick = onLifestyleClick
+                                )
+                            }
+                        }
+                    }
+                    is OriginHomeBlock.BentoRow -> {
+                        val rowKey = block.cards.joinToString("_") { it.id }
+                        item(key = "row_${rowKey}_$index") {
+                            Row(
+                                modifier = adaptiveCardWidthModifier
+                                    .height(IntrinsicSize.Max)
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                for (col in 0 until layoutSpec.bentoColumns) {
+                                    val card = block.cards.getOrNull(col)
+                                    if (card != null) {
+                                        RenderBentoHalfCard(
+                                            card = card,
+                                            location = location,
+                                            temperatureUnit = temperatureUnit,
+                                            onOpenDetail = { screen ->
+                                                onOpenDetail(screen, weather.todayIndex ?: 0)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "attribution_footer") {
+                val forecastSource = remember(location.forecastSource) {
+                    sourceManager.getWeatherSource(location.forecastSource)
+                }
+                val attribution = forecastSource
+                    ?.supportedFeatures
+                    ?.get(SourceFeature.FORECAST)
+                    ?: forecastSource?.name
+                    ?: ""
+                if (attribution.isNotBlank()) {
+                    Text(
+                        text = attribution,
+                        style = typography.captionTabular,
+                        color = colors.onGlassMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = adaptiveCardWidthModifier
+                            .padding(horizontal = 24.dp, vertical = 12.dp)
+                    )
+                }
+            }
         }
     }
 }

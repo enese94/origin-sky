@@ -30,10 +30,11 @@ import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
-import org.breezyweather.ui.settings.preference.composables.ListPreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.bottomInsetItem
+import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.listPreferenceItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 import org.breezyweather.unit.distance.DistanceUnit
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.precipitation.PrecipitationUnit
@@ -51,12 +52,13 @@ fun UnitSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
+    val screenTitle = stringResource(R.string.settings_units)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_units),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -64,12 +66,13 @@ fun UnitSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
-            listPreferenceItem(R.string.settings_units_temperature) { id ->
+            preferenceGroupItem("group_units") {
                 val allowedTemperatureUnits = TemperatureUnit.entries.filter { it != TemperatureUnit.DECI_CELSIUS }
-                val valueArray = arrayOf("auto") + allowedTemperatureUnits.map { it.id }
-                val nameArray = arrayOf(
+                val tempValues = arrayOf("auto") + allowedTemperatureUnits.map { it.id }
+                val tempNames = arrayOf(
                     stringResource(
                         R.string.parenthesis,
                         stringResource(R.string.settings_regional_preference),
@@ -79,35 +82,32 @@ fun UnitSettingsScreen(
                 ) + allowedTemperatureUnits.map {
                     it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
                 }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_units_temperature),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        tempValues.indexOfFirst { it == value }.let { if (it == -1) tempNames[0] else tempNames[it] }
                     },
                     selectedKey = SettingsManager.getInstance(context).temperatureUnit?.id ?: "auto",
-                    valueArray = valueArray,
-                    nameArray = nameArray,
-                    isFirst = true,
+                    valueArray = tempValues,
+                    nameArray = tempNames,
                     onValueChanged = { temperatureUnitId ->
                         SettingsManager.getInstance(context).temperatureUnit = if (temperatureUnitId != "auto") {
                             TemperatureUnit.getUnit(temperatureUnitId)
                         } else {
                             null
                         }
-
-                        // Widgets and notification-widget may use units, update them
                         updateWidgetIfNecessary(context)
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_units_precipitation) { id ->
+
+                OriginSettingsDivider()
+
                 val allowedPrecipitationUnits = PrecipitationUnit.entries.filter { it != PrecipitationUnit.MICROMETER }
-                val valueArray = arrayOf("auto") + allowedPrecipitationUnits.map { it.id }
+                val precipValues = arrayOf("auto") + allowedPrecipitationUnits.map { it.id }
                 val defaultUnit = PrecipitationUnit.getDefaultUnit(context.currentLocale)
                 val snowfallUnit = PrecipitationUnit.getDefaultSnowfallUnit(context.currentLocale)
-                val nameArray = arrayOf(
+                val precipNames = arrayOf(
                     stringResource(
                         R.string.parenthesis,
                         stringResource(R.string.settings_regional_preference),
@@ -132,32 +132,30 @@ fun UnitSettingsScreen(
                 ) + allowedPrecipitationUnits.map {
                     it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
                 }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_units_precipitation),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        precipValues.indexOfFirst { it == value }.let { if (it == -1) precipNames[0] else precipNames[it] }
                     },
                     selectedKey = SettingsManager.getInstance(context).precipitationUnit?.id ?: "auto",
-                    valueArray = valueArray,
-                    nameArray = nameArray,
+                    valueArray = precipValues,
+                    nameArray = precipNames,
                     onValueChanged = { precipitationUnitId ->
                         SettingsManager.getInstance(context).precipitationUnit = if (precipitationUnitId != "auto") {
                             PrecipitationUnit.getUnit(precipitationUnitId)
                         } else {
                             null
                         }
-
-                        // Widgets and notification-widget may use units, update them
                         updateWidgetIfNecessary(context)
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_units_speed) { id ->
+
+                OriginSettingsDivider()
+
                 val allowedSpeedUnits = SpeedUnit.entries.filter { it != SpeedUnit.CENTIMETER_PER_SECOND }
-                val valueArray = arrayOf("auto") + allowedSpeedUnits.map { it.id }
-                val nameArray = arrayOf(
+                val speedValues = arrayOf("auto") + allowedSpeedUnits.map { it.id }
+                val speedNames = arrayOf(
                     stringResource(
                         R.string.parenthesis,
                         stringResource(R.string.settings_regional_preference),
@@ -167,32 +165,30 @@ fun UnitSettingsScreen(
                 ) + allowedSpeedUnits.map {
                     it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
                 }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_units_speed),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        speedValues.indexOfFirst { it == value }.let { if (it == -1) speedNames[0] else speedNames[it] }
                     },
                     selectedKey = SettingsManager.getInstance(context).speedUnit?.id ?: "auto",
-                    valueArray = valueArray,
-                    nameArray = nameArray,
+                    valueArray = speedValues,
+                    nameArray = speedNames,
                     onValueChanged = { speedUnitId ->
                         SettingsManager.getInstance(context).speedUnit = if (speedUnitId != "auto") {
                             SpeedUnit.getUnit(speedUnitId)
                         } else {
                             null
                         }
-
-                        // Widgets and notification-widget may use units, update them
                         updateWidgetIfNecessary(context)
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_units_distance) { id ->
+
+                OriginSettingsDivider()
+
                 val allowedDistanceUnits = DistanceUnit.entries
-                val valueArray = arrayOf("auto") + allowedDistanceUnits.map { it.id }
-                val nameArray = arrayOf(
+                val distanceValues = arrayOf("auto") + allowedDistanceUnits.map { it.id }
+                val distanceNames = arrayOf(
                     stringResource(
                         R.string.parenthesis,
                         stringResource(R.string.settings_regional_preference),
@@ -202,32 +198,30 @@ fun UnitSettingsScreen(
                 ) + allowedDistanceUnits.map {
                     it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
                 }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_units_distance),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        distanceValues.indexOfFirst { it == value }.let { if (it == -1) distanceNames[0] else distanceNames[it] }
                     },
                     selectedKey = SettingsManager.getInstance(context).distanceUnit?.id ?: "auto",
-                    valueArray = valueArray,
-                    nameArray = nameArray,
+                    valueArray = distanceValues,
+                    nameArray = distanceNames,
                     onValueChanged = { distanceUnitId ->
                         SettingsManager.getInstance(context).distanceUnit = if (distanceUnitId != "auto") {
                             DistanceUnit.getUnit(distanceUnitId)
                         } else {
                             null
                         }
-
-                        // Widgets and notification-widget may use units, update them
                         updateWidgetIfNecessary(context)
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_units_pressure) { id ->
+
+                OriginSettingsDivider()
+
                 val allowedPressureUnits = PressureUnit.entries.filter { it != PressureUnit.PASCAL }
-                val valueArray = arrayOf("auto") + allowedPressureUnits.map { it.id }
-                val nameArray = arrayOf(
+                val pressureValues = arrayOf("auto") + allowedPressureUnits.map { it.id }
+                val pressureNames = arrayOf(
                     stringResource(
                         R.string.parenthesis,
                         stringResource(R.string.settings_regional_preference),
@@ -237,28 +231,27 @@ fun UnitSettingsScreen(
                 ) + allowedPressureUnits.map {
                     it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
                 }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_units_pressure),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        pressureValues.indexOfFirst { it == value }.let { if (it == -1) pressureNames[0] else pressureNames[it] }
                     },
                     selectedKey = SettingsManager.getInstance(context).pressureUnit?.id ?: "auto",
-                    valueArray = valueArray,
-                    nameArray = nameArray,
-                    isLast = true,
+                    valueArray = pressureValues,
+                    nameArray = pressureNames,
                     onValueChanged = { pressureUnitId ->
                         SettingsManager.getInstance(context).pressureUnit = if (pressureUnitId != "auto") {
                             PressureUnit.getUnit(pressureUnitId)
                         } else {
                             null
                         }
-
-                        // Widgets and notification-widget may use units, update them
                         updateWidgetIfNecessary(context)
                         updateNotificationIfNecessary(context)
                     }
                 )
             }
+
+            bottomInsetItem()
         }
     }
 }

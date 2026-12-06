@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,20 +46,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.breezyweather.R
-import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsRow
 
 @Composable
 fun PreferenceViewWithCard(
@@ -150,17 +146,49 @@ fun PreferenceView(
     card: Boolean = false,
     colors: ListItemColors = ListItemDefaults.colors(),
     onClose: (() -> Unit)? = null,
+    trailingValue: String? = null,
+    iconTint: Color? = null,
     onClick: () -> Unit,
 ) {
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
-    val paddingValues = if (isOriginAtmospheric) {
-        if (onClose == null) PaddingValues(vertical = 3.dp) else PaddingValues(bottom = 4.dp)
-    } else if (onClose == null) {
+    if (isOriginAtmospheric) {
+        OriginSettingsRow(
+            title = title,
+            modifier = modifier,
+            summary = summary,
+            iconId = iconId,
+            iconTint = iconTint ?: OriginTheme.colors.accentPrimary,
+            enabled = enabled,
+            trailingValue = trailingValue,
+            showChevron = onClose == null,
+            onClick = onClick,
+            trailingContent = onClose?.let { closeAction ->
+                {
+                    IconButton(
+                        onClick = closeAction,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = OriginTheme.colors.onGlassMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        )
+        return
+    }
+
+    val paddingValues = if (onClose == null) {
         PaddingValues(vertical = 8.dp)
     } else {
         PaddingValues(bottom = 8.dp)
     }
-    val effectiveColors = if (card || isOriginAtmospheric) {
+    val effectiveColors = if (card) {
         ListItemDefaults.colors(containerColor = Color.Transparent)
     } else {
         colors
@@ -183,9 +211,9 @@ fun PreferenceView(
             {
                 Icon(
                     painter = painterResource(iconId),
-                    tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     contentDescription = null,
-                    modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         } else {
@@ -201,16 +229,8 @@ fun PreferenceView(
                 ) {
                     Text(
                         text = title,
-                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
-                        style = if (isOriginAtmospheric) {
-                            OriginTheme.typography.bodyCompact.copy(
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else {
-                            MaterialTheme.typography.titleMedium
-                        }
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium
                     )
                 }
                 if (onClose != null) {
@@ -224,7 +244,7 @@ fun PreferenceView(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.action_close),
-                            tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -234,34 +254,14 @@ fun PreferenceView(
             {
                 Column {
                     if (onClose == null) { // We already have spacing from close button
-                        Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
                     }
                     Text(
                         text = summary,
-                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = if (isOriginAtmospheric) {
-                            OriginTheme.typography.bodyCompact.copy(
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                fontWeight = FontWeight.Normal
-                            )
-                        } else {
-                            MaterialTheme.typography.bodyMedium
-                        }
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
-            }
-        } else {
-            null
-        },
-        trailingContent = if (isOriginAtmospheric && onClose == null) {
-            {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = OriginTheme.colors.onGlassMuted.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp)
-                )
             }
         } else {
             null

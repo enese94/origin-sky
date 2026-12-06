@@ -19,8 +19,8 @@ package org.breezyweather.remoteviews.presenters
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.view.View
 import android.widget.RemoteViews
-import androidx.compose.ui.graphics.toArgb
 import breezyweather.domain.location.model.Location
 import org.breezyweather.R
 import org.breezyweather.background.receiver.widget.WidgetOriginLargeProvider
@@ -88,7 +88,7 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
             val curveBitmap = if (curveValues.size >= 2) {
                 OriginWidgetCanvasRenderer.renderCurveStripBitmap(
                     values = curveValues,
-                    lineColor = scheme.accentPrimary.toArgb(),
+                    lineColor = OriginWidgetCanvasRenderer.SLATE_50,
                     widthPx = 620,
                     heightPx = 74
                 )
@@ -97,10 +97,10 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
             }
 
             val dailyList = weather?.dailyForecastStartingToday?.take(4).orEmpty()
-            val lows = dailyList.mapNotNull { it.night?.temperature?.temperature?.toDouble(unit)?.toFloat() }
-            val highs = dailyList.mapNotNull { it.day?.temperature?.temperature?.toDouble(unit)?.toFloat() }
-            val globalMin = lows.minOrNull() ?: 0f
-            val globalMax = max(highs.maxOrNull() ?: (globalMin + 10f), globalMin + 1f)
+            val lowsC = dailyList.mapNotNull { it.night?.temperature?.temperature?.inCelsius }
+            val highsC = dailyList.mapNotNull { it.day?.temperature?.temperature?.inCelsius }
+            val globalMinC = lowsC.minOrNull() ?: 0.0
+            val globalMaxC = max(highsC.maxOrNull() ?: (globalMinC + 10.0), globalMinC + 1.0)
 
             val dailyIcons = List(4) { idx ->
                 val day = dailyList.getOrNull(idx) ?: return@List null
@@ -113,14 +113,16 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
             }
             val thermalBars = List(4) { idx ->
                 val day = dailyList.getOrNull(idx) ?: return@List null
-                val loF = day.night?.temperature?.temperature?.toDouble(unit)?.toFloat()
-                val hiF = day.day?.temperature?.temperature?.toDouble(unit)?.toFloat()
-                if (loF != null && hiF != null) {
+                val loC = day.night?.temperature?.temperature?.inCelsius
+                val hiC = day.day?.temperature?.temperature?.inCelsius
+                if (loC != null && hiC != null) {
                     OriginWidgetCanvasRenderer.renderThermalBarBitmap(
-                        lowTemp = loF,
-                        highTemp = hiF,
-                        globalMin = globalMin,
-                        globalMax = globalMax
+                        lowTemp = loC.toFloat(),
+                        highTemp = hiC.toFloat(),
+                        globalMin = globalMinC.toFloat(),
+                        globalMax = globalMaxC.toFloat(),
+                        lowTempC = loC,
+                        highTempC = hiC
                     )
                 } else {
                     null
@@ -142,10 +144,26 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
             val telemetry = listOfNotNull(uvStr, windStr, aqiStr).joinToString("   ·   ")
 
             val dayIds = arrayOf(
-                Triple(R.id.origin_d1_name, R.id.origin_d1_icon, Triple(R.id.origin_d1_lo, R.id.origin_d1_bar, R.id.origin_d1_hi)),
-                Triple(R.id.origin_d2_name, R.id.origin_d2_icon, Triple(R.id.origin_d2_lo, R.id.origin_d2_bar, R.id.origin_d2_hi)),
-                Triple(R.id.origin_d3_name, R.id.origin_d3_icon, Triple(R.id.origin_d3_lo, R.id.origin_d3_bar, R.id.origin_d3_hi)),
-                Triple(R.id.origin_d4_name, R.id.origin_d4_icon, Triple(R.id.origin_d4_lo, R.id.origin_d4_bar, R.id.origin_d4_hi))
+                Triple(
+                    R.id.origin_d1_name,
+                    R.id.origin_d1_icon,
+                    Triple(R.id.origin_d1_lo, R.id.origin_d1_bar, R.id.origin_d1_hi)
+                ),
+                Triple(
+                    R.id.origin_d2_name,
+                    R.id.origin_d2_icon,
+                    Triple(R.id.origin_d2_lo, R.id.origin_d2_bar, R.id.origin_d2_hi)
+                ),
+                Triple(
+                    R.id.origin_d3_name,
+                    R.id.origin_d3_icon,
+                    Triple(R.id.origin_d3_lo, R.id.origin_d3_bar, R.id.origin_d3_hi)
+                ),
+                Triple(
+                    R.id.origin_d4_name,
+                    R.id.origin_d4_icon,
+                    Triple(R.id.origin_d4_lo, R.id.origin_d4_bar, R.id.origin_d4_hi)
+                )
             )
 
             widgetIds.forEach { widgetId ->
@@ -167,6 +185,11 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_large).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isDark || !isDaylight
+                        )
                         setTextViewText(R.id.widget_origin_city, city)
                         setTextViewText(R.id.widget_origin_cond, condText)
                         setTextViewText(R.id.widget_origin_hl, hlText)
@@ -180,16 +203,28 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
                             location = location,
                             unit = unit,
                             timeIds = intArrayOf(
-                                R.id.origin_h1_time, R.id.origin_h2_time, R.id.origin_h3_time,
-                                R.id.origin_h4_time, R.id.origin_h5_time, R.id.origin_h6_time
+                                R.id.origin_h1_time,
+                                R.id.origin_h2_time,
+                                R.id.origin_h3_time,
+                                R.id.origin_h4_time,
+                                R.id.origin_h5_time,
+                                R.id.origin_h6_time
                             ),
                             iconIds = intArrayOf(
-                                R.id.origin_h1_icon, R.id.origin_h2_icon, R.id.origin_h3_icon,
-                                R.id.origin_h4_icon, R.id.origin_h5_icon, R.id.origin_h6_icon
+                                R.id.origin_h1_icon,
+                                R.id.origin_h2_icon,
+                                R.id.origin_h3_icon,
+                                R.id.origin_h4_icon,
+                                R.id.origin_h5_icon,
+                                R.id.origin_h6_icon
                             ),
                             tempIds = intArrayOf(
-                                R.id.origin_h1_temp, R.id.origin_h2_temp, R.id.origin_h3_temp,
-                                R.id.origin_h4_temp, R.id.origin_h5_temp, R.id.origin_h6_temp
+                                R.id.origin_h1_temp,
+                                R.id.origin_h2_temp,
+                                R.id.origin_h3_temp,
+                                R.id.origin_h4_temp,
+                                R.id.origin_h5_temp,
+                                R.id.origin_h6_temp
                             ),
                             preRenderedIcons = hourlyIcons
                         )
@@ -200,23 +235,42 @@ class OriginLargeWidgetIMP : AbstractRemoteViewsPresenter() {
                             val (loId, barId, hiId) = numIds
                             val day = dailyList.getOrNull(idx)
                             if (day != null && location != null) {
-                                val label = if (idx == 0) context.getString(R.string.daily_today) else day.getWeek(location, context)
+                                val label = if (idx ==
+                                    0
+                                ) {
+                                    context.getString(R.string.daily_today)
+                                } else {
+                                    day.getWeek(location, context)
+                                }
                                 setTextViewText(nameId, label)
                                 dailyIcons.getOrNull(idx)?.let { setImageViewBitmap(iconId, it) }
 
                                 setTextViewText(
                                     loId,
-                                    OriginWidgetCanvasRenderer.formatTemp(context, day.night?.temperature?.temperature, unit)
+                                    OriginWidgetCanvasRenderer.formatTemp(
+                                        context,
+                                        day.night?.temperature?.temperature,
+                                        unit
+                                    )
                                 )
                                 setTextViewText(
                                     hiId,
-                                    OriginWidgetCanvasRenderer.formatTemp(context, day.day?.temperature?.temperature, unit)
+                                    OriginWidgetCanvasRenderer.formatTemp(
+                                        context,
+                                        day.day?.temperature?.temperature,
+                                        unit
+                                    )
                                 )
                                 thermalBars.getOrNull(idx)?.let { setImageViewBitmap(barId, it) }
                             }
                         }
 
-                        setTextViewText(R.id.widget_origin_telemetry, telemetry)
+                        if (telemetry.isNotEmpty()) {
+                            setViewVisibility(R.id.widget_origin_telemetry, View.VISIBLE)
+                            setTextViewText(R.id.widget_origin_telemetry, telemetry)
+                        } else {
+                            setViewVisibility(R.id.widget_origin_telemetry, View.GONE)
+                        }
                         setOnClickPendingIntent(
                             android.R.id.background,
                             getWeatherPendingIntent(context, location, Widgets.ORIGIN_LARGE_PENDING_INTENT_CODE)

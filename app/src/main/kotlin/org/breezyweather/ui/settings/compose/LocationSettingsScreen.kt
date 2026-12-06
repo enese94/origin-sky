@@ -64,19 +64,19 @@ import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
 import org.breezyweather.ui.settings.preference.clickablePreferenceItem
-import org.breezyweather.ui.settings.preference.composables.EditTextPreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.EditTextPreferenceView
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceViewWithCard
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.SectionFooter
 import org.breezyweather.ui.settings.preference.composables.SectionHeader
-import org.breezyweather.ui.settings.preference.editTextPreferenceItem
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 
 @Composable
 fun LocationSettingsScreen(
@@ -87,13 +87,12 @@ fun LocationSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_location)
     val accessCoarseLocationPermissionState =
         rememberPermissionState(permission = Manifest.permission.ACCESS_COARSE_LOCATION)
     val accessFineLocationPermissionState =
         rememberPermissionState(permission = Manifest.permission.ACCESS_FINE_LOCATION)
     val accessBackgroundLocationPermissionState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        // Only save the permission state on supported Android versions to
-        // prevent a crash on older Android versions.
         rememberPermissionState(permission = Manifest.permission.ACCESS_BACKGROUND_LOCATION)
     } else {
         null
@@ -103,7 +102,7 @@ fun LocationSettingsScreen(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_location),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -111,7 +110,8 @@ fun LocationSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             if (BuildConfig.FLAVOR == "freenet") {
                 clickablePreferenceItem(R.string.settings_weather_source_freenet_disclaimer) { id ->
@@ -167,9 +167,10 @@ fun LocationSettingsScreen(
             }
 
             sectionHeaderItem(R.string.settings_location_section_general)
-            listPreferenceItem(R.string.settings_location_service) { id ->
-                ListPreferenceViewWithCard(
-                    title = context.getString(id),
+            preferenceGroupItem("group_general") {
+                val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+                ListPreferenceView(
+                    title = context.getString(R.string.settings_location_service),
                     selectedKey = SettingsManager.getInstance(context).locationSource,
                     valueArray = locationSources.map { it.id }.toTypedArray(),
                     nameArray = locationSources.map { it.getName(context) }.toTypedArray(),
@@ -178,38 +179,38 @@ fun LocationSettingsScreen(
                             (it !is ConfigurableSource || it.isConfigured) &&
                             (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
                     }.toTypedArray(),
-                    summary = { _, value -> locationSources.firstOrNull { it.id == value }?.name },
-                    isFirst = true,
-                    isLast = false,
+                    summary = { _, value ->
+                        if (isOriginAtmospheric) null else locationSources.firstOrNull { it.id == value }?.name
+                    },
+                    valueText = if (isOriginAtmospheric) {
+                        { _, value -> locationSources.firstOrNull { it.id == value }?.name }
+                    } else null,
+                    card = false,
                     onValueChanged = { sourceId ->
                         SettingsManager.getInstance(context).locationSource = sourceId
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.origin_location_update_interval_title) {
+                OriginSettingsDivider()
                 LocationUpdateIntervalPreferenceCard(
                     context = context,
                     locationUpdateInterval = locationUpdateInterval,
                     isFirst = false,
-                    isLast = true
+                    isLast = true,
+                    card = false
                 )
             }
             sectionFooterItem(R.string.settings_location_section_general)
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.location_service_native)
-            clickablePreferenceItem(R.string.settings_location_access_switch_title) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+            preferenceGroupItem("group_native") {
+                PreferenceView(
+                    titleId = R.string.settings_location_access_switch_title,
                     summaryId = if (accessCoarseLocationPermissionState.status == PermissionStatus.Granted) {
                         R.string.settings_location_access_switch_summaryOn
                     } else {
                         R.string.settings_location_access_switch_summaryOff
                     },
-                    isFirst = true,
-                    isLast = accessBackgroundLocationPermissionState == null &&
-                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
                     onClick = {
                         if (accessCoarseLocationPermissionState.status != PermissionStatus.Granted) {
                             if (
@@ -229,19 +230,16 @@ fun LocationSettingsScreen(
                         }
                     }
                 )
-            }
-            accessBackgroundLocationPermissionState?.let {
-                smallSeparatorItem()
-                clickablePreferenceItem(R.string.settings_location_access_background_title) { id ->
-                    PreferenceViewWithCard(
-                        titleId = id,
+                accessBackgroundLocationPermissionState?.let {
+                    OriginSettingsDivider()
+                    PreferenceView(
+                        titleId = R.string.settings_location_access_background_title,
                         summaryId = if (it.status == PermissionStatus.Granted) {
                             R.string.settings_location_access_background_summaryOn
                         } else {
                             R.string.settings_location_access_background_summaryOff
                         },
                         enabled = accessCoarseLocationPermissionState.status == PermissionStatus.Granted,
-                        isLast = Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
                         onClick = {
                             if (it.status != PermissionStatus.Granted) {
                                 if (
@@ -262,19 +260,16 @@ fun LocationSettingsScreen(
                         }
                     )
                 }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                smallSeparatorItem()
-                clickablePreferenceItem(R.string.settings_location_access_precise_title) { id ->
-                    PreferenceViewWithCard(
-                        titleId = id,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    OriginSettingsDivider()
+                    PreferenceView(
+                        titleId = R.string.settings_location_access_precise_title,
                         summaryId = if (accessFineLocationPermissionState.status == PermissionStatus.Granted) {
                             R.string.settings_location_access_precise_summaryOn
                         } else {
                             R.string.settings_location_access_precise_summaryOff
                         },
                         enabled = accessCoarseLocationPermissionState.status == PermissionStatus.Granted,
-                        isLast = true,
                         onClick = {
                             if (accessFineLocationPermissionState.status != PermissionStatus.Granted) {
                                 if (
@@ -298,52 +293,50 @@ fun LocationSettingsScreen(
             }
             sectionFooterItem(R.string.location_service_native)
 
-            // TODO: Duplicate code from weather sources
             locationSources.filterIsInstance<ConfigurableSource>().forEach { preferenceSource ->
-                largeSeparatorItem()
-                item(key = "header_${preferenceSource.id}") {
-                    SectionHeader(title = preferenceSource.name)
-                }
-                preferenceSource.getPreferences(context).forEachIndexed { index, preference ->
-                    when (preference) {
-                        is ListPreference -> {
-                            listPreferenceItem(preference.titleId) { id ->
-                                ListPreferenceView(
-                                    titleId = id,
-                                    selectedKey = preference.selectedKey,
-                                    valueArrayId = preference.valueArrayId,
-                                    nameArrayId = preference.nameArrayId,
-                                    card = true,
-                                    isFirst = index == 0,
-                                    isLast = index == preferenceSource.getPreferences(context).lastIndex,
-                                    onValueChanged = preference.onValueChanged
-                                )
+                val prefs = preferenceSource.getPreferences(context)
+                if (prefs.isNotEmpty()) {
+                    largeSeparatorItem()
+                    item(key = "header_${preferenceSource.id}") {
+                        SectionHeader(title = preferenceSource.name)
+                    }
+                    preferenceGroupItem("group_${preferenceSource.id}") {
+                        prefs.forEachIndexed { index, preference ->
+                            if (index > 0) {
+                                OriginSettingsDivider()
                             }
-                        }
+                            when (preference) {
+                                is ListPreference -> {
+                                    ListPreferenceView(
+                                        titleId = preference.titleId,
+                                        selectedKey = preference.selectedKey,
+                                        valueArrayId = preference.valueArrayId,
+                                        nameArrayId = preference.nameArrayId,
+                                        card = false,
+                                        onValueChanged = preference.onValueChanged
+                                    )
+                                }
 
-                        is EditTextPreference -> {
-                            editTextPreferenceItem(preference.titleId) { id ->
-                                EditTextPreferenceViewWithCard(
-                                    titleId = id,
-                                    summary = preference.summary,
-                                    content = preference.content,
-                                    placeholder = preference.placeholder,
-                                    regex = preference.regex,
-                                    regexError = preference.regexError,
-                                    keyboardType = preference.keyboardType,
-                                    isFirst = index == 0,
-                                    isLast = index == preferenceSource.getPreferences(context).lastIndex,
-                                    onValueChanged = preference.onValueChanged
-                                )
+                                is EditTextPreference -> {
+                                    EditTextPreferenceView(
+                                        title = stringResource(preference.titleId),
+                                        summary = { ctx, value ->
+                                            preference.summary?.invoke(ctx, value)
+                                        },
+                                        content = preference.content ?: "",
+                                        placeholder = preference.placeholder,
+                                        regex = preference.regex,
+                                        regexError = preference.regexError,
+                                        keyboardType = preference.keyboardType,
+                                        onValueChanged = preference.onValueChanged
+                                    )
+                                }
                             }
                         }
                     }
-                    if (index != preferenceSource.getPreferences(context).lastIndex) {
-                        smallSeparatorItem()
+                    item(key = "footer_${preferenceSource.id}") {
+                        SectionFooter()
                     }
-                }
-                item(key = "footer_${preferenceSource.id}") {
-                    SectionFooter()
                 }
             }
 
@@ -358,7 +351,9 @@ internal fun LocationUpdateIntervalPreferenceCard(
     locationUpdateInterval: LocationUpdateInterval,
     isFirst: Boolean,
     isLast: Boolean,
+    card: Boolean = true,
 ) {
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val valueArray = stringArrayResource(R.array.location_update_rate_values)
     val nameArray = stringArrayResource(R.array.location_update_rates).mapIndexed { index, value ->
         LocationUpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.interval?.formatTime(
@@ -367,21 +362,44 @@ internal fun LocationUpdateIntervalPreferenceCard(
             unitWidth = UnitWidth.LONG
         ) ?: value
     }.toTypedArray()
-    ListPreferenceViewWithCard(
-        title = stringResource(R.string.origin_location_update_interval_title),
-        summary = { _, value ->
-            valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
-        },
-        selectedKey = locationUpdateInterval.id,
-        valueArray = valueArray,
-        nameArray = nameArray,
-        withState = false,
-        isFirst = isFirst,
-        isLast = isLast,
-        onValueChanged = { selected ->
-            SettingsManager.getInstance(context).locationUpdateInterval =
-                LocationUpdateInterval.getInstance(selected)
-            WeatherUpdateJob.setupTask(context)
-        }
-    )
+    val applyValue: (String) -> Unit = { selected ->
+        SettingsManager.getInstance(context).locationUpdateInterval =
+            LocationUpdateInterval.getInstance(selected)
+        WeatherUpdateJob.setupTask(context)
+    }
+
+    if (card) {
+        ListPreferenceViewWithCard(
+            title = stringResource(R.string.origin_location_update_interval_title),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+            },
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] } }
+            } else null,
+            selectedKey = locationUpdateInterval.id,
+            valueArray = valueArray,
+            nameArray = nameArray,
+            withState = false,
+            isFirst = isFirst,
+            isLast = isLast,
+            onValueChanged = applyValue
+        )
+    } else {
+        ListPreferenceView(
+            title = stringResource(R.string.origin_location_update_interval_title),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+            },
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] } }
+            } else null,
+            selectedKey = locationUpdateInterval.id,
+            valueArray = valueArray,
+            nameArray = nameArray,
+            withState = false,
+            card = false,
+            onValueChanged = applyValue
+        )
+    }
 }

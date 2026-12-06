@@ -104,6 +104,11 @@ class OriginClockHourlyWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_clock_hourly).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isDark || !isDaylight
+                        )
                         setTextViewText(R.id.widget_origin_city, city)
                         setTextViewText(R.id.widget_origin_temp, tempStr)
                         setTextViewText(R.id.widget_origin_hl, subtitle)

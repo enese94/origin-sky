@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,11 +89,13 @@ import org.breezyweather.domain.weather.originos.YesterdayComparisonHelper
 import org.breezyweather.ui.details.DailyPagerContent
 import org.breezyweather.ui.details.DailyPagerIndicator
 import org.breezyweather.ui.details.OriginDetailMetricSelectorBar
+import org.breezyweather.ui.theme.originos.DisableSheetNavigationBarContrast
 import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.components.OriginGlassPill
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.originos.originGlassSurface
 
 @Composable
@@ -162,20 +166,15 @@ fun OriginDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.skyTop,
+        containerColor = colors.skyBottom,
         scrimColor = Color(0xA60F172A),
         contentColor = colors.onGlassPrimary,
+        contentWindowInsets = { WindowInsets(0) },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 4.dp)
-                    .size(width = 34.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x45FFFFFF))
-            )
-        }
+        dragHandle = null
     ) {
+        DisableSheetNavigationBarContrast()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val sheetBackdrop = rememberLayerBackdrop()
         Box(
             modifier = Modifier
@@ -222,10 +221,16 @@ fun OriginDetailBottomSheet(
                 LocalOriginOverlayBackdrop provides sheetBackdrop
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
+                    modifier = Modifier.fillMaxSize()
                 ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .size(width = 34.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x45FFFFFF))
+            )
             // Modal Top Header aligned to OriginTopHeaderBar scale
             Row(
                 modifier = Modifier
@@ -361,6 +366,7 @@ fun OriginDetailBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .originBottomGestureEdgeFade(fadeHeight = navBottom)
             ) { page ->
                 DailyPagerContent(
                     location = location,
@@ -369,7 +375,8 @@ fun OriginDetailBottomSheet(
                     setSelectedChart = { selectedChart = it },
                     selectedPollutant = selectedPollutant,
                     setSelectedPollutant = { selectedPollutant = it },
-                    pollenIndexSource = pollenIndexSource
+                    pollenIndexSource = pollenIndexSource,
+                    bottomContentPadding = navBottom
                 )
             }
         }

@@ -19,8 +19,10 @@ package org.breezyweather.ui.search
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +59,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -77,6 +85,7 @@ import org.breezyweather.BuildConfig
 import org.breezyweather.R
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.common.extensions.inputMethodManager
+import org.breezyweather.common.extensions.setSystemBarStyle
 import org.breezyweather.common.source.ConfigurableSource
 import org.breezyweather.common.source.NonFreeNetSource
 import org.breezyweather.common.source.RemovedSource
@@ -93,6 +102,7 @@ import org.breezyweather.ui.common.widgets.Material3SearchBarInputField
 import org.breezyweather.ui.settings.preference.LargeSeparatorItem
 import org.breezyweather.ui.settings.preference.composables.RadioButton
 import org.breezyweather.ui.theme.compose.BreezyWeatherTheme
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -118,6 +128,11 @@ class SearchActivity : BreezyActivity() {
     @Composable
     private fun ContentView() {
         val context = LocalContext.current
+        val activity = LocalActivity.current
+        val isDark = isSystemInDarkTheme()
+        LaunchedEffect(activity, isDark) {
+            activity?.window?.setSystemBarStyle(!isDark)
+        }
         val dialogLinkOpenState = remember { mutableStateOf(false) }
         val dialogLocationSearchSourceOpenState = viewModel.dialogLocationSearchSourceOpenState.collectAsState()
         val dialogLocationSourcesOpenState = viewModel.dialogLocationSourcesOpenState.collectAsState()
@@ -131,10 +146,21 @@ class SearchActivity : BreezyActivity() {
         val locationSearchSourceState = viewModel.locationSearchSource.collectAsState()
         val locationSearchSource = sourceManager.getLocationSearchSourceOrDefault(locationSearchSourceState.value)
 
+        val barBackingColor = if (isDark) Color(0xD40D1930) else Color(0xDCF1F6FC)
+        val barHairlineColor = MaterialTheme.colorScheme.outlineVariant
+
         Material3Scaffold(
             bottomBar = {
                 BottomAppBar(
-                    containerColor = Color.Transparent,
+                    modifier = Modifier.drawBehind {
+                        drawLine(
+                            color = barHairlineColor,
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, 0f),
+                            strokeWidth = 0.5.dp.toPx()
+                        )
+                    },
+                    containerColor = barBackingColor,
                     windowInsets = WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                     ),
@@ -176,8 +202,13 @@ class SearchActivity : BreezyActivity() {
                 tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val layoutDirection = LocalLayoutDirection.current
                 Column(
-                    modifier = Modifier.padding(paddings)
+                    modifier = Modifier.padding(
+                        start = paddings.calculateStartPadding(layoutDirection),
+                        top = paddings.calculateTopPadding(),
+                        end = paddings.calculateEndPadding(layoutDirection)
+                    )
                 ) {
                     Material3SearchBarInputField(
                         query = text,
@@ -205,10 +236,14 @@ class SearchActivity : BreezyActivity() {
                     }
                     if (listResourceState.value.first.isNotEmpty()) {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .originBottomGestureEdgeFade(),
                             contentPadding = PaddingValues(
-                                horizontal = 16.dp,
-                                vertical = 10.dp
+                                start = 16.dp,
+                                top = 10.dp,
+                                end = 16.dp,
+                                bottom = 10.dp + paddings.calculateBottomPadding()
                             ),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -259,10 +294,16 @@ class SearchActivity : BreezyActivity() {
                             )
                         }
                     } else {
+                        val normalMargin = dimensionResource(R.dimen.normal_margin)
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(dimensionResource(R.dimen.normal_margin))
+                                .padding(
+                                    start = normalMargin,
+                                    top = normalMargin,
+                                    end = normalMargin,
+                                    bottom = normalMargin + paddings.calculateBottomPadding()
+                                )
                         ) {
                             if (latestTextSearch.isNotEmpty() &&
                                 listResourceState.value.second == LoadableLocationStatus.SUCCESS

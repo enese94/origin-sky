@@ -654,8 +654,8 @@ class OriginWeatherImplementor(
         rotation2D: Float,
         rotation3D: Float,
     ) {
-        if (scrollRate >= 1f) return
-        val fade = (1f - scrollRate).coerceIn(0f, 1f)
+        val clampedScroll = scrollRate.coerceIn(0f, 1f)
+        val fade = 1f - 0.78f * clampedScroll
         val rot2Rad = (rotation2D * PI / 180.0).toFloat()
         val rot3Rad = (rotation3D * PI / 180.0).toFloat()
 

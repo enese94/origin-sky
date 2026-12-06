@@ -38,17 +38,15 @@ import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
-import org.breezyweather.ui.settings.preference.switchPreferenceItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 
 @Composable
 fun MainScreenSettingsScreen(
@@ -59,12 +57,13 @@ fun MainScreenSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_main)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_main),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -72,17 +71,14 @@ fun MainScreenSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             sectionHeaderItem(R.string.settings_main_section_displayed_data)
-            clickablePreferenceItem(
-                R.string.settings_main_cards_title
-            ) {
-                PreferenceViewWithCard(
-                    title = stringResource(it),
-                    summary = CardDisplay.getSummary(context, cardDisplayList),
-                    isFirst = true,
-                    isLast = true
+            preferenceGroupItem("group_displayed_data") {
+                PreferenceView(
+                    title = stringResource(R.string.settings_main_cards_title),
+                    summary = CardDisplay.getSummary(context, cardDisplayList)
                 ) {
                     (context as? Activity)?.let { a ->
                         IntentHelper.startCardDisplayManageActivity(a)
@@ -94,30 +90,28 @@ fun MainScreenSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.settings_main_section_options)
-            switchPreferenceItem(R.string.settings_main_background_title) { id ->
+            preferenceGroupItem("group_options") {
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_main_background_title,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager.getInstance(context).mainScreenBackgroundEnabled,
-                    isFirst = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).mainScreenBackgroundEnabled = it
                     }
                 )
-            }
-            switchPreferenceItem(R.string.settings_main_threshold_lines_on_charts) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_main_threshold_lines_on_charts,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager.getInstance(context).isTrendHorizontalLinesEnabled,
-                    isLast = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isTrendHorizontalLinesEnabled = it
-                        updateWidgetIfNecessary(context) // Has some widgets with it
+                        updateWidgetIfNecessary(context)
 
-                        // FIXME: Doesn't work without restart on nowcasting chart
                         SnackbarHelper.showSnackbar(
                             content = context.getString(R.string.settings_changes_apply_after_restart),
                             action = context.getString(R.string.action_restart)
@@ -132,14 +126,13 @@ fun MainScreenSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.settings_main_section_animations)
-            listPreferenceItem(R.string.settings_main_background_animation_title) { id ->
+            preferenceGroupItem("group_animations") {
                 ListPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_main_background_animation_title,
                     selectedKey = SettingsManager.getInstance(context).backgroundAnimationMode.id,
                     valueArrayId = R.array.background_animation_values,
                     nameArrayId = R.array.background_animation,
-                    card = true,
-                    isFirst = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -153,14 +146,13 @@ fun MainScreenSettingsScreen(
                         }
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_main_gravity_sensor_switch) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_main_gravity_sensor_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager.getInstance(context).isGravitySensorEnabled,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isGravitySensorEnabled = it
 
@@ -172,13 +164,10 @@ fun MainScreenSettingsScreen(
                         }
                     }
                 )
-            }
-            smallSeparatorItem()
-
-            val animationsEnabled = !context.isMotionReduced
-            switchPreferenceItem(R.string.settings_main_cards_other_element_animations_switch) { id ->
+                OriginSettingsDivider()
+                val animationsEnabled = !context.isMotionReduced
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_main_cards_other_element_animations_switch,
                     summaryOnId = if (animationsEnabled) {
                         R.string.settings_enabled
                     } else {
@@ -191,7 +180,7 @@ fun MainScreenSettingsScreen(
                     },
                     enabled = animationsEnabled,
                     checked = SettingsManager.getInstance(context).isElementsAnimationEnabled && animationsEnabled,
-                    isLast = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isElementsAnimationEnabled = it
                     }

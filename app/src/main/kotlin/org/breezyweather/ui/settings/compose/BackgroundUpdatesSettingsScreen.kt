@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,17 +66,19 @@ import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.activities.WorkerInfoActivity
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
-import org.breezyweather.ui.settings.preference.composables.ListPreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
-import org.breezyweather.ui.settings.preference.switchPreferenceItem
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSpecs
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import java.util.Date
@@ -91,12 +94,13 @@ fun BackgroundSettingsScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_background_updates)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_background_updates),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -104,14 +108,15 @@ fun BackgroundSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             sectionHeaderItem(R.string.settings_background_updates_section_general)
-            listPreferenceItem(R.string.settings_background_updates_refresh_title) { id ->
+            preferenceGroupItem("group_general") {
                 val valueArray = stringArrayResource(R.array.automatic_refresh_rate_values)
                 val nameArray = stringArrayResource(R.array.automatic_refresh_rates).mapIndexed { index, value ->
-                    UpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.let { updateInterval ->
-                        updateInterval.interval?.formatTime(
+                    UpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.let { interval ->
+                        interval.interval?.formatTime(
                             context = context,
                             smallestUnit = DurationUnit.MINUTES,
                             unitWidth = UnitWidth.LONG
@@ -119,16 +124,20 @@ fun BackgroundSettingsScreen(
                     } ?: value
                 }.toTypedArray()
                 val dialogNeverRefreshOpenState = remember { mutableStateOf(false) }
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_background_updates_refresh_title),
                     summary = { _, value ->
+                        if (isOriginAtmospheric) null else valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                    },
+                    valueText = { _, value ->
                         valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
                     },
                     selectedKey = updateInterval.id,
                     valueArray = valueArray,
                     nameArray = nameArray,
+                    card = false,
                     withState = false,
-                    isFirst = true,
                     onValueChanged = {
                         val newValue = UpdateInterval.getInstance(it)
                         if (newValue == UpdateInterval.INTERVAL_NEVER) {
@@ -149,17 +158,27 @@ fun BackgroundSettingsScreen(
                             --timeLeft
                         }
                     }
+                    val dialogSpec = if (isOriginAtmospheric) {
+                        OriginGlassSpecs.resolve(
+                            style = OriginTheme.glassStyle,
+                            colors = OriginTheme.colors,
+                            role = OriginGlassSurfaceRole.DIALOG
+                        )
+                    } else {
+                        null
+                    }
+                    val actionColor = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary
                     AlertDialog(
                         onDismissRequest = { dialogNeverRefreshOpenState.value = false },
+                        containerColor = dialogSpec?.modalContainerColor ?: AlertDialogDefaults.containerColor,
                         shape = RoundedCornerShape(26.dp),
                         text = {
                             Column(
-                                modifier = Modifier
-                                    .verticalScroll(rememberScrollState())
+                                modifier = Modifier.verticalScroll(rememberScrollState())
                             ) {
                                 Text(
                                     text = stringResource(R.string.settings_background_updates_refresh_never_warning1),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
@@ -168,13 +187,13 @@ fun BackgroundSettingsScreen(
                                         R.string.settings_background_updates_refresh_never_warning2,
                                         5
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                                 Text(
                                     text = stringResource(R.string.settings_background_updates_refresh_never_warning3),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -200,6 +219,7 @@ fun BackgroundSettingsScreen(
                                     } else {
                                         stringResource(R.string.action_continue)
                                     },
+                                    color = actionColor.copy(alpha = if (timeLeft == 0) 1f else 0.45f),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -212,32 +232,33 @@ fun BackgroundSettingsScreen(
                             ) {
                                 Text(
                                     text = stringResource(android.R.string.cancel),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = actionColor,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
                         }
                     )
                 }
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.origin_location_update_interval_title) {
+
+                OriginSettingsDivider()
+
                 LocationUpdateIntervalPreferenceCard(
                     context = context,
                     locationUpdateInterval = locationUpdateInterval,
                     isFirst = false,
-                    isLast = false
+                    isLast = false,
+                    card = false
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_background_updates_refresh_skip_when_battery_low) { id ->
+
+                OriginSettingsDivider()
+
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_background_updates_refresh_skip_when_battery_low,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager.getInstance(context).ignoreUpdatesWhenBatteryLow,
                     enabled = updateInterval != UpdateInterval.INTERVAL_NEVER,
-                    isLast = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).ignoreUpdatesWhenBatteryLow = it
                         WeatherUpdateJob.setupTask(context)
@@ -249,33 +270,28 @@ fun BackgroundSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.origin_power_section_title)
-            switchPreferenceItem(R.string.origin_power_resilient_sync_title) { id ->
+            preferenceGroupItem("group_power") {
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.origin_power_resilient_sync_title,
                     summaryOnId = R.string.origin_power_resilient_sync_summary,
                     summaryOffId = R.string.origin_power_resilient_sync_summary,
                     checked = SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled,
-                    isFirst = true,
-                    isLast = false,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled = it
                     }
                 )
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.origin_power_vivo_settings_title) { id ->
+                OriginSettingsDivider()
                 val isUnrestricted = context.powerManager.isIgnoringBatteryOptimizations(context.packageName)
-                PreferenceViewWithCard(
-                    title = stringResource(id),
+                PreferenceView(
+                    title = stringResource(R.string.origin_power_vivo_settings_title),
                     summary = stringResource(
                         if (isUnrestricted) {
                             R.string.origin_power_status_unrestricted
                         } else {
                             R.string.origin_power_status_restricted
                         }
-                    ),
-                    isFirst = false,
-                    isLast = true
+                    )
                 ) {
                     OriginBackgroundSyncManager.openOriginBatterySettings(context)
                 }
@@ -285,11 +301,10 @@ fun BackgroundSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.settings_background_updates_section_troubleshoot)
-            clickablePreferenceItem(R.string.settings_background_updates_battery_optimization) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
-                    summaryId = R.string.settings_background_updates_battery_optimization_summary,
-                    isFirst = true
+            preferenceGroupItem("group_troubleshoot") {
+                PreferenceView(
+                    titleId = R.string.settings_background_updates_battery_optimization,
+                    summaryId = R.string.settings_background_updates_battery_optimization_summary
                 ) {
                     val packageName: String = context.packageName
                     if (!context.powerManager.isIgnoringBatteryOptimizations(packageName)) {
@@ -314,20 +329,16 @@ fun BackgroundSettingsScreen(
                         )
                     }
                 }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_background_updates_dont_kill_my_app_title) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+                OriginSettingsDivider()
+                PreferenceView(
+                    titleId = R.string.settings_background_updates_dont_kill_my_app_title,
                     summaryId = R.string.settings_background_updates_dont_kill_my_app_summary
                 ) {
                     uriHandler.openUri("https://dontkillmyapp.com/")
                 }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_background_updates_worker_info_title) { id ->
-                PreferenceViewWithCard(
-                    title = context.getString(id),
+                OriginSettingsDivider()
+                PreferenceView(
+                    title = context.getString(R.string.settings_background_updates_worker_info_title),
                     summary = if (SettingsManager.getInstance(context).weatherUpdateLastTimestamp > 0) {
                         context.getString(
                             R.string.settings_background_updates_worker_info_summary,
@@ -336,8 +347,7 @@ fun BackgroundSettingsScreen(
                         )
                     } else {
                         null
-                    },
-                    isLast = true
+                    }
                 ) {
                     context.startActivity(Intent(context, WorkerInfoActivity::class.java))
                 }

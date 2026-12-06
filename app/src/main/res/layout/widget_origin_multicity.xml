@@ -3,7 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_origin_clip_bg"
+    android:clipToOutline="true"
+    tools:ignore="UnusedAttribute">
 
     <ImageView
         android:id="@+id/widget_origin_bg"
@@ -24,15 +27,16 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="@drawable/widget_origin_subpanel_bg"
             android:orientation="vertical"
             android:padding="10dp">
 
-            <TextView android:id="@+id/origin_mc_city1" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="12sp" />
-            <TextView android:id="@+id/origin_mc_cond1" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10.5sp" />
+            <TextView android:id="@+id/origin_mc_city1" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="12sp" />
+            <TextView android:id="@+id/origin_mc_cond1" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10.5sp" />
             <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <ImageView android:id="@+id/origin_mc_icon1" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginBottom="4dp" tools:ignore="ContentDescription" />
-            <TextView android:id="@+id/origin_mc_temp1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="26sp" />
-            <TextView android:id="@+id/origin_mc_hl1" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10sp" />
+            <TextView android:id="@+id/origin_mc_temp1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="26sp" />
+            <TextView android:id="@+id/origin_mc_hl1" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -41,15 +45,16 @@
             android:layout_height="match_parent"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
+            android:background="@drawable/widget_origin_subpanel_bg"
             android:orientation="vertical"
             android:padding="10dp">
 
-            <TextView android:id="@+id/origin_mc_city2" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="12sp" />
-            <TextView android:id="@+id/origin_mc_cond2" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10.5sp" />
+            <TextView android:id="@+id/origin_mc_city2" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="12sp" />
+            <TextView android:id="@+id/origin_mc_cond2" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10.5sp" />
             <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <ImageView android:id="@+id/origin_mc_icon2" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginBottom="4dp" tools:ignore="ContentDescription" />
-            <TextView android:id="@+id/origin_mc_temp2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="26sp" />
-            <TextView android:id="@+id/origin_mc_hl2" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10sp" />
+            <TextView android:id="@+id/origin_mc_temp2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="26sp" />
+            <TextView android:id="@+id/origin_mc_hl2" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -58,16 +63,25 @@
             android:layout_height="match_parent"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
+            android:background="@drawable/widget_origin_subpanel_bg"
             android:orientation="vertical"
             android:padding="10dp">
 
-            <TextView android:id="@+id/origin_mc_city3" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="12sp" />
-            <TextView android:id="@+id/origin_mc_cond3" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10.5sp" />
+            <TextView android:id="@+id/origin_mc_city3" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="12sp" />
+            <TextView android:id="@+id/origin_mc_cond3" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10.5sp" />
             <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <ImageView android:id="@+id/origin_mc_icon3" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginBottom="4dp" tools:ignore="ContentDescription" />
-            <TextView android:id="@+id/origin_mc_temp3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="26sp" />
-            <TextView android:id="@+id/origin_mc_hl3" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="10sp" />
+            <TextView android:id="@+id/origin_mc_temp3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sans-serif-light" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#F8FAFC" android:textSize="26sp" />
+            <TextView android:id="@+id/origin_mc_hl3" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:maxLines="1" android:shadowColor="#520A192F" android:shadowDx="0" android:shadowDy="1.2" android:shadowRadius="3.0" android:textColor="#E2E8F0" android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_origin_rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone"
+        tools:ignore="ContentDescription" />
 
 </FrameLayout>

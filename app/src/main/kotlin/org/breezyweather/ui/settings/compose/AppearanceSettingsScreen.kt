@@ -72,20 +72,18 @@ import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.CalendarPreferenceView
 import org.breezyweather.ui.settings.preference.composables.LanguagePreferenceView
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
-import org.breezyweather.ui.settings.preference.composables.ListPreferenceViewWithCard
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
-import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
-import org.breezyweather.ui.settings.preference.switchPreferenceItem
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 
@@ -100,12 +98,13 @@ fun AppearanceSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_appearance)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_appearance),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -113,29 +112,26 @@ fun AppearanceSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             sectionHeaderItem(R.string.settings_appearance_section_regional)
-            listPreferenceItem(R.string.settings_appearance_language_title) { id ->
+            preferenceGroupItem("group_regional") {
                 LanguagePreferenceView(
-                    titleId = id,
-                    isFirst = true
+                    titleId = R.string.settings_appearance_language_title,
+                    card = false
                 )
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_units) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+                OriginSettingsDivider()
+                PreferenceView(
+                    titleId = R.string.settings_units,
                     summaryId = R.string.settings_units_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Unit.route)
                 }
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_appearance_calendar_title) { id ->
+                OriginSettingsDivider()
                 CalendarPreferenceView(
-                    titleId = id,
-                    isLast = true
+                    titleId = R.string.settings_appearance_calendar_title,
+                    card = false
                 )
             }
             sectionFooterItem(R.string.settings_appearance_section_regional)
@@ -143,30 +139,33 @@ fun AppearanceSettingsScreen(
             largeSeparatorItem()
 
             sectionHeaderItem(R.string.settings_appearance_section_theme)
-            listPreferenceItem(R.string.settings_appearance_glass_style_title) { id ->
-                val valueArray = stringArrayResource(R.array.origin_glass_style_values)
-                val nameArray = stringArrayResource(R.array.origin_glass_styles)
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+            preferenceGroupItem("group_theme") {
+                val styleValues = stringArrayResource(R.array.origin_glass_style_values)
+                val styleNames = stringArrayResource(R.array.origin_glass_styles)
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_appearance_glass_style_title),
                     summary = { ctx, value ->
                         val style = OriginGlassStyle.getInstance(value)
-                        "${ctx.getString(style.nameId)} · ${ctx.getString(style.summaryId)}"
+                        ctx.getString(style.summaryId)
+                    },
+                    valueText = { ctx, value ->
+                        val style = OriginGlassStyle.getInstance(value)
+                        ctx.getString(style.nameId)
                     },
                     selectedKey = originGlassStyle.id,
-                    valueArray = valueArray,
-                    nameArray = nameArray,
-                    isFirst = true,
+                    valueArray = styleValues,
+                    nameArray = styleNames,
+                    card = false,
                     onValueChanged = { newValue ->
                         SettingsManager.getInstance(context).originGlassStyle =
                             OriginGlassStyle.getInstance(newValue)
                         updateWidgetIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_appearance_dark_mode_title) { id ->
-                val valueArray = stringArrayResource(R.array.dark_mode_values)
-                val nameArray = stringArrayResource(R.array.dark_modes).mapIndexed { index, string ->
+                OriginSettingsDivider()
+
+                val darkModeValues = stringArrayResource(R.array.dark_mode_values)
+                val darkModeNames = stringArrayResource(R.array.dark_modes).mapIndexed { index, string ->
                     if (index == 0) {
                         context.getString(
                             R.string.parenthesis,
@@ -203,15 +202,15 @@ fun AppearanceSettingsScreen(
                         string
                     }
                 }.toTypedArray()
-                ListPreferenceViewWithCard(
-                    title = stringResource(id),
+                ListPreferenceView(
+                    title = stringResource(R.string.settings_appearance_dark_mode_title),
                     summary = { _, value ->
-                        valueArray.indexOfFirst { it == value }.let { if (it == -1) nameArray[0] else nameArray[it] }
+                        darkModeValues.indexOfFirst { it == value }.let { if (it == -1) darkModeNames[0] else darkModeNames[it] }
                     },
                     selectedKey = darkMode.id,
-                    valueArray = valueArray,
-                    nameArray = nameArray,
-                    isFirst = false,
+                    valueArray = darkModeValues,
+                    nameArray = darkModeNames,
+                    card = false,
                     withState = false,
                     onValueChanged = {
                         val newDarkMode = DarkMode.getInstance(it)
@@ -219,12 +218,11 @@ fun AppearanceSettingsScreen(
                         BreezyWeather.instance.updateDayNightMode(newDarkMode.value)
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_appearance_dark_mode_locations_title) { id ->
+                OriginSettingsDivider()
+
                 // Always “Follow day/night” when selected app dark mode is “Always light”:
                 ListPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_appearance_dark_mode_locations_title,
                     selectedKey = if (darkMode == DarkMode.LIGHT) {
                         DarkModeLocation.DAY_NIGHT.id
                     } else {
@@ -232,18 +230,15 @@ fun AppearanceSettingsScreen(
                     },
                     valueArrayId = R.array.dark_mode_location_values,
                     nameArrayId = R.array.dark_modes_location,
-                    card = true,
+                    card = false,
                     enabled = darkMode != DarkMode.LIGHT,
                     onValueChanged = {
                         val newDarkModeLocation = DarkModeLocation.getInstance(it)
                         SettingsManager.getInstance(context).dayNightModeForLocations = newDarkModeLocation.value
                     }
                 )
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(
-                R.string.settings_appearance_icon_pack_title
-            ) {
+                OriginSettingsDivider()
+
                 val dialogIconPackOpenState = rememberSaveable { mutableStateOf(false) }
                 val dialogLinkOpenState = rememberSaveable { mutableStateOf(false) }
                 val iconProviderState = rememberSaveable {
@@ -252,25 +247,23 @@ fun AppearanceSettingsScreen(
                 val listProviderState = remember {
                     mutableStateOf(listOf<ResourceProvider>())
                 }
+                val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
-                PreferenceViewWithCard(
-                    title = stringResource(it),
+                PreferenceView(
+                    title = stringResource(R.string.settings_appearance_icon_pack_title),
                     summary = ResourcesProviderFactory
                         .getNewInstance(iconProviderState.value)
-                        .providerName,
-                    isLast = true
+                        .providerName
                 ) {
                     dialogIconPackOpenState.value = true
-                    /*(context as? Activity)?.let { activity ->
-                        ProvidersPreviewerDialog.show(activity) { packageName ->
-                            SettingsManager.getInstance(context).iconProvider = packageName
-                            iconProviderState.value = packageName
-                        }
-                    }*/
                 }
                 if (dialogIconPackOpenState.value) {
-                    // TODO: async
                     listProviderState.value = ResourcesProviderFactory.getProviderList(BreezyWeather.instance)
+                    val actionColor = if (isOriginAtmospheric) {
+                        OriginTheme.colors.accentPrimary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
 
                     AlertDialogNoPadding(
                         onDismissRequest = {
@@ -285,7 +278,7 @@ fun AppearanceSettingsScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.settings_icon_packs_get_more),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = actionColor,
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                 }
@@ -301,7 +294,7 @@ fun AppearanceSettingsScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.action_close),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = actionColor,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -309,14 +302,13 @@ fun AppearanceSettingsScreen(
                         title = {
                             Text(
                                 text = stringResource(R.string.settings_icon_packs_title),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.headlineSmall
                             )
                         },
                         text = {
-                            // 3 columns: icon / name / search icon
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth(), // .fillMaxHeight()
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 items(listProviderState.value) { iconPack ->
@@ -325,7 +317,10 @@ fun AppearanceSettingsScreen(
                                             containerColor = androidx.compose.ui.graphics.Color.Transparent
                                         ),
                                         headlineContent = {
-                                            Text(iconPack.providerName ?: "")
+                                            Text(
+                                                text = iconPack.providerName ?: "",
+                                                color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface
+                                            )
                                         },
                                         modifier = Modifier.clickable {
                                             SettingsManager.getInstance(context).iconProvider = iconPack.packageName
@@ -358,7 +353,7 @@ fun AppearanceSettingsScreen(
                                                     contentDescription = stringResource(
                                                         R.string.settings_icon_packs_check_details
                                                     ),
-                                                    tint = MaterialTheme.colorScheme.onSurface
+                                                    tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                         }

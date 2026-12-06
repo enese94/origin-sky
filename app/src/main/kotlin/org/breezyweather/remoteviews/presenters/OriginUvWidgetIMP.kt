@@ -28,10 +28,10 @@ import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.domain.weather.model.getLevel
 import org.breezyweather.domain.weather.model.getUVColor
 import org.breezyweather.remoteviews.Widgets
-import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.originos.OriginWidgetCanvasRenderer
 import org.breezyweather.ui.theme.originos.OriginColorTokens
 import org.breezyweather.unit.formatting.format
@@ -139,6 +139,11 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_uv).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isCompact || isDark || !isDaylight
+                        )
                         setViewVisibility(R.id.widget_origin_uv_compact, if (isCompact) View.VISIBLE else View.GONE)
                         setViewVisibility(R.id.widget_origin_uv_expanded, if (isCompact) View.GONE else View.VISIBLE)
 

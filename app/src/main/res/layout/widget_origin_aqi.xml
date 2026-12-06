@@ -3,7 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_origin_clip_bg"
+    android:clipToOutline="true"
+    tools:ignore="UnusedAttribute">
 
     <ImageView
         android:id="@+id/widget_origin_bg"
@@ -34,7 +37,11 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:textColor="#94A3B8"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
+                android:textColor="#E2E8F0"
                 android:textSize="11sp" />
 
             <FrameLayout
@@ -50,6 +57,10 @@
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
                 android:textColor="#F8FAFC"
                 android:textSize="26sp" />
         </LinearLayout>
@@ -68,7 +79,11 @@
                 android:fontFamily="sans-serif-medium"
                 android:fontFeatureSettings="tnum"
                 android:maxLines="1"
-                android:textColor="#CBD5E1"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
+                android:textColor="#E2E8F0"
                 android:textSize="11sp" />
 
             <FrameLayout
@@ -107,7 +122,11 @@
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:textColor="#CBD5E1"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
+                android:textColor="#E2E8F0"
                 android:textSize="12sp" />
 
             <TextView
@@ -118,7 +137,11 @@
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:maxWidth="110dp"
-                android:textColor="#E2E8F0"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
+                android:textColor="#F8FAFC"
                 android:textSize="11.5sp" />
         </LinearLayout>
 
@@ -137,6 +160,10 @@
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
                 android:textColor="#F8FAFC"
                 android:textSize="34sp" />
 
@@ -150,7 +177,11 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:textColor="#F1F5F9"
+                android:shadowColor="#520A192F"
+                android:shadowDx="0"
+                android:shadowDy="1.2"
+                android:shadowRadius="3.0"
+                android:textColor="#F8FAFC"
                 android:textSize="15sp" />
         </LinearLayout>
 
@@ -175,8 +206,20 @@
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
-            android:textColor="#DDE2E8F0"
+            android:shadowColor="#520A192F"
+            android:shadowDx="0"
+            android:shadowDy="1.2"
+            android:shadowRadius="3.0"
+            android:textColor="#F8FAFC"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_origin_rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone"
+        tools:ignore="ContentDescription" />
 
 </FrameLayout>

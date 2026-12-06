@@ -17,9 +17,22 @@
 package org.breezyweather.ui.main.originos
 
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,13 +89,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -121,6 +137,7 @@ import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.formatValue
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
+import org.breezyweather.common.extensions.isMotionReduced
 import org.breezyweather.common.extensions.toBitmap
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.settings.SettingsManager
@@ -151,6 +168,8 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+private val StaticZeroFloatState: State<Float> = mutableFloatStateOf(0f)
 
 @Composable
 fun OriginWeatherIcon(
@@ -193,14 +212,39 @@ fun OriginTopHeaderBar(
     hasCurrentLocation: Boolean = true,
     onAddCurrentLocationClick: () -> Unit = {},
     onForceRefreshClick: () -> Unit = {},
+    temperatureUnit: TemperatureUnit? = null,
+    collapseProgressState: State<Float> = StaticZeroFloatState,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val locale = currentLocale()
     val is12Hour = is12Hour()
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var menuExpanded by remember { mutableStateOf(false) }
+
+    val effectiveTemperatureUnit = temperatureUnit ?: remember(context, location) {
+        SettingsManager.getInstance(context).getTemperatureUnit(context)
+    }
+    val weather = location?.weather
+    val currentTempText = weather?.current?.temperature?.temperature?.formatMeasure(
+        context = context,
+        unit = effectiveTemperatureUnit,
+        valueWidth = UnitWidth.NARROW,
+        unitWidth = UnitWidth.NARROW
+    )
+    val conditionText = weather?.current?.weatherText?.takeIf { it.isNotBlank() }
+        ?: weather?.today?.day?.weatherText?.takeIf { it.isNotBlank() }
+    val compactTelemetry = listOfNotNull(currentTempText, conditionText).joinToString(" · ")
+    val titleCenterShiftPx = remember(density) { with(density) { 7.dp.toPx() } }
+    val titleShadow = remember {
+        Shadow(
+            color = Color(0x220F172A),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f
+        )
+    }
 
     Row(
         modifier = modifier
@@ -216,32 +260,68 @@ fun OriginTopHeaderBar(
             onClick = onManageLocationsClick
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            if (location?.isCurrentPosition == true) {
-                Icon(
-                    imageVector = Icons.Outlined.MyLocation,
-                    contentDescription = stringResource(R.string.location_current),
-                    tint = colors.onGlassPrimary,
-                    modifier = Modifier.size(14.dp)
+            Row(
+                modifier = if (compactTelemetry.isNotEmpty()) {
+                    Modifier.graphicsLayer {
+                        val p = collapseProgressState.value
+                        val t = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        translationY = (1f - t) * titleCenterShiftPx
+                    }
+                } else {
+                    Modifier
+                },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (location?.isCurrentPosition == true) {
+                    Icon(
+                        imageVector = Icons.Outlined.MyLocation,
+                        contentDescription = stringResource(R.string.location_current),
+                        tint = colors.onGlassPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                }
+                Text(
+                    text = location?.getPlace(context) ?: stringResource(R.string.app_name),
+                    style = typography.cityTitle.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        shadow = titleShadow
+                    ),
+                    color = colors.onGlassPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(5.dp))
             }
-            Text(
-                text = location?.getPlace(context) ?: stringResource(R.string.app_name),
-                style = typography.cityTitle.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = colors.onGlassPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (compactTelemetry.isNotEmpty()) {
+                Text(
+                    text = compactTelemetry,
+                    style = typography.captionTabular.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = colors.onGlassSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        val p = collapseProgressState.value
+                        val t = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        alpha = t
+                        translationY = (1f - t) * 10f
+                    }
+                )
+            }
         }
 
         Box {
@@ -493,8 +573,11 @@ fun OriginHeroSection(
     onAqiClick: () -> Unit,
     onHeroTempClick: () -> Unit,
     modifier: Modifier = Modifier,
+    collapseProgressState: State<Float> = StaticZeroFloatState,
+    isMotionReduced: Boolean? = null,
 ) {
     val context = LocalContext.current
+    val reducedMotion = isMotionReduced ?: context.isMotionReduced
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val weather = location.weather ?: return
@@ -544,6 +627,14 @@ fun OriginHeroSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val p = collapseProgressState.value
+                alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                val s = 1f - 0.14f * p
+                scaleX = s
+                scaleY = s
+                translationY = -p * 24f
+            }
             .padding(top = 6.dp, bottom = 12.dp, start = 18.dp, end = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -600,17 +691,37 @@ fun OriginHeroSection(
                 onClick = onHeroTempClick
             )
         ) {
-            Text(
-                text = tempNumberStr,
-                style = typography.heroTemperature.copy(
-                    fontSize = 84.sp,
-                    lineHeight = 88.sp,
-                    fontWeight = FontWeight.Normal,
+            val heroTempStyle = remember(typography.heroTemperature, heroShadow) {
+                typography.heroTemperature.copy(
+                    fontSize = 86.sp,
+                    lineHeight = 90.sp,
+                    fontWeight = FontWeight.Light,
                     letterSpacing = (-2).sp,
                     shadow = heroShadow
-                ),
-                color = colors.onGlassPrimary
-            )
+                )
+            }
+            AnimatedContent(
+                targetState = location.formattedId to tempNumberStr,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(animationSpec = tween(durationMillis = 220)) +
+                            slideInVertically(animationSpec = tween(durationMillis = 240)) { it / 4 })
+                            .togetherWith(
+                                fadeOut(animationSpec = tween(durationMillis = 160)) +
+                                    slideOutVertically(animationSpec = tween(durationMillis = 200)) { -it / 4 }
+                            )
+                    }.using(SizeTransform(clip = false))
+                },
+                label = "heroTemperatureTransition"
+            ) { (_, displayTemp) ->
+                Text(
+                    text = displayTemp,
+                    style = heroTempStyle,
+                    color = colors.onGlassPrimary
+                )
+            }
             Spacer(modifier = Modifier.width(6.dp))
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1205,7 +1316,10 @@ fun OriginFloatingBottomBar(
     onNextLocation: () -> Unit,
     onManageLocationsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isMotionReduced: Boolean? = null,
 ) {
+    val context = LocalContext.current
+    val reducedMotion = isMotionReduced ?: context.isMotionReduced
     val colors = OriginTheme.colors
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val switchCityDescription = stringResource(R.string.origin_switch_city)
@@ -1262,14 +1376,35 @@ fun OriginFloatingBottomBar(
                     }
                     val visibleDots = indicatorTotal.coerceAtMost(8)
                     val activeDot = indicatorIndex.coerceIn(0, visibleDots - 1)
+                    val dotSizeSpec = remember {
+                        spring<Dp>(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    }
+                    val dotColorSpec = remember { tween<Color>(durationMillis = 220) }
                     for (i in 0 until visibleDots) {
+                        val isActive = i == activeDot
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (isActive) 14.dp else 5.dp,
+                            animationSpec = if (reducedMotion) snap() else dotSizeSpec,
+                            label = "bottomBarDotWidth_$i"
+                        )
+                        val dotHeight by animateDpAsState(
+                            targetValue = if (isActive) 6.dp else 5.dp,
+                            animationSpec = if (reducedMotion) snap() else dotSizeSpec,
+                            label = "bottomBarDotHeight_$i"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (isActive) colors.onGlassPrimary else colors.onGlassMuted.copy(alpha = 0.45f),
+                            animationSpec = if (reducedMotion) snap() else dotColorSpec,
+                            label = "bottomBarDotColor_$i"
+                        )
                         Box(
                             modifier = Modifier
-                                .size(if (i == activeDot) 7.dp else 5.dp)
+                                .size(width = dotWidth, height = dotHeight)
                                 .clip(CircleShape)
-                                .background(
-                                    if (i == activeDot) colors.onGlassPrimary else colors.onGlassMuted.copy(alpha = 0.45f)
-                                )
+                                .drawBehind { drawRect(dotColor) }
                         )
                     }
                 }

@@ -37,9 +37,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,6 +85,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -105,6 +109,7 @@ import org.breezyweather.domain.settings.SettingsChangedMessage
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.originos.OriginColorTokens
 import org.breezyweather.ui.theme.originos.OriginTypography
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import java.util.Date
 
@@ -120,6 +125,7 @@ fun OriginManagementLocationList(
     modifier: Modifier = Modifier,
     onAddCurrentLocationClick: () -> Unit = {},
     onDebugLocationClick: (() -> Unit)? = null,
+    contentBottomPadding: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -256,9 +262,13 @@ fun OriginManagementLocationList(
             }
         }
 
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val effectiveBottomPadding = if (contentBottomPadding > 0.dp) contentBottomPadding else navBottom
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 48.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .originBottomGestureEdgeFade(fadeHeight = effectiveBottomPadding),
+            contentPadding = PaddingValues(bottom = effectiveBottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (locations.none { it.isCurrentPosition }) {
@@ -322,7 +332,8 @@ fun OriginManagementLocationList(
                     onMoveUp = { onSwapLocations(index, index - 1) },
                     onMoveDown = { onSwapLocations(index, index + 1) },
                     onEditSources = { onEditSourcesClick(location) },
-                    onDelete = { onDeleteLocationClick(location) }
+                    onDelete = { onDeleteLocationClick(location) },
+                    modifier = if (motionReduced) Modifier else Modifier.animateItem()
                 )
             }
         }
@@ -344,6 +355,7 @@ private fun OriginLiveCityCard(
     onMoveDown: () -> Unit,
     onEditSources: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -394,7 +406,7 @@ private fun OriginLiveCityCard(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale

@@ -16,6 +16,7 @@
 
 package org.breezyweather.ui.common.widgets
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,7 +48,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -76,9 +83,17 @@ import org.breezyweather.R
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
-import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
-import org.breezyweather.ui.theme.originos.originGlassSurface
+import org.breezyweather.ui.theme.originos.components.OriginSettingsGroupCard
 import kotlin.math.ln
+
+@Stable
+class OriginHeaderCollapseState {
+    var progress by mutableFloatStateOf(0f)
+    var hasEditorialTitle by mutableStateOf(false)
+}
+
+@SuppressLint("ComposeCompositionLocalUsage")
+val LocalOriginHeaderCollapseState = compositionLocalOf<OriginHeaderCollapseState?> { null }
 
 // helper.
 
@@ -194,9 +209,11 @@ fun Material3Scaffold(
             }
         }
 
+        val headerCollapseState = remember { OriginHeaderCollapseState() }
         CompositionLocalProvider(
             LocalOriginBackdrop provides skyBackdrop,
-            LocalOriginOverlayBackdrop provides combinedOverlayBackdrop
+            LocalOriginOverlayBackdrop provides combinedOverlayBackdrop,
+            LocalOriginHeaderCollapseState provides headerCollapseState
         ) {
             Scaffold(
                 modifier = modifier,
@@ -310,7 +327,7 @@ fun Material3ExpressiveCardListItem(
     isLast: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val outerCorner = 22.dp
+    val outerCorner = 24.dp
     val innerCorner = 6.dp
     val shape = RoundedCornerShape(
         topStart = if (isFirst) outerCorner else innerCorner,
@@ -321,12 +338,11 @@ fun Material3ExpressiveCardListItem(
 
     val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     if (isOriginAtmospheric) {
-        Column(
-            modifier = modifier
-                .originGlassSurface(
-                    shape = shape,
-                    role = OriginGlassSurfaceRole.CARD
-                ),
+        val defaultSurface = MaterialTheme.colorScheme.surface
+        OriginSettingsGroupCard(
+            modifier = modifier,
+            shape = shape,
+            tintOverride = surface.takeIf { it != defaultSurface },
             content = content
         )
     } else {

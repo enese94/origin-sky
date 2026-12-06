@@ -23,6 +23,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -71,18 +72,18 @@ import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.PackagePreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
 import org.breezyweather.ui.settings.preference.composables.SwitchPreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
 import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
-import org.breezyweather.ui.settings.preference.switchPreferenceItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 import org.breezyweather.wallpaper.MaterialLiveWallpaperService
 import java.text.Collator
 
@@ -100,12 +101,13 @@ fun ModulesSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_modules)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_modules),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -113,15 +115,14 @@ fun ModulesSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
-            // widget.
             sectionHeaderItem(R.string.settings_modules_section_general)
-            clickablePreferenceItem(R.string.settings_modules_live_wallpaper_title) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
-                    summaryId = R.string.settings_modules_live_wallpaper_summary,
-                    isFirst = true
+            preferenceGroupItem("group_general") {
+                PreferenceView(
+                    titleId = R.string.settings_modules_live_wallpaper_title,
+                    summaryId = R.string.settings_modules_live_wallpaper_summary
                 ) {
                     try {
                         context.startActivity(
@@ -152,15 +153,13 @@ fun ModulesSettingsScreen(
                         }
                     }
                 }
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_modules_week_icon_mode_title) { id ->
+                OriginSettingsDivider()
                 ListPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_week_icon_mode_title,
                     selectedKey = SettingsManager.getInstance(context).widgetWeekIconMode.id,
                     valueArrayId = R.array.week_icon_mode_values,
                     nameArrayId = R.array.week_icon_modes,
-                    card = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -168,22 +167,19 @@ fun ModulesSettingsScreen(
                         updateWidgetIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_modules_monochrome_icons_title) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_monochrome_icons_title,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager.getInstance(context).isWidgetUsingMonochromeIcons,
-                    isLast = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isWidgetUsingMonochromeIcons = it
                         updateWidgetIfNecessary(context)
                     }
                 )
             }
-            smallSeparatorItem()
             sectionFooterItem(R.string.settings_modules_section_general)
 
             val widgetsInUse = buildList {
@@ -224,19 +220,17 @@ fun ModulesSettingsScreen(
             if (widgetsInUse.isNotEmpty()) {
                 largeSeparatorItem()
                 sectionHeaderItem(R.string.settings_modules_section_widgets_in_use)
-                widgetsInUse.forEachIndexed { index, widget ->
-                    clickablePreferenceItem(widget.first) {
-                        PreferenceViewWithCard(
-                            title = stringResource(it),
-                            summary = stringResource(R.string.settings_modules_configure_widget_summary),
-                            isFirst = index == 0,
-                            isLast = index == widgetsInUse.lastIndex
+                preferenceGroupItem("group_widgets_in_use") {
+                    widgetsInUse.forEachIndexed { index, widget ->
+                        if (index > 0) {
+                            OriginSettingsDivider()
+                        }
+                        PreferenceView(
+                            title = stringResource(widget.first),
+                            summary = stringResource(R.string.settings_modules_configure_widget_summary)
                         ) {
                             context.startActivity(Intent(context, widget.second))
                         }
-                    }
-                    if (index != widgetsInUse.lastIndex) {
-                        smallSeparatorItem()
                     }
                 }
                 sectionFooterItem(R.string.settings_modules_section_widgets_in_use)
@@ -244,7 +238,6 @@ fun ModulesSettingsScreen(
 
             largeSeparatorItem()
 
-            // notification.
             sectionHeaderItem(R.string.settings_modules_section_notification_widget)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 listPreferenceItem(R.string.settings_notifications_permission) { title ->
@@ -265,47 +258,46 @@ fun ModulesSettingsScreen(
                             ),
                             isFirst = true,
                             isLast = true,
+                            modifier = Modifier.padding(bottom = dimensionResource(R.dimen.normal_margin)),
                             onClick = {
                                 postNotificationPermissionEnsurer {
                                     updateNotificationIfNecessary(context)
                                 }
                             }
                         )
-                        largeSeparatorItem()
                     }
                 }
             }
-            switchPreferenceItem(R.string.settings_modules_notification_widget_title) { id ->
+            preferenceGroupItem("group_notification_widget") {
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_notification_widget_title,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = notificationEnabled,
                     withState = false,
                     enabled = hasNotificationPermission,
-                    isFirst = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager.getInstance(context).isWidgetNotificationEnabled = it
-                        if (it) { // open notification.
+                        if (it) {
                             postNotificationPermissionEnsurer {
                                 updateNotificationIfNecessary(context)
                             }
-                        } else { // close notification.
+                        } else {
                             WidgetNotificationIMP.cancelNotification(context)
                         }
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_modules_notification_persistent_switch) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_notification_persistent_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager
                         .getInstance(context)
                         .isWidgetNotificationPersistent,
                     enabled = notificationEnabled && hasNotificationPermission,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -313,16 +305,14 @@ fun ModulesSettingsScreen(
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            listPreferenceItem(R.string.settings_modules_notification_style_title) { id ->
+                OriginSettingsDivider()
                 ListPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_notification_style_title,
                     selectedKey = SettingsManager.getInstance(context).widgetNotificationStyle.id,
                     valueArrayId = R.array.notification_style_values,
                     nameArrayId = R.array.notification_styles,
                     enabled = notificationEnabled && hasNotificationPermission,
-                    card = true,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -330,17 +320,16 @@ fun ModulesSettingsScreen(
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_modules_notification_temp_icon_switch) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_notification_temp_icon_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager
                         .getInstance(context)
                         .isWidgetNotificationTemperatureIconEnabled,
                     enabled = notificationEnabled && hasNotificationPermission,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -348,19 +337,16 @@ fun ModulesSettingsScreen(
                         updateNotificationIfNecessary(context)
                     }
                 )
-            }
-            smallSeparatorItem()
-            switchPreferenceItem(R.string.settings_modules_notification_feels_like_switch) { id ->
+                OriginSettingsDivider()
                 SwitchPreferenceView(
-                    titleId = id,
+                    titleId = R.string.settings_modules_notification_feels_like_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
                     checked = SettingsManager
                         .getInstance(context)
                         .isWidgetNotificationUsingFeelsLike,
-                    enabled = notificationEnabled &&
-                        hasNotificationPermission,
-                    isLast = true,
+                    enabled = notificationEnabled && hasNotificationPermission,
+                    card = false,
                     onValueChanged = {
                         SettingsManager
                             .getInstance(context)
@@ -371,15 +357,17 @@ fun ModulesSettingsScreen(
             }
             sectionFooterItem(R.string.settings_modules_section_notification_widget)
 
-            largeSeparatorItem()
-
-            sectionHeaderItem(R.string.settings_modules_broadcast_title)
-            broadcastSources
-                .sortedWith { ws1, ws2 ->
-                    Collator.getInstance(context.currentLocale).compare(ws1.name, ws2.name)
-                }
-                .forEachIndexed { index, broadcastSource ->
-                    item(key = broadcastSource.id) {
+            val sortedBroadcastSources = broadcastSources.sortedWith { ws1, ws2 ->
+                Collator.getInstance(context.currentLocale).compare(ws1.name, ws2.name)
+            }
+            if (sortedBroadcastSources.isNotEmpty()) {
+                largeSeparatorItem()
+                sectionHeaderItem(R.string.settings_modules_broadcast_title)
+                preferenceGroupItem("group_broadcast") {
+                    sortedBroadcastSources.forEachIndexed { index, broadcastSource ->
+                        if (index > 0) {
+                            OriginSettingsDivider()
+                        }
                         val config = SourceConfigStore(context, broadcastSource.id)
                         val enabledPackages = (config.getString("packages", null) ?: "").let {
                             if (it.isNotEmpty()) {
@@ -395,18 +383,15 @@ fun ModulesSettingsScreen(
                             ),
                             intent = broadcastSource.intentAction,
                             selectedKeys = enabledPackages,
-                            isFirst = index == 0,
-                            isLast = index == broadcastSources.lastIndex
+                            card = false
                         ) {
                             config.edit().putString("packages", it.joinToString(",")).apply()
                             broadcastDataIfNecessary(context, broadcastSource.id)
                         }
                     }
-                    if (index != broadcastSources.lastIndex) {
-                        smallSeparatorItem()
-                    }
                 }
-            sectionFooterItem(R.string.settings_modules_broadcast_title)
+                sectionFooterItem(R.string.settings_modules_broadcast_title)
+            }
 
             bottomInsetItem()
         }

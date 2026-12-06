@@ -77,9 +77,30 @@ class OriginMultiCityWidgetIMP : AbstractRemoteViewsPresenter() {
                 )
             }
             val cardIds = arrayOf(
-                CardIds(R.id.origin_mc_card1, R.id.origin_mc_city1, R.id.origin_mc_cond1, R.id.origin_mc_icon1, R.id.origin_mc_temp1, R.id.origin_mc_hl1),
-                CardIds(R.id.origin_mc_card2, R.id.origin_mc_city2, R.id.origin_mc_cond2, R.id.origin_mc_icon2, R.id.origin_mc_temp2, R.id.origin_mc_hl2),
-                CardIds(R.id.origin_mc_card3, R.id.origin_mc_city3, R.id.origin_mc_cond3, R.id.origin_mc_icon3, R.id.origin_mc_temp3, R.id.origin_mc_hl3)
+                CardIds(
+                    R.id.origin_mc_card1,
+                    R.id.origin_mc_city1,
+                    R.id.origin_mc_cond1,
+                    R.id.origin_mc_icon1,
+                    R.id.origin_mc_temp1,
+                    R.id.origin_mc_hl1
+                ),
+                CardIds(
+                    R.id.origin_mc_card2,
+                    R.id.origin_mc_city2,
+                    R.id.origin_mc_cond2,
+                    R.id.origin_mc_icon2,
+                    R.id.origin_mc_temp2,
+                    R.id.origin_mc_hl2
+                ),
+                CardIds(
+                    R.id.origin_mc_card3,
+                    R.id.origin_mc_city3,
+                    R.id.origin_mc_cond3,
+                    R.id.origin_mc_icon3,
+                    R.id.origin_mc_temp3,
+                    R.id.origin_mc_hl3
+                )
             )
 
             widgetIds.forEach { widgetId ->
@@ -101,6 +122,11 @@ class OriginMultiCityWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_multicity).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isDark || !isDaylight
+                        )
                         cardIds.forEachIndexed { idx, ids ->
                             val loc = locationList.getOrNull(idx)
                             if (loc != null) {

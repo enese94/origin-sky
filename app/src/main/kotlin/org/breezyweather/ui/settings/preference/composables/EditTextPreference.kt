@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,6 +49,11 @@ import org.breezyweather.R
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSpecs
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsRow
 
 @Composable
 fun EditTextPreferenceViewWithCard(
@@ -98,53 +105,73 @@ fun EditTextPreferenceView(
     keyboardType: KeyboardType? = null,
     onValueChanged: (String) -> Unit,
 ) {
-    val contentState = remember { mutableStateOf(content) }
+    val contentState = remember(content) { mutableStateOf(content) }
     val dialogOpenState = remember { mutableStateOf(false) }
-    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+    val currentSummary = summary(LocalContext.current, contentState.value)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = themeRipple(),
-                onClick = { dialogOpenState.value = true },
-                enabled = enabled
-            )
-            .padding(
-                horizontal = if (isOriginAtmospheric) 18.dp else dimensionResource(R.dimen.normal_margin),
-                vertical = if (isOriginAtmospheric) 14.dp else dimensionResource(R.dimen.normal_margin)
-            ),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Column {
-            Text(
-                text = title,
-                color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium
-            )
-            val currentSummary = summary(LocalContext.current, contentState.value)
-            if (currentSummary?.isNotEmpty() == true) {
-                Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
-                Text(
-                    text = currentSummary,
-                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = if (isOriginAtmospheric) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+    if (isOriginAtmospheric) {
+        OriginSettingsRow(
+            title = title,
+            modifier = modifier,
+            summary = currentSummary,
+            enabled = enabled,
+            showChevron = true,
+            onClick = { dialogOpenState.value = true }
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = themeRipple(),
+                    onClick = { dialogOpenState.value = true },
+                    enabled = enabled
                 )
+                .padding(dimensionResource(R.dimen.normal_margin)),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Column {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (currentSummary?.isNotEmpty() == true) {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                    Text(
+                        text = currentSummary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
     }
 
     if (dialogOpenState.value) {
         val inputState = remember { mutableStateOf(contentState.value) }
+        val dialogSpec = if (isOriginAtmospheric) {
+            OriginGlassSpecs.resolve(
+                style = OriginTheme.glassStyle,
+                colors = OriginTheme.colors,
+                role = OriginGlassSurfaceRole.DIALOG
+            )
+        } else {
+            null
+        }
+        val actionColor = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary
+
         AlertDialog(
             onDismissRequest = { dialogOpenState.value = false },
-            containerColor = if (isOriginAtmospheric) androidx.compose.ui.graphics.Color(0xF5111C34) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = dialogSpec?.modalContainerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = if (isOriginAtmospheric) RoundedCornerShape(26.dp) else AlertDialogDefaults.shape,
             title = {
                 Text(
                     text = title,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.headlineSmall
                 )
             },
@@ -152,8 +179,7 @@ fun EditTextPreferenceView(
                 OutlinedTextField(
                     value = inputState.value,
                     onValueChange = { inputState.value = it },
-                    modifier = Modifier
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = if (keyboardType != null) {
                         KeyboardOptions(keyboardType = keyboardType)
                     } else {
@@ -164,7 +190,10 @@ fun EditTextPreferenceView(
                     singleLine = true,
                     placeholder = placeholder?.let {
                         {
-                            Text(placeholder)
+                            Text(
+                                text = placeholder,
+                                color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     },
                     // If placeholder, empty values allowed
@@ -187,17 +216,28 @@ fun EditTextPreferenceView(
                             )
                         }
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                        errorCursorColor = MaterialTheme.colorScheme.error,
-                        focusedBorderColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledBorderColor = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = 0.38f
-                        ),
-                        errorBorderColor = MaterialTheme.colorScheme.error
-                    )
+                    colors = if (isOriginAtmospheric) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = OriginTheme.colors.onGlassPrimary,
+                            unfocusedTextColor = OriginTheme.colors.onGlassPrimary,
+                            cursorColor = OriginTheme.colors.accentPrimary,
+                            errorCursorColor = MaterialTheme.colorScheme.error,
+                            focusedBorderColor = OriginTheme.colors.accentPrimary,
+                            unfocusedBorderColor = OriginTheme.colors.glassDivider.copy(alpha = 0.45f),
+                            disabledBorderColor = OriginTheme.colors.glassDivider.copy(alpha = 0.25f),
+                            errorBorderColor = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                            errorCursorColor = MaterialTheme.colorScheme.error,
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                            errorBorderColor = MaterialTheme.colorScheme.error
+                        )
+                    }
                 )
             },
             confirmButton = {
@@ -211,7 +251,7 @@ fun EditTextPreferenceView(
                 ) {
                     Text(
                         text = stringResource(R.string.action_done),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = actionColor,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -222,7 +262,7 @@ fun EditTextPreferenceView(
                 ) {
                     Text(
                         text = stringResource(android.R.string.cancel),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = actionColor,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

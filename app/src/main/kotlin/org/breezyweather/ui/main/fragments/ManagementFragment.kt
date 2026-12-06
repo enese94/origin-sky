@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +68,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -192,17 +195,16 @@ open class ManagementFragment : MainModuleFragment() {
                 )
             }
         ) { paddings ->
+            val layoutDirection = LocalLayoutDirection.current
+            val normalMargin = dimensionResource(R.dimen.normal_margin)
             if (validLocationListState.value.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            // Do not set a horizontal padding as this adds too much padding in
-                            // landscape mode.
                             top = paddings.calculateTopPadding(),
-                            bottom = paddings.calculateBottomPadding(),
-                            start = dimensionResource(R.dimen.normal_margin),
-                            end = dimensionResource(R.dimen.normal_margin)
+                            start = paddings.calculateStartPadding(layoutDirection).coerceAtLeast(normalMargin),
+                            end = paddings.calculateEndPadding(layoutDirection).coerceAtLeast(normalMargin)
                         )
                 ) {
                     if (locationLoadingState.value) {
@@ -315,6 +317,7 @@ open class ManagementFragment : MainModuleFragment() {
                         } else {
                             null
                         },
+                        contentBottomPadding = paddings.calculateBottomPadding(),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -453,7 +456,11 @@ open class ManagementFragment : MainModuleFragment() {
     }
 
     override fun setSystemBarStyle() {
-        // do nothing.
+        activity?.let { act ->
+            if ((act as? MainActivity)?.isDrawerLayoutVisible != true) {
+                act.window.setSystemBarStyle(!act.isDarkMode)
+            }
+        }
     }
 
     private fun initModel() {

@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +89,7 @@ fun DetailsHumidity(
     defaultHumidityValue: Pair<Date, Ratio>?,
     defaultDewPointValue: Pair<Date, Temperature>?,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val locale = currentLocale()
     val context = LocalContext.current
@@ -157,8 +160,10 @@ fun DetailsHumidity(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = dimensionResource(R.dimen.normal_margin),
-            vertical = dimensionResource(R.dimen.small_margin)
+            start = dimensionResource(R.dimen.normal_margin),
+            top = dimensionResource(R.dimen.small_margin),
+            end = dimensionResource(R.dimen.normal_margin),
+            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
         item {

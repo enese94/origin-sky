@@ -16,9 +16,13 @@
 
 package org.breezyweather.ui.common.widgets.insets
 
-import androidx.compose.foundation.background
+import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -36,6 +41,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -54,22 +60,33 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.BackdropEffectScope
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
 import org.breezyweather.R
-import org.breezyweather.domain.settings.SettingsManager
+import org.breezyweather.ui.common.widgets.LocalOriginHeaderCollapseState
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.originGlassSurface
@@ -107,6 +124,7 @@ fun FitStatusBarTopAppBar(
             title = title,
             navigationIcon = navigationIcon,
             actions = actions,
+            scrollBehavior = scrollBehavior,
             modifier = modifier
         )
         return
@@ -162,6 +180,7 @@ fun FitStatusBarTopAppBar(
                 OriginCircularBackButton(onBackPressed = onBackPressed)
             },
             actions = actions,
+            scrollBehavior = scrollBehavior,
             modifier = modifier
         )
         return
@@ -251,16 +270,31 @@ private fun OriginCircularBackButton(
     onBackPressed: () -> Unit,
 ) {
     val colors = OriginTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "originCircularBackScale"
+    )
     Box(
         modifier = Modifier
             .size(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .originGlassSurface(
                 shape = CircleShape,
                 role = OriginGlassSurfaceRole.CIRCLE_BUTTON,
+                isPressed = isPressed,
                 useOverlayBackdrop = true
             )
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onBackPressed
             ),
@@ -281,58 +315,146 @@ private fun OriginGlassTopHeaderBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val headerScrim = remember(colors.skyTop) {
-        androidx.compose.ui.graphics.Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to colors.skyTop.copy(alpha = 0.96f),
-                0.72f to colors.skyTop.copy(alpha = 0.84f),
-                1.0f to Color.Transparent
-            )
-        )
+    val supportsRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val overlayBackdrop = if (supportsRenderEffect) LocalOriginOverlayBackdrop.current else null
+    val collapseState = LocalOriginHeaderCollapseState.current
+
+    val backdropSpanPx = remember(density) { with(density) { 52.dp.toPx() } }
+    val titleSlidePx = remember(density) { with(density) { 6.dp.toPx() } }
+
+    val headerSurfaceTint = remember(colors.skyTop, colors.isLightSky) {
+        if (colors.isLightSky) {
+            lerp(colors.skyTop, Color(0xFF0F1E36), 0.35f).copy(alpha = 0.36f)
+        } else {
+            colors.skyTop.copy(alpha = 0.36f)
+        }
+    }
+    val headerFallbackColor = remember(colors.skyTop) {
+        lerp(colors.skyTop, Color(0xFF0F1E36), 0.30f).copy(alpha = 0.86f)
+    }
+    val headerHairlineColor = remember { Color.White.copy(alpha = 0.18f) }
+    val headerShapeProvider: () -> Shape = remember { { RectangleShape } }
+    val headerBlurEffects: BackdropEffectScope.() -> Unit = remember {
+        {
+            blur(radius = 22.dp.toPx())
+        }
+    }
+    val headerDrawSurface: DrawScope.() -> Unit = remember(headerSurfaceTint) {
+        { drawRect(headerSurfaceTint) }
     }
 
-    Row(
+    val backdropAlphaProvider = remember(collapseState, scrollBehavior, backdropSpanPx) {
+        {
+            val scrollFallback = scrollBehavior?.let {
+                ((-it.state.contentOffset) / backdropSpanPx).coerceIn(0f, 1f)
+            } ?: 0f
+            if (collapseState != null) {
+                maxOf(collapseState.progress, scrollFallback)
+            } else {
+                scrollFallback
+            }
+        }
+    }
+    val titleAlphaProvider = remember(collapseState) {
+        {
+            if (collapseState?.hasEditorialTitle == true) {
+                ((collapseState.progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(headerScrim)
-            .padding(top = statusTop + 10.dp, start = 16.dp, end = 16.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .clipToBounds()
     ) {
         Box(
-            modifier = Modifier.widthIn(min = 40.dp),
-            contentAlignment = Alignment.CenterStart
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    alpha = backdropAlphaProvider()
+                }
+                .then(
+                    if (supportsRenderEffect && overlayBackdrop != null) {
+                        Modifier.drawPlainBackdrop(
+                            backdrop = overlayBackdrop,
+                            shape = headerShapeProvider,
+                            effects = headerBlurEffects,
+                            onDrawSurface = headerDrawSurface
+                        )
+                    } else {
+                        Modifier.drawBehind {
+                            drawRect(headerFallbackColor)
+                        }
+                    }
+                )
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .padding(top = statusTop + 10.dp, start = 16.dp, end = 16.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            navigationIcon()
+            Box(
+                modifier = Modifier.widthIn(min = 40.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                navigationIcon()
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+                    .graphicsLayer {
+                        val t = titleAlphaProvider()
+                        alpha = t
+                        translationY = (1f - t) * titleSlidePx
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides colors.onGlassPrimary,
+                    LocalTextStyle provides typography.bodyCompact.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                ) {
+                    title()
+                }
+            }
+
+            Row(
+                modifier = Modifier.widthIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                content = actions
+            )
         }
 
         Box(
             modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            CompositionLocalProvider(
-                LocalContentColor provides colors.onGlassPrimary,
-                LocalTextStyle provides typography.bodyCompact.copy(
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            ) {
-                title()
-            }
-        }
-
-        Row(
-            modifier = Modifier.widthIn(min = 40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-            content = actions
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .graphicsLayer {
+                    alpha = backdropAlphaProvider()
+                }
+                .drawBehind {
+                    drawRect(headerHairlineColor)
+                }
         )
     }
 }

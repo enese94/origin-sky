@@ -72,6 +72,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.AirQuality
@@ -144,6 +145,7 @@ fun DetailsAirQuality(
     daily: Daily,
     defaultValue: Pair<Date, AirQuality>?,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -248,8 +250,10 @@ fun DetailsAirQuality(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = dimensionResource(R.dimen.normal_margin),
-            vertical = dimensionResource(R.dimen.small_margin)
+            start = dimensionResource(R.dimen.normal_margin),
+            top = dimensionResource(R.dimen.small_margin),
+            end = dimensionResource(R.dimen.normal_margin),
+            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
         item {

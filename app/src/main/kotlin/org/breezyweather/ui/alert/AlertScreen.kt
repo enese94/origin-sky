@@ -26,17 +26,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -96,6 +101,7 @@ import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
 import org.breezyweather.ui.theme.originos.components.OriginGlassCard
 import org.breezyweather.ui.theme.originos.components.OriginGlassPill
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 
 @Composable
 internal fun AlertScreen(
@@ -106,6 +112,11 @@ internal fun AlertScreen(
 
     val listState = rememberLazyListState()
     val activity = LocalActivity.current
+
+    // Keep light status/navigation bar icons unconditionally over the atmospheric OriginOS backdrop
+    LaunchedEffect(activity) {
+        activity?.window?.setSystemBarStyle(false)
+    }
 
     LaunchedEffect(alertUiState.location) {
         alertUiState.location?.weather?.alertList?.let { alerts ->
@@ -121,11 +132,6 @@ internal fun AlertScreen(
                     listState.scrollToItem(0)
                 }
             }
-        }
-
-        // Keep light status bar icons over the atmospheric OriginOS backdrop
-        if (alertUiState.location != null && activity != null) {
-            activity.window.setSystemBarStyle(false)
         }
     }
 
@@ -155,6 +161,10 @@ private fun OriginAlertSpaceScreen(
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
 
+        val horizontalSafeInsets = WindowInsets.navigationBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -164,6 +174,7 @@ private fun OriginAlertSpaceScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .windowInsetsPadding(horizontalSafeInsets)
                         .padding(top = statusTop + 8.dp, start = 8.dp, end = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -184,12 +195,16 @@ private fun OriginAlertSpaceScreen(
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = navBottom + 24.dp
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .originBottomGestureEdgeFade(fadeHeight = navBottom),
+                    contentPadding = horizontalSafeInsets.asPaddingValues().plus(
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = navBottom + 24.dp
+                        )
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {

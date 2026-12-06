@@ -76,6 +76,7 @@ import org.breezyweather.ui.common.widgets.insets.bottomInsetItem
 import org.breezyweather.ui.settings.preference.SmallSeparatorItem
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import java.util.Locale
 
 internal class AboutAppLinkItem(
@@ -180,7 +181,9 @@ internal fun AboutScreen(
         val aboutUpdateCheckEol = stringResource(R.string.about_update_check_eol)
 
         LazyColumn(
-            modifier = Modifier.fillMaxHeight(),
+            modifier = Modifier
+                .fillMaxHeight()
+                .originBottomGestureEdgeFade(),
             contentPadding = it.plus(
                 PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))
             )

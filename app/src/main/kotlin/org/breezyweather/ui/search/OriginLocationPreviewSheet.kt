@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,9 +64,11 @@ import org.breezyweather.ui.main.originos.OriginDailySection
 import org.breezyweather.ui.main.originos.OriginHeroSection
 import org.breezyweather.ui.main.originos.OriginHighlightsCard
 import org.breezyweather.ui.main.originos.OriginHourlySection
+import org.breezyweather.ui.theme.originos.DisableSheetNavigationBarContrast
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
 import org.breezyweather.ui.theme.originos.components.OriginGlassPill
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
 
 /**
@@ -98,16 +102,18 @@ fun OriginLocationPreviewSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
             dragHandle = null,
-            containerColor = colors.skyTop,
+            containerColor = colors.skyBottom,
             contentColor = colors.onGlassPrimary,
+            contentWindowInsets = { WindowInsets(0) },
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
+            DisableSheetNavigationBarContrast()
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.92f)
                     .background(colors.skyBackdropBrush)
-                    .navigationBarsPadding()
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Top action bar: Cancel | Sources | Add
@@ -147,7 +153,9 @@ fun OriginLocationPreviewSheet(
                     when {
                         isLoading && location.weather == null -> {
                             Box(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = navBottom),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -166,7 +174,12 @@ fun OriginLocationPreviewSheet(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(24.dp),
+                                    .padding(
+                                        start = 24.dp,
+                                        top = 24.dp,
+                                        end = 24.dp,
+                                        bottom = 24.dp + navBottom
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -196,8 +209,10 @@ fun OriginLocationPreviewSheet(
 
                         else -> {
                             LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 28.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .originBottomGestureEdgeFade(fadeHeight = navBottom),
+                                contentPadding = PaddingValues(bottom = navBottom + 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 item(key = "preview_hero") {

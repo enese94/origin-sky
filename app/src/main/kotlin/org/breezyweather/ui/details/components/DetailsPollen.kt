@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import breezyweather.domain.weather.model.Pollen
@@ -44,12 +46,15 @@ fun DetailsPollen(
     pollen: Pollen?,
     pollenIndexSource: PollenIndexSource?,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = dimensionResource(R.dimen.normal_margin),
-            vertical = dimensionResource(R.dimen.small_margin)
+            start = dimensionResource(R.dimen.normal_margin),
+            top = dimensionResource(R.dimen.small_margin),
+            end = dimensionResource(R.dimen.normal_margin),
+            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
         if (pollen?.isIndexValid == true) {

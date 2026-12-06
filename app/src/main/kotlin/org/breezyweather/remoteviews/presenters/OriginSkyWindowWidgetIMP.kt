@@ -20,8 +20,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.View
 import android.widget.RemoteViews
-import androidx.compose.ui.graphics.toArgb
 import breezyweather.domain.location.model.Location
 import org.breezyweather.R
 import org.breezyweather.background.receiver.widget.WidgetOriginSkyWindowProvider
@@ -88,8 +88,12 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
             } else {
                 0.42f
             }
+            val minC = weather?.today?.night?.temperature?.temperature?.inCelsius ?: 8.0
+            val maxC = weather?.today?.day?.temperature?.temperature?.inCelsius ?: 24.0
             val thermalDotBarBitmap = OriginWidgetCanvasRenderer.renderOriginThermalDotBarBitmap(
-                fraction = thermalFraction
+                fraction = thermalFraction,
+                minC = minC,
+                maxC = maxC
             )
             val curveValues = weather?.nextHourlyForecast?.take(5).orEmpty()
                 .mapNotNull { it.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat() }
@@ -113,6 +117,7 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
                         unit = temperatureUnit,
                         scheme = scheme,
                         glassStyle = glassStyle,
+                        isDark = isDark,
                         heroIcon = heroIcon,
                         hourlyIcons = hourlyIcons,
                         thermalDotBarBitmap = thermalDotBarBitmap,
@@ -133,6 +138,7 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
             unit: TemperatureUnit,
             scheme: org.breezyweather.ui.theme.originos.OriginColorScheme,
             glassStyle: org.breezyweather.common.options.appearance.OriginGlassStyle,
+            isDark: Boolean,
             heroIcon: Bitmap?,
             hourlyIcons: List<Bitmap?>,
             thermalDotBarBitmap: Bitmap,
@@ -157,9 +163,19 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
             val tempStr = OriginWidgetCanvasRenderer.formatTemp(context, current?.temperature?.temperature, unit)
             val hlText = OriginWidgetCanvasRenderer.formatHighLow(context, location, unit)
             val condText = current?.weatherText.orEmpty()
-            val todayLo = OriginWidgetCanvasRenderer.formatTemp(context, weather?.today?.night?.temperature?.temperature, unit)
-            val todayHi = OriginWidgetCanvasRenderer.formatTemp(context, weather?.today?.day?.temperature?.temperature, unit)
-            val compactRange = if (weather?.today?.day?.temperature?.temperature != null && weather.today?.night?.temperature?.temperature != null) {
+            val todayLo = OriginWidgetCanvasRenderer.formatTemp(
+                context,
+                weather?.today?.night?.temperature?.temperature,
+                unit
+            )
+            val todayHi = OriginWidgetCanvasRenderer.formatTemp(
+                context,
+                weather?.today?.day?.temperature?.temperature,
+                unit
+            )
+            val compactRange = if (weather?.today?.day?.temperature?.temperature != null &&
+                weather.today?.night?.temperature?.temperature != null
+            ) {
                 "${todayLo.replace("°C", "").replace("°F", "").trim()}~$todayHi"
             } else {
                 hlText
@@ -174,6 +190,11 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
 
             return RemoteViews(context.packageName, layoutId).apply {
                 setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                    views = this,
+                    glassStyle = glassStyle,
+                    isDarkSurface = isDark || !isDaylight
+                )
                 setTextViewText(R.id.widget_origin_city, city)
                 setTextViewText(R.id.widget_origin_temp, tempStr)
 
@@ -223,13 +244,14 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     R.layout.widget_origin_sky_4x2 -> {
                         val aqiIdx = current?.airQuality?.getIndex()
-                        val nullStr = context.getString(R.string.null_data_text)
                         setTextViewText(R.id.widget_origin_cond, condText)
                         setTextViewText(R.id.widget_origin_hl, compactRange)
-                        setTextViewText(
-                            R.id.widget_origin_aqi,
-                            if (aqiIdx != null) "AQI $aqiIdx" else nullStr
-                        )
+                        if (aqiIdx != null) {
+                            setViewVisibility(R.id.widget_origin_aqi, View.VISIBLE)
+                            setTextViewText(R.id.widget_origin_aqi, "AQI $aqiIdx")
+                        } else {
+                            setViewVisibility(R.id.widget_origin_aqi, View.GONE)
+                        }
                         OriginWidgetCanvasRenderer.bindHourlySlots(
                             views = this,
                             context = context,

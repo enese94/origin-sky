@@ -28,11 +28,11 @@ import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.isDarkMode
 import org.breezyweather.domain.location.model.getPlace
 import org.breezyweather.domain.location.model.isDaylight
+import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.domain.weather.model.getColor
 import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.domain.weather.model.getName
 import org.breezyweather.remoteviews.Widgets
-import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.originos.OriginWidgetCanvasRenderer
 import org.breezyweather.ui.theme.originos.OriginColorTokens
 import kotlin.math.roundToInt
@@ -80,7 +80,9 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
             val levelStr = aqi?.getName(context) ?: nullText
             val cityName = location?.getPlace(context) ?: context.getString(R.string.app_name)
             val peakVal = weather?.nextHourlyForecast?.take(12).orEmpty()
-                .mapNotNull { it.airQuality?.pM25?.inMicrogramsPerCubicMeter?.roundToInt() ?: it.airQuality?.getIndex() }
+                .mapNotNull {
+                    it.airQuality?.pM25?.inMicrogramsPerCubicMeter?.roundToInt() ?: it.airQuality?.getIndex()
+                }
                 .maxOrNull()
                 ?: pm25Int
                 ?: indexVal
@@ -134,6 +136,11 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
 
                     RemoteViews(context.packageName, R.layout.widget_origin_aqi).apply {
                         setImageViewBitmap(R.id.widget_origin_bg, backdrop)
+                        OriginWidgetCanvasRenderer.bindOriginGlassRim(
+                            views = this,
+                            glassStyle = glassStyle,
+                            isDarkSurface = isCompact || isDark || !isDaylight
+                        )
                         setViewVisibility(R.id.widget_origin_aqi_compact, if (isCompact) View.VISIBLE else View.GONE)
                         setViewVisibility(R.id.widget_origin_aqi_expanded, if (isCompact) View.GONE else View.VISIBLE)
 

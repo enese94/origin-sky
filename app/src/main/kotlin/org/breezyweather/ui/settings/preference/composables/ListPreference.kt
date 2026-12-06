@@ -37,13 +37,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,10 +58,8 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -77,6 +74,7 @@ import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsRow
 import java.util.Date
 
 @Composable
@@ -93,6 +91,7 @@ fun ListPreferenceView(
     isLast: Boolean = false,
     colors: ListItemColors = ListItemDefaults.colors(),
     withState: Boolean = true,
+    valueText: ((Context, String) -> String?)? = null,
     onValueChanged: (String) -> Unit,
 ) {
     val values = stringArrayResource(valueArrayId)
@@ -102,7 +101,9 @@ fun ListPreferenceView(
         ListPreferenceViewWithCard(
             title = stringResource(titleId),
             iconId = iconId,
-            summary = { _, value -> summaries[values.indexOfFirst { it == value }] },
+            summary = { _, value ->
+                if (valueText != null) null else summaries.getOrNull(values.indexOfFirst { it == value })
+            },
             selectedKey = selectedKey,
             valueArray = values,
             nameArray = names,
@@ -111,19 +112,23 @@ fun ListPreferenceView(
             isLast = isLast,
             colors = colors,
             withState = withState,
+            valueText = valueText,
             onValueChanged = onValueChanged
         )
     } else {
         ListPreferenceView(
             title = stringResource(titleId),
             iconId = iconId,
-            summary = { _, value -> summaries[values.indexOfFirst { it == value }] },
+            summary = { _, value ->
+                if (valueText != null) null else summaries.getOrNull(values.indexOfFirst { it == value })
+            },
             selectedKey = selectedKey,
             valueArray = values,
             nameArray = names,
             enabled = enabled,
             colors = colors,
             withState = withState,
+            valueText = valueText,
             onValueChanged = onValueChanged
         )
     }
@@ -144,6 +149,7 @@ fun ListPreferenceViewWithCard(
     colors: ListItemColors = ListItemDefaults.colors(),
     withState: Boolean = true,
     dismissButton: @Composable (() -> Unit)? = null,
+    valueText: ((Context, String) -> String?)? = null,
     onValueChanged: (String) -> Unit,
 ) {
     Material3ExpressiveCardListItem(
@@ -164,6 +170,7 @@ fun ListPreferenceViewWithCard(
             colors = colors,
             withState = withState,
             dismissButton = dismissButton,
+            valueText = valueText,
             onValueChanged = onValueChanged
         )
     }
@@ -185,102 +192,97 @@ fun ListPreferenceView(
     withState: Boolean = true,
     dismissButton: @Composable (() -> Unit)? = null,
     trailingContent: @Composable ((String) -> Unit)? = null, // value -> trailing content
+    valueText: ((Context, String) -> String?)? = null,
     onValueChanged: (String) -> Unit,
 ) {
-    val listSelectedState = remember { mutableStateOf(selectedKey) }
+    val listSelectedState = remember(selectedKey) { mutableStateOf(selectedKey) }
     val dialogOpenState = remember { mutableStateOf(false) }
     val context = LocalContext.current
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
-    val currentSummary = summary(context, if (withState) listSelectedState.value else selectedKey)
+    val activeKey = if (withState) listSelectedState.value else selectedKey
+    val currentSummary = summary(context, activeKey)
+    val currentValueText = valueText?.invoke(context, activeKey)
 
-    ListItem(
-        colors = if (card || isOriginAtmospheric) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
-        tonalElevation = 0.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = themeRipple(),
-                onClick = { dialogOpenState.value = true },
-                enabled = enabled
-            )
-            .padding(PaddingValues(vertical = if (isOriginAtmospheric) 3.dp else 8.dp)),
-        leadingContent = if (iconId != null) {
-            {
-                Icon(
-                    painter = painterResource(iconId),
-                    tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
-                    contentDescription = null,
-                    modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
-                )
+    if (isOriginAtmospheric) {
+        OriginSettingsRow(
+            title = title,
+            modifier = modifier,
+            summary = currentSummary,
+            iconId = iconId,
+            iconTint = OriginTheme.colors.accentPrimary,
+            enabled = enabled,
+            trailingValue = currentValueText,
+            showChevron = trailingContent == null,
+            onClick = { dialogOpenState.value = true },
+            trailingContent = trailingContent?.let { tc ->
+                { tc(activeKey) }
             }
-        } else {
-            null
-        },
-        headlineContent = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f)
+        )
+    } else {
+        ListItem(
+            colors = if (card) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
+            tonalElevation = 0.dp,
+            modifier = modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = themeRipple(),
+                    onClick = { dialogOpenState.value = true },
+                    enabled = enabled
+                )
+                .padding(PaddingValues(vertical = 8.dp)),
+            leadingContent = if (iconId != null) {
+                {
+                    Icon(
+                        painter = painterResource(iconId),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            } else {
+                null
+            },
+            headlineContent = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
-                        style = if (isOriginAtmospheric) {
-                            OriginTheme.typography.bodyCompact.copy(
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else {
-                            MaterialTheme.typography.titleMedium
-                        }
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
-            }
-        },
-        supportingContent = if (currentSummary?.isNotEmpty() == true) {
-            {
-                Column {
-                    Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
-                    Text(
-                        text = currentSummary,
-                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = if (isOriginAtmospheric) {
-                            OriginTheme.typography.bodyCompact.copy(
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                fontWeight = FontWeight.Normal
-                            )
-                        } else {
-                            MaterialTheme.typography.bodyMedium
-                        }
-                    )
+            },
+            supportingContent = if (currentSummary?.isNotEmpty() == true) {
+                {
+                    Column {
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                        Text(
+                            text = currentSummary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
+            } else {
+                null
+            },
+            trailingContent = if (trailingContent != null) {
+                {
+                    trailingContent(activeKey)
+                }
+            } else {
+                null
             }
-        } else {
-            null
-        },
-        trailingContent = if (trailingContent != null) {
-            {
-                trailingContent(if (withState) listSelectedState.value else selectedKey)
-            }
-        } else if (isOriginAtmospheric) {
-            {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = OriginTheme.colors.onGlassMuted.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else {
-            null
-        }
-    )
+        )
+    }
 
     if (dialogOpenState.value) {
         AlertDialogNoPadding(
@@ -288,7 +290,7 @@ fun ListPreferenceView(
             title = {
                 Text(
                     text = title,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.headlineSmall
                 )
             },
@@ -314,7 +316,7 @@ fun ListPreferenceView(
                                 Text(
                                     modifier = Modifier.fillMaxWidth(),
                                     text = it.first,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.titleSmall,
                                     textAlign = TextAlign.Center
                                 )
@@ -322,11 +324,7 @@ fun ListPreferenceView(
                         } else {
                             RadioButton(
                                 enabled = enableArray?.getOrNull(i) ?: true,
-                                selected = if (withState) {
-                                    listSelectedState.value == it.first
-                                } else {
-                                    selectedKey == it.first
-                                },
+                                selected = activeKey == it.first,
                                 onClick = {
                                     if (enableArray?.getOrNull(i) != false) {
                                         if (withState) {
@@ -348,7 +346,7 @@ fun ListPreferenceView(
                 ) {
                     Text(
                         text = stringResource(android.R.string.cancel),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -417,12 +415,14 @@ internal fun RadioButton(
     text: String,
     enabled: Boolean = true,
 ) {
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = themeRipple(),
+                enabled = enabled,
                 onClick = onClick
             )
             .padding(
@@ -433,12 +433,24 @@ internal fun RadioButton(
         androidx.compose.material3.RadioButton(
             enabled = enabled,
             selected = selected,
-            onClick = onClick
+            onClick = onClick,
+            colors = if (isOriginAtmospheric) {
+                RadioButtonDefaults.colors(
+                    selectedColor = OriginTheme.colors.accentPrimary,
+                    unselectedColor = OriginTheme.colors.onGlassMuted,
+                    disabledSelectedColor = OriginTheme.colors.accentPrimary.copy(alpha = 0.4f),
+                    disabledUnselectedColor = OriginTheme.colors.onGlassMuted.copy(alpha = 0.4f)
+                )
+            } else {
+                RadioButtonDefaults.colors()
+            }
         )
         Spacer(modifier = Modifier.width(dimensionResource(R.dimen.small_margin)))
         Text(
             text = text,
-            color = if (enabled) {
+            color = if (isOriginAtmospheric) {
+                if (enabled) OriginTheme.colors.onGlassPrimary else OriginTheme.colors.onGlassMuted.copy(alpha = 0.5f)
+            } else if (enabled) {
                 MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
@@ -453,23 +465,17 @@ fun LanguagePreferenceView(
     @StringRes titleId: Int,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    card: Boolean = true,
 ) {
     val context = LocalContext.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
     val langs = remember { LocaleHelper.getLangs(context) }
     val currentLanguage by remember {
         mutableStateOf(AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() ?: "")
     }
-
-    ListPreferenceViewWithCard(
-        title = stringResource(titleId),
-        summary = { _, value -> langs.firstOrNull { value == it.langTag }?.displayName ?: "" },
-        selectedKey = langs.firstOrNull { currentLanguage == it.langTag }?.langTag ?: "",
-        valueArray = langs.map { it.langTag }.toTypedArray(),
-        nameArray = langs.map { it.displayName }.toTypedArray(),
-        isFirst = isFirst,
-        isLast = isLast
-    ) {
+    val selectedLang = langs.firstOrNull { currentLanguage == it.langTag }?.langTag ?: ""
+    val applyLocale: (String) -> Unit = { it ->
         val locale = if (it.isEmpty()) {
             LocaleListCompat.getEmptyLocaleList()
         } else {
@@ -483,6 +489,38 @@ fun LanguagePreferenceView(
         AppCompatDelegate.setApplicationLocales(locale)
         SettingsManager.getInstance(context).languageUpdateLastTimestamp = Date().time
     }
+
+    if (card) {
+        ListPreferenceViewWithCard(
+            title = stringResource(titleId),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else langs.firstOrNull { value == it.langTag }?.displayName ?: ""
+            },
+            selectedKey = selectedLang,
+            valueArray = langs.map { it.langTag }.toTypedArray(),
+            nameArray = langs.map { it.displayName }.toTypedArray(),
+            isFirst = isFirst,
+            isLast = isLast,
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> langs.firstOrNull { value == it.langTag }?.displayName ?: "" }
+            } else null,
+            onValueChanged = applyLocale
+        )
+    } else {
+        ListPreferenceView(
+            title = stringResource(titleId),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else langs.firstOrNull { value == it.langTag }?.displayName ?: ""
+            },
+            selectedKey = selectedLang,
+            valueArray = langs.map { it.langTag }.toTypedArray(),
+            nameArray = langs.map { it.displayName }.toTypedArray(),
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> langs.firstOrNull { value == it.langTag }?.displayName ?: "" }
+            } else null,
+            onValueChanged = applyLocale
+        )
+    }
 }
 
 @Composable
@@ -490,23 +528,49 @@ fun CalendarPreferenceView(
     @StringRes titleId: Int,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    card: Boolean = true,
 ) {
     val context = LocalContext.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
     val calendars = remember { CalendarHelper.getCalendars(context) }
     val currentCalendar by remember {
         mutableStateOf(SettingsManager.getInstance(context).alternateCalendar)
     }
-
-    ListPreferenceViewWithCard(
-        title = stringResource(titleId),
-        summary = { _, value -> calendars.firstOrNull { value == it.id }?.displayName ?: "" },
-        selectedKey = calendars.firstOrNull { currentCalendar == it.id }?.id ?: "",
-        valueArray = calendars.map { it.id }.toTypedArray(),
-        nameArray = calendars.map { it.displayName }.toTypedArray(),
-        isFirst = isFirst,
-        isLast = isLast
-    ) {
+    val selectedCal = calendars.firstOrNull { currentCalendar == it.id }?.id ?: ""
+    val applyCalendar: (String) -> Unit = {
         SettingsManager.getInstance(context).alternateCalendar = it
+    }
+
+    if (card) {
+        ListPreferenceViewWithCard(
+            title = stringResource(titleId),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else calendars.firstOrNull { value == it.id }?.displayName ?: ""
+            },
+            selectedKey = selectedCal,
+            valueArray = calendars.map { it.id }.toTypedArray(),
+            nameArray = calendars.map { it.displayName }.toTypedArray(),
+            isFirst = isFirst,
+            isLast = isLast,
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> calendars.firstOrNull { value == it.id }?.displayName ?: "" }
+            } else null,
+            onValueChanged = applyCalendar
+        )
+    } else {
+        ListPreferenceView(
+            title = stringResource(titleId),
+            summary = { _, value ->
+                if (isOriginAtmospheric) null else calendars.firstOrNull { value == it.id }?.displayName ?: ""
+            },
+            selectedKey = selectedCal,
+            valueArray = calendars.map { it.id }.toTypedArray(),
+            nameArray = calendars.map { it.displayName }.toTypedArray(),
+            valueText = if (isOriginAtmospheric) {
+                { _, value -> calendars.firstOrNull { value == it.id }?.displayName ?: "" }
+            } else null,
+            onValueChanged = applyCalendar
+        )
     }
 }

@@ -27,14 +27,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
@@ -54,8 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,8 +75,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.breezyweather.R
 import org.breezyweather.common.utils.helpers.SnackbarHelper
+import org.breezyweather.ui.theme.originos.DisableSheetNavigationBarContrast
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 
@@ -95,30 +104,45 @@ fun OriginShareWeatherSheet(
         }
     }
 
+    val sheetBottom = if (colors.isLightSky) {
+        lerp(colors.skyMid, Color(0xFF0F1E36), 0.34f)
+    } else {
+        colors.skyBottom
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.skyTop,
+        containerColor = sheetBottom,
         scrimColor = Color(0xA60F172A),
         contentColor = colors.onGlassPrimary,
+        contentWindowInsets = { WindowInsets(0) },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .size(width = 34.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x45FFFFFF))
-            )
-        }
+        dragHandle = null
     ) {
-        Column(
+        DisableSheetNavigationBarContrast()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .background(Brush.verticalGradient(colors = listOf(colors.skyTop, sheetBottom)))
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .originBottomGestureEdgeFade(fadeHeight = navBottom)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .size(width = 34.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x45FFFFFF))
+                )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -276,6 +300,7 @@ fun OriginShareWeatherSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+        }
         }
     }
 }

@@ -19,14 +19,19 @@ package org.breezyweather.ui.main.originos
 import android.content.Context
 import android.view.View
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,8 +71,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,7 +83,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -102,8 +112,10 @@ import androidx.compose.ui.unit.sp
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Hourly
 import breezyweather.domain.weather.reference.WeatherCode
+import androidx.lifecycle.Observer
 import kotlinx.coroutines.launch
 import org.breezyweather.R
+import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.formatValue
@@ -112,6 +124,7 @@ import org.breezyweather.common.extensions.getHour
 import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.common.options.appearance.DetailScreen
 import org.breezyweather.domain.weather.model.getDirection
+import org.breezyweather.domain.settings.SettingsChangedMessage
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.components.OriginGlassCard
@@ -186,13 +199,25 @@ fun OriginHourlySection(
 
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val animationsEnabled = rememberOriginAnimationsEnabled()
 
     var mode by rememberSaveable { mutableStateOf(OriginHourlyMode.CONDITIONS) }
     var viewStyle by rememberSaveable { mutableStateOf(OriginHourlyViewStyle.PAGED) }
 
     val settings = remember(context) { SettingsManager.getInstance(context) }
-    val speedUnit = settings.getSpeedUnit(context)
-    val precipitationUnit = settings.getPrecipitationUnit(context)
+    var speedUnit by remember(context) { mutableStateOf(settings.getSpeedUnit(context)) }
+    var precipitationUnit by remember(context) { mutableStateOf(settings.getPrecipitationUnit(context)) }
+    DisposableEffect(context) {
+        val observer = Observer<SettingsChangedMessage> {
+            val nextSpeed = settings.getSpeedUnit(context)
+            if (speedUnit != nextSpeed) speedUnit = nextSpeed
+            val nextPrecip = settings.getPrecipitationUnit(context)
+            if (precipitationUnit != nextPrecip) precipitationUnit = nextPrecip
+        }
+        val bus = EventBus.instance.with(SettingsChangedMessage::class.java)
+        bus.observeForever(observer)
+        onDispose { bus.removeObserver(observer) }
+    }
 
     // Precompute formatted display models so paging flings allocate zero strings/formatters per frame
     val nowLabel = stringResource(R.string.origin_hourly_now)
@@ -366,8 +391,13 @@ fun OriginHourlySection(
         AnimatedContent(
             targetState = viewStyle,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140)))
-                    .using(SizeTransform(clip = false))
+                if (animationsEnabled) {
+                    (fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140)))
+                        .using(SizeTransform(clip = false))
+                } else {
+                    (EnterTransition.None togetherWith ExitTransition.None)
+                        .using(SizeTransform(clip = false))
+                }
             },
             label = "originHourlyViewStyle"
         ) { currentStyle ->
@@ -407,6 +437,7 @@ fun OriginHourlySection(
                                                 entry = entry,
                                                 mode = mode,
                                                 maxPrecipMm = maxPrecipMm,
+                                                animationsEnabled = animationsEnabled,
                                                 resourceProvider = resourceProvider,
                                                 onClick = { onOpenDetail(mode.detailScreen) }
                                             )
@@ -441,6 +472,7 @@ fun OriginHourlySection(
                             HourlyListRow(
                                 item = item,
                                 mode = mode,
+                                animationsEnabled = animationsEnabled,
                                 resourceProvider = resourceProvider,
                                 onClick = { onOpenDetail(mode.detailScreen) }
                             )
@@ -480,18 +512,21 @@ fun OriginHourlySection(
                     HourlyModeChip(
                         icon = Icons.Outlined.CloudQueue,
                         selected = mode == OriginHourlyMode.CONDITIONS,
+                        animationsEnabled = animationsEnabled,
                         contentDescription = stringResource(R.string.origin_hourly_mode_conditions),
                         onClick = { mode = OriginHourlyMode.CONDITIONS }
                     )
                     HourlyModeChip(
                         icon = Icons.Outlined.WaterDrop,
                         selected = mode == OriginHourlyMode.PRECIPITATION,
+                        animationsEnabled = animationsEnabled,
                         contentDescription = stringResource(R.string.origin_hourly_mode_precipitation),
                         onClick = { mode = OriginHourlyMode.PRECIPITATION }
                     )
                     HourlyModeChip(
                         icon = Icons.Outlined.Air,
                         selected = mode == OriginHourlyMode.WIND,
+                        animationsEnabled = animationsEnabled,
                         contentDescription = stringResource(R.string.origin_hourly_mode_wind),
                         onClick = { mode = OriginHourlyMode.WIND }
                     )
@@ -513,10 +548,14 @@ fun OriginHourlySection(
                         )
                         val dotWidth by animateDpAsState(
                             targetValue = if (isActive) 14.dp else 4.5.dp,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            animationSpec = if (animationsEnabled) {
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            } else {
+                                snap()
+                            },
                             label = "hourlyPageDotWidth"
                         )
                         val dotColor by animateColorAsState(
@@ -525,7 +564,7 @@ fun OriginHourlySection(
                             } else {
                                 colors.onGlassMuted.copy(alpha = 0.36f)
                             },
-                            animationSpec = tween(180),
+                            animationSpec = if (animationsEnabled) tween(180) else snap(),
                             label = "hourlyPageDotColor"
                         )
                         Box(
@@ -540,7 +579,11 @@ fun OriginHourlySection(
                                     indication = null,
                                     onClick = {
                                         coroutineScope.launch {
-                                            pagerState.animateScrollToPage(pageIdx)
+                                            if (animationsEnabled) {
+                                                pagerState.animateScrollToPage(pageIdx)
+                                            } else {
+                                                pagerState.scrollToPage(pageIdx)
+                                            }
                                         }
                                     }
                                 )
@@ -659,13 +702,14 @@ private fun Modifier.disallowParentHorizontalIntercept(
 private fun HourlyModeChip(
     icon: ImageVector,
     selected: Boolean,
+    animationsEnabled: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
     val colors = OriginTheme.colors
     val bg by animateColorAsState(
         targetValue = if (selected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = if (animationsEnabled) tween(160) else snap(),
         label = "hourlyModeChipBg"
     )
     Box(
@@ -695,6 +739,7 @@ private fun HourlyPagedColumn(
     entry: HourlyTimelineItem.HourDisplay,
     mode: OriginHourlyMode,
     maxPrecipMm: Double,
+    animationsEnabled: Boolean,
     resourceProvider: ResourceProvider,
     onClick: () -> Unit,
 ) {
@@ -725,129 +770,190 @@ private fun HourlyPagedColumn(
 
         Spacer(modifier = Modifier.height(5.dp))
 
-        // Minimum 40dp visual slot keeps every mode aligned vertically while allowing large fontScale growth
-        Column(
-            modifier = Modifier.heightIn(min = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            when (mode) {
-                OriginHourlyMode.CONDITIONS -> {
-                    OriginWeatherIcon(
-                        provider = resourceProvider,
-                        weatherCode = entry.weatherCode,
-                        isDaylight = entry.isDaylight,
-                        size = 22.dp
-                    )
-                    if (entry.precipProb >= 15) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${entry.precipProb}%",
-                            style = typography.bodyCompact.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            color = colors.accentPrimary,
-                            maxLines = 1
-                        )
-                    }
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                if (animationsEnabled) {
+                    (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)))
+                        .togetherWith(fadeOut(animationSpec = tween(130)))
+                        .using(SizeTransform(clip = false))
+                } else {
+                    (EnterTransition.None togetherWith ExitTransition.None)
+                        .using(SizeTransform(clip = false))
                 }
+            },
+            label = "originHourlyColumnMode"
+        ) { activeMode ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Minimum 40dp visual slot keeps every mode aligned vertically while allowing large fontScale growth
+                Column(
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    when (activeMode) {
+                        OriginHourlyMode.CONDITIONS -> {
+                            OriginWeatherIcon(
+                                provider = resourceProvider,
+                                weatherCode = entry.weatherCode,
+                                isDaylight = entry.isDaylight,
+                                size = 22.dp
+                            )
+                            if (entry.precipProb >= 15) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${entry.precipProb}%",
+                                    style = typography.bodyCompact.copy(
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = FontWeight.Normal
+                                    ),
+                                    color = colors.accentPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
 
-                OriginHourlyMode.PRECIPITATION -> {
-                    val fillFrac = when {
-                        entry.precipMm > 0.0 -> (entry.precipMm / maxPrecipMm).toFloat().coerceIn(0.18f, 1f)
-                        entry.precipProb > 0 -> (entry.precipProb / 100f).coerceIn(0.12f, 1f)
-                        else -> 0.08f
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .height(20.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(colors.glassDivider.copy(alpha = 0.65f)),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        if (entry.precipProb > 0 || entry.precipMm > 0.0) {
+                        OriginHourlyMode.PRECIPITATION -> {
+                            val targetFillFrac = when {
+                                entry.precipMm > 0.0 -> (entry.precipMm / maxPrecipMm).toFloat().coerceIn(0.18f, 1f)
+                                entry.precipProb > 0 -> (entry.precipProb / 100f).coerceIn(0.12f, 1f)
+                                else -> 0.08f
+                            }
+                            val hasPrecip = entry.precipProb > 0 || entry.precipMm > 0.0
+                            var animatedTarget by remember(entry.stableKey, animationsEnabled) {
+                                mutableFloatStateOf(if (animationsEnabled) 0f else targetFillFrac)
+                            }
+                            LaunchedEffect(targetFillFrac, animationsEnabled) {
+                                animatedTarget = targetFillFrac
+                            }
+                            val fillFracState = animateFloatAsState(
+                                targetValue = animatedTarget,
+                                animationSpec = if (animationsEnabled) {
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                } else {
+                                    snap()
+                                },
+                                label = "hourlyPrecipBarFill"
+                            )
+                            val trackColor = colors.glassDivider.copy(alpha = 0.65f)
+                            val fillColor = colors.accentPrimary
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(20.dp * fillFrac)
+                                    .width(3.dp)
+                                    .height(20.dp)
                                     .clip(RoundedCornerShape(99.dp))
-                                    .background(colors.accentPrimary)
+                                    .drawBehind {
+                                        val corner = CornerRadius(size.width * 0.5f, size.width * 0.5f)
+                                        drawRoundRect(color = trackColor, cornerRadius = corner)
+                                        if (hasPrecip) {
+                                            val frac = fillFracState.value.coerceIn(0f, 1f)
+                                            val barH = size.height * frac
+                                            if (barH > 0.5f) {
+                                                drawRoundRect(
+                                                    color = fillColor,
+                                                    topLeft = Offset(0f, size.height - barH),
+                                                    size = Size(size.width, barH),
+                                                    cornerRadius = corner
+                                                )
+                                            }
+                                        }
+                                    }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${entry.precipProb}%",
+                                style = typography.bodyCompact.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                color = if (entry.precipProb >= 15) colors.accentPrimary else colors.onGlassMuted,
+                                maxLines = 1
                             )
                         }
+
+                        OriginHourlyMode.WIND -> {
+                            val targetDegree = entry.windDegree?.let { it + 180f }
+                            if (targetDegree != null) {
+                                var animatedWindTarget by remember(entry.stableKey, animationsEnabled) {
+                                    mutableFloatStateOf(if (animationsEnabled) targetDegree - 28f else targetDegree)
+                                }
+                                LaunchedEffect(targetDegree, animationsEnabled) {
+                                    animatedWindTarget = targetDegree
+                                }
+                                val animatedRotation = animateFloatAsState(
+                                    targetValue = animatedWindTarget,
+                                    animationSpec = if (animationsEnabled) {
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessLow
+                                        )
+                                    } else {
+                                        snap()
+                                    },
+                                    label = "hourlyWindArrowAngle"
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.Navigation,
+                                    contentDescription = null,
+                                    tint = colors.onGlassPrimary.copy(alpha = 0.90f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = animatedRotation.value }
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Air,
+                                    contentDescription = null,
+                                    tint = colors.onGlassSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (entry.windDirectionShort.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = entry.windDirectionShort,
+                                    style = typography.bodyCompact.copy(
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = FontWeight.Normal
+                                    ),
+                                    color = colors.onGlassMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                Box(
+                    modifier = Modifier.heightIn(min = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bottomText = when (activeMode) {
+                        OriginHourlyMode.CONDITIONS -> entry.tempLabel
+                        OriginHourlyMode.PRECIPITATION -> entry.precipAmountLabel
+                        OriginHourlyMode.WIND -> entry.windSpeedShortLabel
+                    }
                     Text(
-                        text = "${entry.precipProb}%",
+                        text = bottomText,
                         style = typography.bodyCompact.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Normal
+                            fontSize = if (activeMode == OriginHourlyMode.CONDITIONS) 15.sp else 12.5.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.Medium
                         ),
-                        color = if (entry.precipProb >= 15) colors.accentPrimary else colors.onGlassMuted,
-                        maxLines = 1
+                        color = colors.onGlassPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                OriginHourlyMode.WIND -> {
-                    if (entry.windDegree != null) {
-                        Icon(
-                            imageVector = Icons.Outlined.Navigation,
-                            contentDescription = null,
-                            tint = colors.onGlassPrimary.copy(alpha = 0.90f),
-                            modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = entry.windDegree + 180f }
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Air,
-                            contentDescription = null,
-                            tint = colors.onGlassSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    if (entry.windDirectionShort.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = entry.windDirectionShort,
-                            style = typography.bodyCompact.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            color = colors.onGlassMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
             }
-        }
-
-        Spacer(modifier = Modifier.height(5.dp))
-
-        Box(
-            modifier = Modifier.heightIn(min = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val bottomText = when (mode) {
-                OriginHourlyMode.CONDITIONS -> entry.tempLabel
-                OriginHourlyMode.PRECIPITATION -> entry.precipAmountLabel
-                OriginHourlyMode.WIND -> entry.windSpeedShortLabel
-            }
-            Text(
-                text = bottomText,
-                style = typography.bodyCompact.copy(
-                    fontSize = if (mode == OriginHourlyMode.CONDITIONS) 15.sp else 12.5.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = colors.onGlassPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -923,6 +1029,7 @@ private fun SunEventPagedColumn(
 private fun HourlyListRow(
     item: HourlyTimelineItem.HourDisplay,
     mode: OriginHourlyMode,
+    animationsEnabled: Boolean,
     resourceProvider: ResourceProvider,
     onClick: () -> Unit,
 ) {
@@ -956,48 +1063,68 @@ private fun HourlyListRow(
 
         Spacer(modifier = Modifier.width(10.dp))
 
-        val middleText = when (mode) {
-            OriginHourlyMode.CONDITIONS -> item.weatherText.ifBlank {
-                if (item.precipProb >= 15) "${item.precipProb}%" else ""
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                if (animationsEnabled) {
+                    (fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(130)))
+                        .using(SizeTransform(clip = false))
+                } else {
+                    (EnterTransition.None togetherWith ExitTransition.None)
+                        .using(SizeTransform(clip = false))
+                }
+            },
+            modifier = Modifier.weight(1f),
+            label = "originHourlyListMode"
+        ) { activeMode ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val middleText = when (activeMode) {
+                    OriginHourlyMode.CONDITIONS -> item.weatherText.ifBlank {
+                        if (item.precipProb >= 15) "${item.precipProb}%" else ""
+                    }
+                    OriginHourlyMode.PRECIPITATION -> "${item.precipProb}% · ${item.precipAmountLabel}"
+                    OriginHourlyMode.WIND -> listOfNotNull(
+                        item.windDirectionShort.ifBlank { null },
+                        item.windSpeedLabel.takeIf { it != "--" }
+                    ).joinToString(" · ")
+                }
+                Text(
+                    text = middleText,
+                    style = typography.bodyCompact.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = if (activeMode == OriginHourlyMode.PRECIPITATION && item.precipProb >= 15) {
+                        colors.accentPrimary
+                    } else {
+                        colors.onGlassSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = when (activeMode) {
+                        OriginHourlyMode.CONDITIONS -> item.tempLabel
+                        OriginHourlyMode.PRECIPITATION -> "${item.precipProb}%"
+                        OriginHourlyMode.WIND -> item.windSpeedLabel
+                    },
+                    style = typography.bodyCompact.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = colors.onGlassPrimary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1
+                )
             }
-            OriginHourlyMode.PRECIPITATION -> "${item.precipProb}% · ${item.precipAmountLabel}"
-            OriginHourlyMode.WIND -> listOfNotNull(
-                item.windDirectionShort.ifBlank { null },
-                item.windSpeedLabel.takeIf { it != "--" }
-            ).joinToString(" · ")
         }
-        Text(
-            text = middleText,
-            style = typography.bodyCompact.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Normal
-            ),
-            color = if (mode == OriginHourlyMode.PRECIPITATION && item.precipProb >= 15) {
-                colors.accentPrimary
-            } else {
-                colors.onGlassSecondary
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Text(
-            text = when (mode) {
-                OriginHourlyMode.CONDITIONS -> item.tempLabel
-                OriginHourlyMode.PRECIPITATION -> "${item.precipProb}%"
-                OriginHourlyMode.WIND -> item.windSpeedLabel
-            },
-            style = typography.bodyCompact.copy(
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            color = colors.onGlassPrimary,
-            textAlign = TextAlign.End,
-            maxLines = 1
-        )
     }
 }
 

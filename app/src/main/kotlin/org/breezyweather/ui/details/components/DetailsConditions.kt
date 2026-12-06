@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import breezyweather.domain.location.model.Location
@@ -131,6 +132,7 @@ fun DetailsConditions(
     selectedChart: DetailScreen,
     setShowRealTemp: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -213,8 +215,10 @@ fun DetailsConditions(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = dimensionResource(R.dimen.normal_margin),
-            vertical = dimensionResource(R.dimen.small_margin)
+            start = dimensionResource(R.dimen.normal_margin),
+            top = dimensionResource(R.dimen.small_margin),
+            end = dimensionResource(R.dimen.normal_margin),
+            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
         item {

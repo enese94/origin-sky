@@ -55,17 +55,16 @@ import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
 import org.breezyweather.ui.settings.preference.clickablePreferenceItem
-import org.breezyweather.ui.settings.preference.composables.EditTextPreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.EditTextPreferenceView
 import org.breezyweather.ui.settings.preference.composables.ListPreferenceView
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
 import org.breezyweather.ui.settings.preference.composables.SectionFooter
 import org.breezyweather.ui.settings.preference.composables.SectionHeader
-import org.breezyweather.ui.settings.preference.editTextPreferenceItem
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.listPreferenceItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
 import org.breezyweather.ui.settings.preference.sectionFooterItem
 import org.breezyweather.ui.settings.preference.sectionHeaderItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 import java.text.Collator
 
 @Composable
@@ -77,12 +76,13 @@ fun WeatherSourcesSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val screenTitle = stringResource(R.string.settings_weather_sources)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.settings_weather_sources),
+                title = screenTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(context) },
                 scrollBehavior = scrollBehavior
@@ -90,7 +90,8 @@ fun WeatherSourcesSettingsScreen(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = screenTitle
         ) {
             if (BuildConfig.FLAVOR == "freenet") {
                 clickablePreferenceItem(R.string.settings_weather_source_freenet_disclaimer) { id ->
@@ -146,11 +147,11 @@ fun WeatherSourcesSettingsScreen(
             }
 
             sectionHeaderItem(R.string.settings_weather_sources_section_general)
-            listPreferenceItem(R.string.settings_weather_sources_default_source) { id ->
+            preferenceGroupItem("group_default_source") {
                 val worldwideSourcesAssociated = worldwideSources.associate { it.id to it.name }
                 val defaultWeatherSource = SettingsManager.getInstance(context).defaultForecastSource
                 SourceView(
-                    title = stringResource(id),
+                    title = stringResource(R.string.settings_weather_sources_default_source),
                     selectedKey = if (worldwideSourcesAssociated.contains(defaultWeatherSource)) {
                         defaultWeatherSource
                     } else {
@@ -170,9 +171,7 @@ fun WeatherSourcesSettingsScreen(
                             }
                         )
                     }.toImmutableList(),
-                    card = true,
-                    isFirst = true,
-                    isLast = true
+                    card = false
                 ) { defaultSource ->
                     SettingsManager.getInstance(context).defaultForecastSource = defaultSource
                 }
@@ -181,54 +180,49 @@ fun WeatherSourcesSettingsScreen(
 
             configurableSources
                 .filter {
-                    // Exclude location sources configured in their own screen
                     it !is LocationSource && it.getPreferences(context).isNotEmpty()
                 }
                 .sortedWith { ws1, ws2 ->
-                    // Sort by name because there are now a lot of sources
                     Collator.getInstance(context.currentLocale).compare(ws1.name, ws2.name)
                 }
                 .forEach { preferenceSource ->
+                    val prefs = preferenceSource.getPreferences(context)
                     largeSeparatorItem()
                     item(key = "header_${preferenceSource.id}") {
                         SectionHeader(title = preferenceSource.name)
                     }
-                    preferenceSource.getPreferences(context).forEachIndexed { index, preference ->
-                        when (preference) {
-                            is ListPreference -> {
-                                listPreferenceItem(preference.titleId) { id ->
+                    preferenceGroupItem("group_${preferenceSource.id}") {
+                        prefs.forEachIndexed { index, preference ->
+                            if (index > 0) {
+                                OriginSettingsDivider()
+                            }
+                            when (preference) {
+                                is ListPreference -> {
                                     ListPreferenceView(
-                                        titleId = id,
+                                        titleId = preference.titleId,
                                         selectedKey = preference.selectedKey,
                                         valueArrayId = preference.valueArrayId,
                                         nameArrayId = preference.nameArrayId,
-                                        card = true,
-                                        isFirst = index == 0,
-                                        isLast = index == preferenceSource.getPreferences(context).lastIndex,
+                                        card = false,
                                         onValueChanged = preference.onValueChanged
                                     )
                                 }
-                            }
 
-                            is EditTextPreference -> {
-                                editTextPreferenceItem(preference.titleId) { id ->
-                                    EditTextPreferenceViewWithCard(
-                                        titleId = id,
-                                        summary = preference.summary,
-                                        content = preference.content,
+                                is EditTextPreference -> {
+                                    EditTextPreferenceView(
+                                        title = stringResource(preference.titleId),
+                                        summary = { ctx, value ->
+                                            preference.summary?.invoke(ctx, value)
+                                        },
+                                        content = preference.content ?: "",
                                         placeholder = preference.placeholder,
                                         regex = preference.regex,
                                         regexError = preference.regexError,
                                         keyboardType = preference.keyboardType,
-                                        isFirst = index == 0,
-                                        isLast = index == preferenceSource.getPreferences(context).lastIndex,
                                         onValueChanged = preference.onValueChanged
                                     )
                                 }
                             }
-                        }
-                        if (index != preferenceSource.getPreferences(context).lastIndex) {
-                            smallSeparatorItem()
                         }
                     }
                     item(key = "footer_${preferenceSource.id}") {

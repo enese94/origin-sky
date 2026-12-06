@@ -19,6 +19,7 @@ package org.breezyweather.ui.details
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,7 +36,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -94,6 +95,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -140,6 +142,7 @@ import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -160,11 +163,9 @@ internal fun DailyWeatherScreen(
     val activity = LocalActivity.current
 
     val isLightTheme = ThemeManager.isLightTheme(context, detailsUiState.location)
-    LaunchedEffect(detailsUiState.location) {
+    LaunchedEffect(activity) {
         // Keep light status bar icons over the OriginOS atmospheric backdrop
-        if (detailsUiState.location != null && activity != null) {
-            activity.window.setSystemBarStyle(false)
-        }
+        activity?.window?.setSystemBarStyle(false)
     }
 
     OriginWeatherTheme(
@@ -174,6 +175,7 @@ internal fun DailyWeatherScreen(
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val detailsBackdrop = rememberLayerBackdrop()
         Box(modifier = Modifier.fillMaxSize()) {
                 Canvas(
@@ -212,9 +214,7 @@ internal fun DailyWeatherScreen(
                     LocalOriginOverlayBackdrop provides detailsBackdrop
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
+                        modifier = Modifier.fillMaxSize()
                     ) {
                 // Unified OriginOS Full-Screen Header matching OriginTopHeaderBar & OriginDetailBottomSheet
                 Row(
@@ -339,6 +339,7 @@ internal fun DailyWeatherScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .originBottomGestureEdgeFade()
                         ) { page ->
                             DailyPagerContent(
                                 location = loc,
@@ -347,7 +348,8 @@ internal fun DailyWeatherScreen(
                                 setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) },
                                 selectedPollutant = detailsUiState.selectedPollutant,
                                 setSelectedPollutant = { pollutant -> detailsViewModel.setSelectedPollutant(pollutant) },
-                                pollenIndexSource = detailsViewModel.getPollenIndexSource(loc)
+                                pollenIndexSource = detailsViewModel.getPollenIndexSource(loc),
+                                bottomContentPadding = navBottom
                             )
                         }
                     }
@@ -380,12 +382,26 @@ fun OriginDetailMetricSelectorBar(
         availableScreens.forEach { screen ->
             val isSelected = selectedChart == screen ||
                 (selectedChart == DetailScreen.TAG_FEELS_LIKE && screen == DetailScreen.TAG_CONDITIONS)
+            val pillShape = RoundedCornerShape(percent = 50)
+            val fillColor = when {
+                isSelected -> colors.accentPrimary.copy(alpha = 0.24f)
+                colors.isLightSky -> Color(0x180F1E36)
+                else -> Color.White.copy(alpha = 0.12f)
+            }
             Row(
                 modifier = Modifier
-                    .originGlassSurface(
-                        shape = RoundedCornerShape(percent = 50),
-                        role = OriginGlassSurfaceRole.PILL,
-                        tintOverride = if (isSelected) colors.accentPrimary.copy(alpha = 0.26f) else null
+                    .clip(pillShape)
+                    .background(fillColor, pillShape)
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(
+                                width = 0.6.dp,
+                                color = colors.accentPrimary.copy(alpha = 0.42f),
+                                shape = pillShape
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -461,19 +477,23 @@ fun DailyPagerIndicator(
                     else -> date.getWeek(location, context, full = true)
                 } + " " + date.getFormattedFullDayAndMonth(location, context)
 
+                val dayShape = RoundedCornerShape(16.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .widthIn(min = 58.dp)
+                        .clip(dayShape)
                         .then(
                             if (isSelected) {
-                                Modifier.originGlassSurface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    role = OriginGlassSurfaceRole.PILL,
-                                    tintOverride = colors.accentPrimary.copy(alpha = 0.24f)
-                                )
+                                Modifier
+                                    .background(colors.accentPrimary.copy(alpha = 0.24f), dayShape)
+                                    .border(
+                                        width = 0.6.dp,
+                                        color = colors.accentPrimary.copy(alpha = 0.42f),
+                                        shape = dayShape
+                                    )
                             } else {
-                                Modifier.clip(RoundedCornerShape(16.dp))
+                                Modifier
                             }
                         )
                         .clickable(
@@ -531,6 +551,7 @@ fun DailyPagerContent(
     setSelectedPollutant: (PollutantIndex?) -> Unit,
     pollenIndexSource: PollenIndexSource?,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val weather = location.weather ?: return
     val daily = remember(weather, selected) {
@@ -587,11 +608,17 @@ fun DailyPagerContent(
                     daily,
                     weather.normals.getOrElse(daily.date.getCalendarMonth(location)) { null },
                     selectedChart,
-                    { setSelectedChart(if (it) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE) }
+                    { setSelectedChart(if (it) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE) },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_PRECIPITATION -> {
-                DetailsPrecipitation(location, hourlyList, daily)
+                DetailsPrecipitation(
+                    location,
+                    hourlyList,
+                    daily,
+                    bottomContentPadding = bottomContentPadding
+                )
             }
             DetailScreen.TAG_WIND -> {
                 DetailsWind(
@@ -600,7 +627,8 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.wind?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_AIR_QUALITY -> {
@@ -626,11 +654,16 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.airQuality?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_POLLEN -> {
-                DetailsPollen(daily.pollen, pollenIndexSource)
+                DetailsPollen(
+                    daily.pollen,
+                    pollenIndexSource,
+                    bottomContentPadding = bottomContentPadding
+                )
             }
             DetailScreen.TAG_UV_INDEX -> {
                 DetailsUV(
@@ -639,7 +672,8 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.uV?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_HUMIDITY -> {
@@ -652,7 +686,8 @@ fun DailyPagerContent(
                     },
                     currentWithTime?.let { (time, current) ->
                         current.dewPoint?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_PRESSURE -> {
@@ -662,7 +697,8 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.pressure?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_CLOUD_COVER -> {
@@ -672,7 +708,8 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.cloudCover?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_VISIBILITY -> {
@@ -682,7 +719,8 @@ fun DailyPagerContent(
                     daily,
                     currentWithTime?.let { (time, current) ->
                         current.visibility?.let { Pair(time, it) }
-                    }
+                    },
+                    bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_SUN_MOON -> {
@@ -692,7 +730,13 @@ fun DailyPagerContent(
                 val moonTimes = remember(weather) {
                     weather.dailyForecast.mapNotNull { it.moon }
                 }
-                DetailsSunMoon(location, daily, sunTimes, moonTimes)
+                DetailsSunMoon(
+                    location,
+                    daily,
+                    sunTimes,
+                    moonTimes,
+                    bottomContentPadding = bottomContentPadding
+                )
             }
         }
     }

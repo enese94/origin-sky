@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -87,6 +88,12 @@ private val StaticLiquidPhaseState: State<Float> = mutableFloatStateOf(0.25f)
 
 val LocalOriginLiquidPhase = staticCompositionLocalOf<State<Float>> {
     StaticLiquidPhaseState
+}
+
+private val StaticZeroTiltState: State<Float> = mutableFloatStateOf(0f)
+
+val LocalOriginTiltOffset: ProvidableCompositionLocal<State<Float>> = staticCompositionLocalOf {
+    StaticZeroTiltState
 }
 
 /**
@@ -279,10 +286,14 @@ fun OriginWeatherTheme(
 
 /**
  * Shared atmospheric OriginOS theme wrapper for Settings, About, and auxiliary activities.
- * Keeps status/navigation bar icons light over the midnight atmospheric gradient.
+ * Defaults to a calm overcast-night palette when no live location is supplied, and accepts
+ * live city weather + daylight state so Settings shares the active atmospheric sky palette.
  */
 @Composable
 fun OriginSettingsTheme(
+    weatherCode: WeatherCode? = WeatherCode.PARTLY_CLOUDY,
+    isDaylight: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val activity = LocalActivity.current
@@ -290,9 +301,9 @@ fun OriginSettingsTheme(
         activity?.window?.setSystemBarStyle(false)
     }
     OriginWeatherTheme(
-        weatherCode = WeatherCode.PARTLY_CLOUDY,
-        isDaylight = false,
-        darkTheme = true,
+        weatherCode = weatherCode,
+        isDaylight = isDaylight,
+        darkTheme = darkTheme,
         content = content
     )
 }

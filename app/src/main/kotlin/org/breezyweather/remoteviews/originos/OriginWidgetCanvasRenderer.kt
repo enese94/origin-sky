@@ -25,19 +25,21 @@ import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.ColorInt
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
-import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
 import androidx.core.os.BundleCompat
 import breezyweather.domain.location.model.Location
@@ -49,6 +51,7 @@ import org.breezyweather.common.extensions.getHour
 import org.breezyweather.common.options.appearance.OriginGlassStyle
 import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.ui.theme.originos.OriginColorScheme
+import org.breezyweather.ui.theme.originos.OriginThermalPalette
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 import org.breezyweather.unit.formatting.UnitWidth
@@ -136,8 +139,81 @@ object OriginWidgetCanvasRenderer {
     }
 
     /**
-     * Renders ONLY the smooth OriginOS atmospheric sky backdrop (no text) so launcher scaling
-     * stays velvety smooth while native XML TextViews render text at full physical DPI.
+     * Binds the crisp native-DPI XML vector rim overlay (`R.id.widget_origin_rim`) to match the
+     * active [OriginGlassStyle] and light/dark surface contrast.
+     */
+    fun bindOriginGlassRim(
+        views: RemoteViews,
+        glassStyle: OriginGlassStyle,
+        isDarkSurface: Boolean,
+    ) {
+        val rimRes = when (glassStyle) {
+            OriginGlassStyle.LIQUID_GLASS -> {
+                if (isDarkSurface) {
+                    R.drawable.widget_origin_rim_dark_liquid
+                } else {
+                    R.drawable.widget_origin_rim_liquid
+                }
+            }
+            OriginGlassStyle.FROSTED_GLASS -> {
+                if (isDarkSurface) {
+                    R.drawable.widget_origin_rim_dark_frosted
+                } else {
+                    R.drawable.widget_origin_rim_frosted
+                }
+            }
+            OriginGlassStyle.SIMPLE_BLUR -> 0
+        }
+        if (rimRes != 0) {
+            views.setViewVisibility(R.id.widget_origin_rim, View.VISIBLE)
+            views.setImageViewResource(R.id.widget_origin_rim, rimRes)
+        } else {
+            views.setImageViewResource(R.id.widget_origin_rim, 0)
+            views.setViewVisibility(R.id.widget_origin_rim, View.GONE)
+        }
+    }
+
+    private fun createBackdropBitmap(
+        dpWidth: Float,
+        dpHeight: Float,
+        minHeightDp: Float,
+        minPxH: Int,
+        sizeCount: Int,
+    ): Triple<Bitmap, Float, Float> {
+        val safeDpW = dpWidth.coerceAtLeast(60f)
+        val safeDpH = dpHeight.coerceAtLeast(minHeightDp)
+        val maxSidePx = if (sizeCount > 2) 300f else 380f
+        val scale = min(2.0f, maxSidePx / max(safeDpW, safeDpH)).coerceIn(0.85f, 2.0f)
+
+        val pxW = (safeDpW * scale).roundToInt().coerceAtLeast(80)
+        val pxH = (safeDpH * scale).roundToInt().coerceAtLeast(minPxH)
+        return Triple(createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888), safeDpW, safeDpH)
+    }
+
+    /**
+     * Pre-Android 12 (`< API 31`) does not support `android:clipToOutline` in XML RemoteViews;
+     * mask outer corners AFTER blur and interior glass finish to match `16dp` `material3_widget_corner_radius`.
+     */
+    private fun applyPreSWidgetCornerMask(
+        canvas: Canvas,
+        safeDpW: Float,
+        safeDpH: Float,
+        cornerRadiusDp: Float = 16f,
+    ) {
+        if (Build.VERSION.SDK_INT !in 1 until Build.VERSION_CODES.S) return
+        val maskPath = Path().apply {
+            addRoundRect(RectF(0f, 0f, safeDpW, safeDpH), cornerRadiusDp, cornerRadiusDp, Path.Direction.CW)
+            fillType = Path.FillType.INVERSE_WINDING
+        }
+        val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        canvas.drawPath(maskPath, clearPaint)
+    }
+
+    /**
+     * Renders ONLY the smooth OriginOS atmospheric sky backdrop (no text, no rasterized rim)
+     * full-bleed across the entire bitmap so launcher corner clipping and XML rim remain razor sharp.
      */
     fun renderAtmosphericBackdrop(
         dpWidth: Float,
@@ -148,50 +224,57 @@ object OriginWidgetCanvasRenderer {
         isDaylight: Boolean,
         glassStyle: OriginGlassStyle = OriginGlassStyle.LIQUID_GLASS,
     ): Bitmap {
-        val safeDpW = dpWidth.coerceAtLeast(60f)
-        val safeDpH = dpHeight.coerceAtLeast(60f)
-        val maxSidePx = if (sizeCount > 2) 220f else 280f
-        val scale = min(2.0f, maxSidePx / max(safeDpW, safeDpH)).coerceIn(0.85f, 2.0f)
-
-        val pxW = (safeDpW * scale).roundToInt().coerceAtLeast(80)
-        val pxH = (safeDpH * scale).roundToInt().coerceAtLeast(80)
-        val bitmap = createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+        val (bitmap, safeDpW, safeDpH) = createBackdropBitmap(
+            dpWidth = dpWidth,
+            dpHeight = dpHeight,
+            minHeightDp = 60f,
+            minPxH = 80,
+            sizeCount = sizeCount
+        )
+        val pxW = bitmap.width
+        val pxH = bitmap.height
         val canvas = Canvas(bitmap)
 
         canvas.withScale(pxW / safeDpW, pxH / safeDpH) {
-            val radius = (min(safeDpW, safeDpH) * 0.16f).coerceIn(18f, 26f)
             val bounds = RectF(0f, 0f, safeDpW, safeDpH)
-            val clipPath = Path().apply {
-                addRoundRect(bounds, radius, radius, Path.Direction.CW)
+            val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    safeDpH,
+                    intArrayOf(
+                        scheme.skyTop.toArgb(),
+                        scheme.skyMid.toArgb(),
+                        scheme.skyBottom.toArgb()
+                    ),
+                    floatArrayOf(0f, 0.54f, 1f),
+                    Shader.TileMode.CLAMP
+                )
             }
+            drawRect(bounds, skyPaint)
 
-            withClip(clipPath) {
-                val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
+            // Dynamic celestial / weather ambiance layer matching local weather
+            drawWeatherAmbiance(this, safeDpW, safeDpH, scheme, weatherCode, isDaylight)
+
+            // Calibrated progressive daylight legibility gradient on bright skies so white
+            // headers, temperatures, and sub-panels stay crisp without dulling the blue sky
+            val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = if (isDaylight && scheme.isLightSky) {
+                    LinearGradient(
                         0f,
                         0f,
                         0f,
                         safeDpH,
-                        intArrayOf(
-                            scheme.skyTop.toArgb(),
-                            scheme.skyMid.toArgb(),
-                            scheme.skyBottom.toArgb()
-                        ),
-                        floatArrayOf(0f, 0.54f, 1f),
+                        intArrayOf(0x160F1E36, 0x340F1E36, 0x4C0B1930),
+                        floatArrayOf(0f, 0.52f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                }
-                drawRect(bounds, skyPaint)
-
-                // Dynamic celestial / weather ambiance layer matching local weather
-                drawWeatherAmbiance(this, safeDpW, safeDpH, scheme, weatherCode, isDaylight)
-
-                // Minimal bottom scrim so white telemetry stays legible without dulling day skies
-                val scrimColor = if (isDaylight) 0x0F0F172A else 0x220F172A
-                val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
+                } else {
+                    val scrimColor = if (isDaylight) 0x1A0F1E36 else 0x220F172A
+                    LinearGradient(
                         0f,
-                        safeDpH * 0.58f,
+                        safeDpH * 0.54f,
                         0f,
                         safeDpH,
                         intArrayOf(Color.TRANSPARENT, scrimColor),
@@ -199,41 +282,36 @@ object OriginWidgetCanvasRenderer {
                         Shader.TileMode.CLAMP
                     )
                 }
-                drawRect(bounds, veilPaint)
             }
+            drawRect(bounds, veilPaint)
         }
 
-        // Apply real multi-pass bitmap blur to the sky+weather backdrop for Frosted & Simple Blur
+        // Blur BEFORE any corner masking while every pixel is 100% opaque (zero black corner bleed)
         when (glassStyle) {
             OriginGlassStyle.FROSTED_GLASS -> applyFastBitmapBlur(bitmap, radius = 9)
             OriginGlassStyle.SIMPLE_BLUR -> applyFastBitmapBlur(bitmap, radius = 4)
             OriginGlassStyle.LIQUID_GLASS -> Unit
         }
 
-        // Draw crisp glass rim / optical refraction finish on top AFTER blur so edges stay razor sharp
+        // Interior specular / satin finish only (rim stroke is rendered crisply by XML overlay)
         canvas.withScale(pxW / safeDpW, pxH / safeDpH) {
-            val radius = (min(safeDpW, safeDpH) * 0.16f).coerceIn(18f, 26f)
             val bounds = RectF(0f, 0f, safeDpW, safeDpH)
-            val clipPath = Path().apply {
-                addRoundRect(bounds, radius, radius, Path.Direction.CW)
-            }
-            withClip(clipPath) {
-                drawWidgetGlassFinish(
-                    canvas = this,
-                    bounds = bounds,
-                    radius = radius,
-                    glassStyle = glassStyle,
-                    accentTint = scheme.accentPrimary.toArgb(),
-                    isDarkSurface = !isDaylight
-                )
-            }
+            drawWidgetGlassFinish(
+                canvas = this,
+                bounds = bounds,
+                glassStyle = glassStyle,
+                accentTint = scheme.accentPrimary.toArgb(),
+                isDarkSurface = !isDaylight,
+                isLightDaySky = isDaylight && scheme.isLightSky
+            )
+            applyPreSWidgetCornerMask(this, safeDpW, safeDpH)
         }
         return bitmap
     }
 
     /**
      * Dark charcoal telemetry card matching vivo OriginOS 2x1 UV & PM2.5 widgets,
-     * styled with the active [OriginGlassStyle].
+     * rendered full-bleed so native outline clipping and XML rim stay razor sharp.
      */
     fun renderDarkTelemetryBackdrop(
         dpWidth: Float,
@@ -242,65 +320,60 @@ object OriginWidgetCanvasRenderer {
         accentTint: Int = 0xFF334155.toInt(),
         glassStyle: OriginGlassStyle = OriginGlassStyle.LIQUID_GLASS,
     ): Bitmap {
-        val safeDpW = dpWidth.coerceAtLeast(60f)
-        val safeDpH = dpHeight.coerceAtLeast(48f)
-        val maxSidePx = if (sizeCount > 2) 220f else 280f
-        val scale = min(2.0f, maxSidePx / max(safeDpW, safeDpH)).coerceIn(0.85f, 2.0f)
-
-        val pxW = (safeDpW * scale).roundToInt().coerceAtLeast(80)
-        val pxH = (safeDpH * scale).roundToInt().coerceAtLeast(64)
-        val bitmap = createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+        val (bitmap, safeDpW, safeDpH) = createBackdropBitmap(
+            dpWidth = dpWidth,
+            dpHeight = dpHeight,
+            minHeightDp = 48f,
+            minPxH = 64,
+            sizeCount = sizeCount
+        )
+        val pxW = bitmap.width
+        val pxH = bitmap.height
         val canvas = Canvas(bitmap)
 
         canvas.withScale(pxW / safeDpW, pxH / safeDpH) {
-            val radius = (min(safeDpW, safeDpH) * 0.24f).coerceIn(18f, 24f)
             val bounds = RectF(0f, 0f, safeDpW, safeDpH)
-            val clipPath = Path().apply {
-                addRoundRect(bounds, radius, radius, Path.Direction.CW)
+            val baseColors = when (glassStyle) {
+                OriginGlassStyle.LIQUID_GLASS -> intArrayOf(0xEB1E2532.toInt(), 0xEB2A3242.toInt())
+                OriginGlassStyle.FROSTED_GLASS -> intArrayOf(0xF02D3748.toInt(), 0xF0384457.toInt())
+                OriginGlassStyle.SIMPLE_BLUR -> intArrayOf(0xE0202632.toInt(), 0xE0242B38.toInt())
             }
-            withClip(clipPath) {
-                val baseColors = when (glassStyle) {
-                    OriginGlassStyle.LIQUID_GLASS -> intArrayOf(0xEB1E2532.toInt(), 0xEB2A3242.toInt())
-                    OriginGlassStyle.FROSTED_GLASS -> intArrayOf(0xF02D3748.toInt(), 0xF0384457.toInt())
-                    OriginGlassStyle.SIMPLE_BLUR -> intArrayOf(0xE0202632.toInt(), 0xE0242B38.toInt())
-                }
-                val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f,
-                        0f,
-                        safeDpW,
-                        safeDpH,
-                        baseColors,
-                        null,
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                drawRect(bounds, basePaint)
-
-                val tintGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        safeDpW * 0.84f,
-                        safeDpH * 0.18f,
-                        max(safeDpW, safeDpH) * 0.72f,
-                        intArrayOf(
-                            ColorUtils.setAlphaComponent(accentTint, 34),
-                            Color.TRANSPARENT
-                        ),
-                        null,
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                drawRect(bounds, tintGlow)
-
-                drawWidgetGlassFinish(
-                    canvas = this,
-                    bounds = bounds,
-                    radius = radius,
-                    glassStyle = glassStyle,
-                    accentTint = accentTint,
-                    isDarkSurface = true
+            val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    safeDpW,
+                    safeDpH,
+                    baseColors,
+                    null,
+                    Shader.TileMode.CLAMP
                 )
             }
+            drawRect(bounds, basePaint)
+
+            val tintGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    safeDpW * 0.84f,
+                    safeDpH * 0.18f,
+                    max(safeDpW, safeDpH) * 0.72f,
+                    intArrayOf(
+                        ColorUtils.setAlphaComponent(accentTint, 34),
+                        Color.TRANSPARENT
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            drawRect(bounds, tintGlow)
+
+            drawWidgetGlassFinish(
+                canvas = this,
+                bounds = bounds,
+                glassStyle = glassStyle,
+                accentTint = accentTint,
+                isDarkSurface = true
+            )
+            applyPreSWidgetCornerMask(this, safeDpW, safeDpH)
         }
         return bitmap
     }
@@ -308,10 +381,10 @@ object OriginWidgetCanvasRenderer {
     private fun drawWidgetGlassFinish(
         canvas: Canvas,
         bounds: RectF,
-        radius: Float,
         glassStyle: OriginGlassStyle,
         @ColorInt accentTint: Int,
         isDarkSurface: Boolean,
+        isLightDaySky: Boolean = false,
     ) {
         val w = bounds.width()
         val h = bounds.height()
@@ -325,8 +398,12 @@ object OriginWidgetCanvasRenderer {
                         0f,
                         h * 0.44f,
                         intArrayOf(
-                            if (isDarkSurface) 0x38FFFFFF else 0x42FFFFFF,
-                            ColorUtils.setAlphaComponent(accentTint, 22),
+                            when {
+                                isDarkSurface -> 0x38FFFFFF
+                                isLightDaySky -> 0x30FFFFFF
+                                else -> 0x42FFFFFF
+                            },
+                            ColorUtils.setAlphaComponent(accentTint, if (isLightDaySky) 14 else 22),
                             Color.TRANSPARENT
                         ),
                         floatArrayOf(0f, 0.35f, 1f),
@@ -340,50 +417,32 @@ object OriginWidgetCanvasRenderer {
                         w * 0.24f,
                         -h * 0.08f,
                         max(w, h) * 0.68f,
-                        intArrayOf(0x3CFFFFFF, ColorUtils.setAlphaComponent(accentTint, 26), Color.TRANSPARENT),
+                        intArrayOf(
+                            if (isLightDaySky) 0x26FFFFFF else 0x3CFFFFFF,
+                            ColorUtils.setAlphaComponent(accentTint, if (isLightDaySky) 16 else 26),
+                            Color.TRANSPARENT
+                        ),
                         floatArrayOf(0f, 0.45f, 1f),
                         Shader.TileMode.CLAMP
                     )
                 }
                 canvas.drawRect(bounds, caustic)
-
-                // Luminous refractive specular rim (top bright -> accent mid -> soft bottom bounce)
-                val stroke = 1.25f
-                val inset = stroke * 0.5f
-                val rimRect = RectF(inset, inset, w - inset, h - inset)
-                val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = stroke
-                    shader = LinearGradient(
-                        0f,
-                        0f,
-                        0f,
-                        h,
-                        intArrayOf(
-                            0x96FFFFFF.toInt(),
-                            ColorUtils.setAlphaComponent(accentTint, 92),
-                            0x30FFFFFF
-                        ),
-                        floatArrayOf(0f, 0.48f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRoundRect(rimRect, (radius - inset).coerceAtLeast(0f), (radius - inset).coerceAtLeast(0f), rimPaint)
             }
 
             OriginGlassStyle.FROSTED_GLASS -> {
-                // Dense matte satin frosted acrylic veil softening sky luminance
+                // Calibrated satin frosted veil: keep subtle on bright daylight skies so white text pops
+                val frostColors = when {
+                    isDarkSurface -> intArrayOf(0x24F8FAFC, 0x18E2E8F0, 0x20F1F5F9)
+                    isLightDaySky -> intArrayOf(0x1CF8FAFC, 0x12E2E8F0, 0x16F1F5F9)
+                    else -> intArrayOf(0x2AF8FAFC, 0x1EE2E8F0, 0x24F1F5F9)
+                }
                 val frostVeil = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = LinearGradient(
                         0f,
                         0f,
                         w,
                         h,
-                        intArrayOf(
-                            if (isDarkSurface) 0x24F8FAFC else 0x32F8FAFC,
-                            if (isDarkSurface) 0x18E2E8F0 else 0x24E2E8F0,
-                            if (isDarkSurface) 0x20F1F5F9 else 0x2CF1F5F9
-                        ),
+                        frostColors,
                         floatArrayOf(0f, 0.52f, 1f),
                         Shader.TileMode.CLAMP
                     )
@@ -393,7 +452,7 @@ object OriginWidgetCanvasRenderer {
                 // Subtle deterministic micro-frosted satin texture speckles
                 val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
-                    color = 0x14FFFFFF
+                    color = if (isLightDaySky) 0x10FFFFFF else 0x14FFFFFF
                 }
                 val step = 13f
                 var row = 0
@@ -407,17 +466,6 @@ object OriginWidgetCanvasRenderer {
                     y += step
                     row++
                 }
-
-                // Uniform calm matte satin border
-                val stroke = 0.95f
-                val inset = stroke * 0.5f
-                val rimRect = RectF(inset, inset, w - inset, h - inset)
-                val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = stroke
-                    color = 0x4AFFFFFF
-                }
-                canvas.drawRoundRect(rimRect, (radius - inset).coerceAtLeast(0f), (radius - inset).coerceAtLeast(0f), rimPaint)
             }
 
             OriginGlassStyle.SIMPLE_BLUR -> {
@@ -431,8 +479,8 @@ object OriginWidgetCanvasRenderer {
     }
 
     /**
-     * Fast 2-pass separable box blur approximating a true Gaussian blur on widget sky bitmaps
-     * (runs in <1ms on <=280px widget backdrops while keeping alpha rounded corners clean).
+     * Fast 2-pass alpha-weighted separable box blur approximating a Gaussian blur on widget
+     * backdrops (weights RGB by pixel alpha so transparent pixels never bleed dark halos).
      */
     private fun applyFastBitmapBlur(bitmap: Bitmap, radius: Int) {
         val w = bitmap.width
@@ -442,51 +490,76 @@ object OriginWidgetCanvasRenderer {
         val temp = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         val r = radius.coerceAtMost(min(w, h) / 4).coerceAtLeast(1)
-        val div = r * 2 + 1
 
         repeat(2) {
             // Horizontal pass
             for (y in 0 until h) {
                 val row = y * w
+                var aSum = 0
                 var rSum = 0
                 var gSum = 0
                 var bSum = 0
                 for (i in -r..r) {
                     val p = pixels[row + i.coerceIn(0, w - 1)]
-                    rSum += (p shr 16) and 0xFF
-                    gSum += (p shr 8) and 0xFF
-                    bSum += p and 0xFF
+                    val pa = (p ushr 24) and 0xFF
+                    aSum += pa
+                    rSum += ((p ushr 16) and 0xFF) * pa
+                    gSum += ((p ushr 8) and 0xFF) * pa
+                    bSum += (p and 0xFF) * pa
                 }
                 for (x in 0 until w) {
-                    val a = pixels[row + x] and 0xFF000000.toInt()
-                    temp[row + x] = a or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val origA = (pixels[row + x] ushr 24) and 0xFF
+                    temp[row + x] = if (aSum > 0 && origA > 0) {
+                        (origA shl 24) or
+                            ((rSum / aSum).coerceIn(0, 255) shl 16) or
+                            ((gSum / aSum).coerceIn(0, 255) shl 8) or
+                            (bSum / aSum).coerceIn(0, 255)
+                    } else {
+                        0
+                    }
                     val outP = pixels[row + (x - r).coerceIn(0, w - 1)]
                     val inP = pixels[row + (x + r + 1).coerceIn(0, w - 1)]
-                    rSum += ((inP shr 16) and 0xFF) - ((outP shr 16) and 0xFF)
-                    gSum += ((inP shr 8) and 0xFF) - ((outP shr 8) and 0xFF)
-                    bSum += (inP and 0xFF) - (outP and 0xFF)
+                    val outA = (outP ushr 24) and 0xFF
+                    val inA = (inP ushr 24) and 0xFF
+                    aSum += inA - outA
+                    rSum += ((inP ushr 16) and 0xFF) * inA - ((outP ushr 16) and 0xFF) * outA
+                    gSum += ((inP ushr 8) and 0xFF) * inA - ((outP ushr 8) and 0xFF) * outA
+                    bSum += (inP and 0xFF) * inA - (outP and 0xFF) * outA
                 }
             }
             // Vertical pass
             for (x in 0 until w) {
+                var aSum = 0
                 var rSum = 0
                 var gSum = 0
                 var bSum = 0
                 for (i in -r..r) {
                     val p = temp[i.coerceIn(0, h - 1) * w + x]
-                    rSum += (p shr 16) and 0xFF
-                    gSum += (p shr 8) and 0xFF
-                    bSum += p and 0xFF
+                    val pa = (p ushr 24) and 0xFF
+                    aSum += pa
+                    rSum += ((p ushr 16) and 0xFF) * pa
+                    gSum += ((p ushr 8) and 0xFF) * pa
+                    bSum += (p and 0xFF) * pa
                 }
                 for (y in 0 until h) {
                     val idx = y * w + x
-                    val a = temp[idx] and 0xFF000000.toInt()
-                    pixels[idx] = a or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val origA = (temp[idx] ushr 24) and 0xFF
+                    pixels[idx] = if (aSum > 0 && origA > 0) {
+                        (origA shl 24) or
+                            ((rSum / aSum).coerceIn(0, 255) shl 16) or
+                            ((gSum / aSum).coerceIn(0, 255) shl 8) or
+                            (bSum / aSum).coerceIn(0, 255)
+                    } else {
+                        0
+                    }
                     val outP = temp[(y - r).coerceIn(0, h - 1) * w + x]
                     val inP = temp[(y + r + 1).coerceIn(0, h - 1) * w + x]
-                    rSum += ((inP shr 16) and 0xFF) - ((outP shr 16) and 0xFF)
-                    gSum += ((inP shr 8) and 0xFF) - ((outP shr 8) and 0xFF)
-                    bSum += (inP and 0xFF) - (outP and 0xFF)
+                    val outA = (outP ushr 24) and 0xFF
+                    val inA = (inP ushr 24) and 0xFF
+                    aSum += inA - outA
+                    rSum += ((inP ushr 16) and 0xFF) * inA - ((outP ushr 16) and 0xFF) * outA
+                    gSum += ((inP ushr 8) and 0xFF) * inA - ((outP ushr 8) and 0xFF) * outA
+                    bSum += (inP and 0xFF) * inA - (outP and 0xFF) * outA
                 }
             }
         }
@@ -502,14 +575,15 @@ object OriginWidgetCanvasRenderer {
         isDaylight: Boolean,
     ) {
         val glowColor = scheme.skyHorizonGlow.toArgb()
+        val peakGlowAlpha = if (isDaylight && scheme.isLightSky) 70 else 108
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 w * 0.80f,
                 h * 0.16f,
                 max(w, h) * 0.85f,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(glowColor, 108),
-                    ColorUtils.setAlphaComponent(glowColor, 28),
+                    ColorUtils.setAlphaComponent(glowColor, peakGlowAlpha),
+                    ColorUtils.setAlphaComponent(glowColor, 24),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0f, 0.55f, 1f),
@@ -526,7 +600,7 @@ object OriginWidgetCanvasRenderer {
                             w * 0.84f,
                             h * 0.16f,
                             max(w, h) * 0.62f,
-                            intArrayOf(0x78FFF4B8, 0x2CFDE68A, Color.TRANSPARENT),
+                            intArrayOf(0x4CFFF4B8, 0x1CFDE68A, Color.TRANSPARENT),
                             floatArrayOf(0f, 0.42f, 1f),
                             Shader.TileMode.CLAMP
                         )
@@ -540,7 +614,7 @@ object OriginWidgetCanvasRenderer {
                             0f,
                             w * 0.25f,
                             h * 0.78f,
-                            intArrayOf(0x28FFF8D6, 0x0EFFF3C4, Color.TRANSPARENT),
+                            intArrayOf(0x1EFFF8D6, 0x0AFFF3C4, Color.TRANSPARENT),
                             floatArrayOf(0f, 0.52f, 1f),
                             Shader.TileMode.CLAMP
                         )
@@ -559,7 +633,7 @@ object OriginWidgetCanvasRenderer {
                             w * 0.78f,
                             h * 0.16f,
                             max(w, h) * 0.48f,
-                            intArrayOf(0x52FFF4C2, 0x1CFDE68A, Color.TRANSPARENT),
+                            intArrayOf(0x40FFF4C2, 0x18FDE68A, Color.TRANSPARENT),
                             floatArrayOf(0f, 0.48f, 1f),
                             Shader.TileMode.CLAMP
                         )
@@ -837,7 +911,7 @@ object OriginWidgetCanvasRenderer {
      */
     fun renderCurveStripBitmap(
         values: List<Float>,
-        @ColorInt lineColor: Int,
+        @ColorInt lineColor: Int = SLATE_50,
         widthPx: Int = 520,
         heightPx: Int = 78,
         highlightIndex: Int = 0,
@@ -885,8 +959,8 @@ object OriginWidgetCanvasRenderer {
                 0f,
                 heightPx.toFloat(),
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(lineColor, 82),
-                    ColorUtils.setAlphaComponent(lineColor, 6)
+                    ColorUtils.setAlphaComponent(lineColor, 58),
+                    ColorUtils.setAlphaComponent(lineColor, 4)
                 ),
                 null,
                 Shader.TileMode.CLAMP
@@ -894,28 +968,44 @@ object OriginWidgetCanvasRenderer {
         }
         canvas.drawPath(fillPath, fillPaint)
 
+        val mainStrokeWidth = max(3.6f, heightPx * 0.055f)
+        val strokeHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = mainStrokeWidth + 3.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0x520A192F
+        }
+        canvas.drawPath(linePath, strokeHaloPaint)
+
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = max(3.6f, heightPx * 0.055f)
+            strokeWidth = mainStrokeWidth
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
             color = lineColor
         }
         canvas.drawPath(linePath, strokePaint)
 
+        val dotShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0x520A192F
+        }
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = SLATE_50
+            color = 0xFFFFFFFF.toInt()
         }
         val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = ColorUtils.setAlphaComponent(lineColor, 120)
+            color = ColorUtils.setAlphaComponent(lineColor, 110)
         }
         points.forEachIndexed { idx, (px, py) ->
             if (idx == highlightIndex) {
+                canvas.drawCircle(px, py, heightPx * 0.125f, dotShadowPaint)
                 canvas.drawCircle(px, py, heightPx * 0.11f, haloPaint)
                 canvas.drawCircle(px, py, heightPx * 0.068f, dotPaint)
             } else {
+                canvas.drawCircle(px, py, heightPx * 0.065f, dotShadowPaint)
                 canvas.drawCircle(px, py, heightPx * 0.042f, dotPaint)
             }
         }
@@ -923,7 +1013,31 @@ object OriginWidgetCanvasRenderer {
     }
 
     /**
-     * High-DPI narrow chromatic bar with thumb indicator for UV / AQI widgets.
+     * Recessed dark slate groove (`0x5C0B1629` + subtle `0x24FFFFFF` rim) so colorful
+     * thermal/chromatic bars stay legible over both bright blue daytime skies and dark slate cards.
+     */
+    private fun drawRecessedSlateGroove(
+        canvas: Canvas,
+        grooveRect: RectF,
+        cornerRadius: Float,
+        borderStrokePx: Float = 1.3f,
+    ) {
+        val grooveFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0x5C0B1629
+        }
+        canvas.drawRoundRect(grooveRect, cornerRadius, cornerRadius, grooveFillPaint)
+
+        val grooveBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = borderStrokePx
+            color = 0x24FFFFFF
+        }
+        canvas.drawRoundRect(grooveRect, cornerRadius, cornerRadius, grooveBorderPaint)
+    }
+
+    /**
+     * High-DPI narrow chromatic bar with thumb indicator for UV / AQI / 2x2 Sky Thermal widgets.
      */
     fun renderChromaticBarBitmap(
         fraction: Float,
@@ -939,6 +1053,20 @@ object OriginWidgetCanvasRenderer {
         val rect = RectF(padX, top, widthPx - padX, top + barH)
         val radius = barH * 0.5f
 
+        val groovePad = (heightPx * 0.08f).coerceIn(2.0f, 3.0f)
+        val grooveRect = RectF(
+            rect.left - groovePad,
+            rect.top - groovePad,
+            rect.right + groovePad,
+            rect.bottom + groovePad
+        )
+        drawRecessedSlateGroove(
+            canvas = canvas,
+            grooveRect = grooveRect,
+            cornerRadius = grooveRect.height() * 0.5f,
+            borderStrokePx = 1.4f
+        )
+
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = LinearGradient(rect.left, 0f, rect.right, 0f, colors, null, Shader.TileMode.CLAMP)
@@ -952,7 +1080,7 @@ object OriginWidgetCanvasRenderer {
 
         val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = SLATE_BORDER_HALO
+            color = 0x7A0B1629
         }
         val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
@@ -964,47 +1092,58 @@ object OriginWidgetCanvasRenderer {
     }
 
     /**
-     * High-DPI relative temperature range bar for daily rows in Extra Large / Clock widgets.
+     * High-DPI relative temperature range bar for daily rows in Extra Large / Clock widgets,
+     * colored with the fixed year-round WMO/ECMWF/IPMA [OriginThermalPalette] inside a recessed dark groove.
      */
     fun renderThermalBarBitmap(
         lowTemp: Float,
         highTemp: Float,
         globalMin: Float,
         globalMax: Float,
+        lowTempC: Double = lowTemp.toDouble(),
+        highTempC: Double = highTemp.toDouble(),
         widthPx: Int = 220,
         heightPx: Int = 20,
     ): Bitmap {
         val bitmap = createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val barH = heightPx * 0.44f
-        val top = (heightPx - barH) * 0.5f
-        val rect = RectF(2f, top, widthPx - 2f, top + barH)
-        val radius = barH * 0.5f
-
-        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0x38F1F5F9
-        }
-        canvas.drawRoundRect(rect, radius, radius, trackPaint)
-
-        val span = (globalMax - globalMin).coerceAtLeast(1f)
-        val startFrac = ((lowTemp - globalMin) / span).coerceIn(0f, 0.9f)
-        val endFrac = ((highTemp - globalMin) / span).coerceIn(startFrac + 0.08f, 1f)
-        val fillRect = RectF(
-            rect.left + startFrac * rect.width(),
-            rect.top,
-            rect.left + endFrac * rect.width(),
-            rect.bottom
+        val grooveH = heightPx * 0.56f
+        val grooveTop = (heightPx - grooveH) * 0.5f
+        val grooveRect = RectF(2f, grooveTop, widthPx - 2f, grooveTop + grooveH)
+        drawRecessedSlateGroove(
+            canvas = canvas,
+            grooveRect = grooveRect,
+            cornerRadius = grooveH * 0.5f,
+            borderStrokePx = 1.2f
         )
-        val gradientColors = intArrayOf(
-            0xFF38BDF8.toInt(),
-            0xFF4ADE80.toInt(),
-            0xFFFACC15.toInt(),
-            0xFFF97316.toInt()
+
+        val inset = 1.4f
+        val barRect = RectF(
+            grooveRect.left + inset,
+            grooveRect.top + inset,
+            grooveRect.right - inset,
+            grooveRect.bottom - inset
+        )
+        val radius = barRect.height() * 0.5f
+
+        val lo = min(lowTemp, highTemp)
+        val hi = max(lowTemp, highTemp)
+        val span = (globalMax - globalMin).coerceAtLeast(1f)
+        val startFrac = ((lo - globalMin) / span).coerceIn(0f, 0.9f)
+        val endFrac = ((hi - globalMin) / span).coerceIn(startFrac + 0.08f, 1f)
+        val fillRect = RectF(
+            barRect.left + startFrac * barRect.width(),
+            barRect.top,
+            barRect.left + endFrac * barRect.width(),
+            barRect.bottom
+        )
+        val gradientColors = OriginThermalPalette.temperatureRangeArgb(
+            minC = minOf(lowTempC, highTempC),
+            maxC = maxOf(lowTempC, highTempC)
         )
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            shader = LinearGradient(rect.left, 0f, rect.right, 0f, gradientColors, null, Shader.TileMode.CLAMP)
+            shader = LinearGradient(fillRect.left, 0f, fillRect.right, 0f, gradientColors, null, Shader.TileMode.CLAMP)
         }
         canvas.drawRoundRect(fillRect, radius, radius, fillPaint)
         return bitmap
@@ -1083,7 +1222,7 @@ object OriginWidgetCanvasRenderer {
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.0f
-            color = 0x55F8FAFC
+            color = 0x5CF8FAFC
             pathEffect = DashPathEffect(floatArrayOf(8f, 7f), 0f)
         }
         val basePath = Path().apply {
@@ -1112,19 +1251,32 @@ object OriginWidgetCanvasRenderer {
             lineTo(widthPx.toFloat(), points.last().second)
         }
 
+        val strokeHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7.4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0x520A192F
+        }
+        canvas.drawPath(linePath, strokeHaloPaint)
+
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 4.2f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = SLATE_50
+            color = 0xFFFFFFFF.toInt()
         }
         canvas.drawPath(linePath, strokePaint)
 
-        // Glowing white outer ring + gold center dot on active slot
+        // Subtle dark halo + glowing white outer ring + gold center dot on active slot
+        val activeShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0x520A192F
+        }
         val ringBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = SLATE_50
+            color = 0xFFFFFFFF.toInt()
         }
         val ringGoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
@@ -1134,6 +1286,7 @@ object OriginWidgetCanvasRenderer {
             style = Paint.Style.FILL
             color = 0xFFFFFFFF.toInt()
         }
+        canvas.drawCircle(activePt.first, activePt.second, 14.5f, activeShadowPaint)
         canvas.drawCircle(activePt.first, activePt.second, 12.5f, ringBgPaint)
         canvas.drawCircle(activePt.first, activePt.second, 9.5f, ringGoldPaint)
         canvas.drawCircle(activePt.first, activePt.second, 4.2f, innerDotPaint)
@@ -1141,20 +1294,20 @@ object OriginWidgetCanvasRenderer {
     }
 
     /**
-     * vivo OriginOS 2x2 Sky Thermal bar: full-width cyan->green->yellow->orange bar with dot.
+     * vivo OriginOS 2x2 Sky Thermal bar anchored to the fixed WMO/ECMWF/IPMA [OriginThermalPalette].
      */
     fun renderOriginThermalDotBarBitmap(
         fraction: Float,
+        minC: Double = 8.0,
+        maxC: Double = 24.0,
         widthPx: Int = 380,
         heightPx: Int = 26,
     ): Bitmap {
         return renderChromaticBarBitmap(
             fraction = fraction,
-            colors = intArrayOf(
-                0xFF22D3EE.toInt(),
-                0xFF34D399.toInt(),
-                0xFFFACC15.toInt(),
-                0xFFFB923C.toInt()
+            colors = OriginThermalPalette.temperatureRangeArgb(
+                minC = minOf(minC, maxC),
+                maxC = maxOf(minC, maxC)
             ),
             widthPx = widthPx,
             heightPx = heightPx

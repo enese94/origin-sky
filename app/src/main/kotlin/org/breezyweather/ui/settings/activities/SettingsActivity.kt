@@ -22,16 +22,22 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import breezyweather.data.location.LocationRepository
+import breezyweather.data.weather.WeatherRepository
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.source.SourceFeature
+import breezyweather.domain.weather.reference.WeatherCode
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import dagger.hilt.android.AndroidEntryPoint
@@ -42,6 +48,7 @@ import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.hasPermission
 import org.breezyweather.common.utils.helpers.IntentHelper
 import org.breezyweather.common.utils.helpers.PermissionHelper
+import org.breezyweather.domain.location.model.isDaylight
 import org.breezyweather.domain.settings.SettingsChangedMessage
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.sources.RefreshHelper
@@ -57,6 +64,7 @@ import org.breezyweather.ui.settings.compose.RootSettingsView
 import org.breezyweather.ui.settings.compose.SettingsScreenRouter
 import org.breezyweather.ui.settings.compose.UnitSettingsScreen
 import org.breezyweather.ui.settings.compose.WeatherSourcesSettingsScreen
+import org.breezyweather.ui.theme.ThemeManager
 import org.breezyweather.ui.theme.originos.OriginSettingsTheme
 import javax.inject.Inject
 
@@ -68,6 +76,10 @@ class SettingsActivity : BreezyActivity() {
     @Inject lateinit var sourceManager: SourceManager
 
     @Inject lateinit var refreshHelper: RefreshHelper
+
+    @Inject lateinit var locationRepository: LocationRepository
+
+    @Inject lateinit var weatherRepository: WeatherRepository
 
     companion object {
         const val KEY_SETTINGS_ACTIVITY_START_DESTINATION =
@@ -82,6 +94,9 @@ class SettingsActivity : BreezyActivity() {
     )
     private val darkModeState = mutableStateOf(
         SettingsManager.getInstance(this).darkMode
+    )
+    private val dayNightModeForLocationsState = mutableStateOf(
+        SettingsManager.getInstance(this).dayNightModeForLocations
     )
     private val originGlassStyleState = mutableStateOf(
         SettingsManager.getInstance(this).originGlassStyle
@@ -105,7 +120,41 @@ class SettingsActivity : BreezyActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            OriginSettingsTheme {
+            var liveLocation by remember { mutableStateOf<Location?>(null) }
+            LaunchedEffect(Unit) {
+                val firstLocation = locationRepository.getFirstLocation(withParameters = false)
+                val firstWeather = firstLocation?.let {
+                    weatherRepository.getWeatherByLocationId(
+                        locationFormattedId = it.formattedId,
+                        withDaily = true,
+                        withHourly = false,
+                        withMinutely = false,
+                        withAlerts = false,
+                        withNormals = false
+                    )
+                }
+                liveLocation = firstLocation?.copy(weather = firstWeather)
+            }
+            val systemDark = isSystemInDarkTheme()
+            val currentDarkMode = darkModeState.value
+            val currentDayNightMode = dayNightModeForLocationsState.value
+            val hasWeather = liveLocation?.weather != null
+            val weatherCode = liveLocation?.weather?.current?.weatherCode
+                ?: liveLocation?.weather?.today?.day?.weatherCode
+                ?: WeatherCode.PARTLY_CLOUDY
+            val isDaylight = if (hasWeather) liveLocation!!.isDaylight else false
+            val darkTheme = remember(liveLocation, currentDarkMode, currentDayNightMode, systemDark) {
+                if (liveLocation != null) {
+                    !ThemeManager.isLightTheme(this@SettingsActivity, liveLocation)
+                } else {
+                    systemDark
+                }
+            }
+            OriginSettingsTheme(
+                weatherCode = weatherCode,
+                isDaylight = isDaylight,
+                darkTheme = darkTheme
+            ) {
                 ContentView()
             }
         }
@@ -114,6 +163,11 @@ class SettingsActivity : BreezyActivity() {
             val darkMode = SettingsManager.getInstance(this).darkMode
             if (darkModeState.value != darkMode) {
                 darkModeState.value = darkMode
+            }
+
+            val dayNightModeForLocations = SettingsManager.getInstance(this).dayNightModeForLocations
+            if (dayNightModeForLocationsState.value != dayNightModeForLocations) {
+                dayNightModeForLocationsState.value = dayNightModeForLocations
             }
 
             val originGlassStyle = SettingsManager.getInstance(this).originGlassStyle

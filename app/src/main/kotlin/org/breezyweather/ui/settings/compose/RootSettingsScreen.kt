@@ -29,11 +29,11 @@ import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.settings.preference.bottomInsetItem
-import org.breezyweather.ui.settings.preference.clickablePreferenceItem
 import org.breezyweather.ui.settings.preference.composables.PreferenceScreen
-import org.breezyweather.ui.settings.preference.composables.PreferenceViewWithCard
+import org.breezyweather.ui.settings.preference.composables.PreferenceView
 import org.breezyweather.ui.settings.preference.largeSeparatorItem
-import org.breezyweather.ui.settings.preference.smallSeparatorItem
+import org.breezyweather.ui.settings.preference.preferenceGroupItem
+import org.breezyweather.ui.theme.originos.components.OriginSettingsDivider
 
 @Composable
 fun RootSettingsView(
@@ -42,12 +42,13 @@ fun RootSettingsView(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
+    val settingsTitle = stringResource(R.string.action_settings)
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FitStatusBarTopAppBar(
-                title = stringResource(R.string.action_settings),
+                title = settingsTitle,
                 onBackPressed = onNavigateBack,
                 actions = { AboutActivityIconButton(LocalContext.current) },
                 scrollBehavior = scrollBehavior
@@ -55,93 +56,82 @@ fun RootSettingsView(
         }
     ) { paddings ->
         PreferenceScreen(
-            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin)))
+            paddingValues = paddings.plus(PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))),
+            editorialTitle = settingsTitle
         ) {
-            clickablePreferenceItem(R.string.settings_background_updates) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+            preferenceGroupItem("group_sync") {
+                PreferenceView(
+                    titleId = R.string.settings_background_updates,
                     iconId = R.drawable.ic_sync,
-                    summaryId = R.string.settings_background_updates_summary,
-                    isFirst = true,
-                    isLast = true
+                    summaryId = R.string.settings_background_updates_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.BackgroundUpdates.route)
                 }
             }
             largeSeparatorItem()
-            clickablePreferenceItem(R.string.settings_appearance) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+
+            preferenceGroupItem("group_visual") {
+                PreferenceView(
+                    titleId = R.string.settings_appearance,
                     iconId = R.drawable.ic_palette,
-                    summaryId = R.string.settings_appearance_summary,
-                    isFirst = true
+                    summaryId = R.string.settings_appearance_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Appearance.route)
                 }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_main) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+                OriginSettingsDivider(hasLeadingIcon = true)
+                PreferenceView(
+                    titleId = R.string.settings_main,
                     iconId = R.drawable.ic_home,
-                    summaryId = R.string.settings_main_summary,
-                    isLast = true
+                    summaryId = R.string.settings_main_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.MainScreen.route)
                 }
             }
             largeSeparatorItem()
-            clickablePreferenceItem(R.string.settings_notifications) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+
+            preferenceGroupItem("group_alerts_widgets") {
+                PreferenceView(
+                    titleId = R.string.settings_notifications,
                     iconId = R.drawable.ic_notifications,
-                    summaryId = R.string.settings_notifications_summary,
-                    isFirst = true
+                    summaryId = R.string.settings_notifications_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Notifications.route)
                 }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_modules) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+                OriginSettingsDivider(hasLeadingIcon = true)
+                PreferenceView(
+                    titleId = R.string.settings_modules,
                     iconId = R.drawable.ic_widgets,
-                    summaryId = R.string.settings_modules_summary,
-                    isLast = true
+                    summaryId = R.string.settings_modules_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Widgets.route)
                 }
             }
             largeSeparatorItem()
-            clickablePreferenceItem(R.string.settings_location) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+
+            preferenceGroupItem("group_location_sources") {
+                PreferenceView(
+                    titleId = R.string.settings_location,
                     iconId = R.drawable.ic_location,
-                    summaryId = R.string.settings_location_summary,
-                    isFirst = true
+                    summaryId = R.string.settings_location_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Location.route)
                 }
-            }
-            smallSeparatorItem()
-            clickablePreferenceItem(R.string.settings_weather_sources) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+                OriginSettingsDivider(hasLeadingIcon = true)
+                PreferenceView(
+                    titleId = R.string.settings_weather_sources,
                     iconId = R.drawable.ic_factory,
-                    summaryId = R.string.settings_weather_sources_summary,
-                    isLast = true
+                    summaryId = R.string.settings_weather_sources_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.WeatherProviders.route)
                 }
             }
             largeSeparatorItem()
-            clickablePreferenceItem(R.string.settings_debug) { id ->
-                PreferenceViewWithCard(
-                    titleId = id,
+
+            preferenceGroupItem("group_debug") {
+                PreferenceView(
+                    titleId = R.string.settings_debug,
                     iconId = R.drawable.ic_bug_report,
-                    summaryId = R.string.settings_debug_summary,
-                    isFirst = true,
-                    isLast = true
+                    summaryId = R.string.settings_debug_summary
                 ) {
                     onNavigateTo(SettingsScreenRouter.Debug.route)
                 }

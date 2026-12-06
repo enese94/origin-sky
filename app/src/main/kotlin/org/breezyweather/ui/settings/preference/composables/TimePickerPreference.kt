@@ -17,7 +17,7 @@
 package org.breezyweather.ui.settings.preference.composables
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Schedule
@@ -43,7 +44,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimeInputDefaults
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
@@ -70,6 +74,11 @@ import org.breezyweather.common.extensions.is12Hour
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSpecs
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.components.OriginSettingsRow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -81,6 +90,7 @@ fun TimePickerPreferenceView(
     enabled: Boolean = true,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    card: Boolean = true,
     onValueChanged: (String) -> Unit,
 ) = TimePickerPreferenceView(
     title = stringResource(titleId),
@@ -88,6 +98,7 @@ fun TimePickerPreferenceView(
     enabled = enabled,
     isFirst = isFirst,
     isLast = isLast,
+    card = card,
     onValueChanged = onValueChanged
 )
 
@@ -98,51 +109,73 @@ private fun TimePickerPreferenceView(
     enabled: Boolean = true,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    card: Boolean = true,
     onValueChanged: (String) -> Unit,
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
-    val currentTimeState = remember { mutableStateOf(currentTime) }
+    val currentTimeState = remember(currentTime) { mutableStateOf(currentTime) }
     val showingPicker = remember { mutableStateOf(true) }
     val configuration = LocalConfiguration.current
-    val is12Hour = LocalContext.current.is12Hour
-    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val context = LocalContext.current
+    val is12Hour = context.is12Hour
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val time = SimpleDateFormat("HH:mm", Locale.ENGLISH).parse(currentTimeState.value)
+    val currentSummary = time?.getFormattedTime(null, context, is12Hour)
 
-    Material3ExpressiveCardListItem(
-        elevation = if (enabled) defaultCardListItemElevation else 0.dp,
-        isFirst = isFirst,
-        isLast = isLast
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (enabled) 1f else 0.5f)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = themeRipple(),
-                    onClick = { showTimePicker = true },
-                    enabled = enabled
-                )
-                .padding(
-                    horizontal = if (isOriginAtmospheric) 18.dp else dimensionResource(R.dimen.normal_margin),
-                    vertical = if (isOriginAtmospheric) 14.dp else dimensionResource(R.dimen.normal_margin)
-                ),
-            verticalArrangement = Arrangement.Center
+    if (isOriginAtmospheric) {
+        val rowContent: @Composable () -> Unit = {
+            OriginSettingsRow(
+                title = title,
+                enabled = enabled,
+                trailingValue = currentSummary,
+                showChevron = true,
+                onClick = { showTimePicker = true }
+            )
+        }
+        if (card) {
+            Material3ExpressiveCardListItem(
+                elevation = if (enabled) defaultCardListItemElevation else 0.dp,
+                isFirst = isFirst,
+                isLast = isLast
+            ) {
+                rowContent()
+            }
+        } else {
+            rowContent()
+        }
+    } else {
+        Material3ExpressiveCardListItem(
+            elevation = if (enabled) defaultCardListItemElevation else 0.dp,
+            isFirst = isFirst,
+            isLast = isLast
         ) {
-            Column {
-                Text(
-                    text = title,
-                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                val currentSummary = time?.getFormattedTime(null, LocalContext.current, is12Hour)
-                if (currentSummary?.isNotEmpty() == true) {
-                    Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
-                    Text(
-                        text = currentSummary,
-                        color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = if (isOriginAtmospheric) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (enabled) 1f else 0.5f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = themeRipple(),
+                        onClick = { showTimePicker = true },
+                        enabled = enabled
                     )
+                    .padding(dimensionResource(R.dimen.normal_margin)),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Column {
+                    Text(
+                        text = title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (currentSummary?.isNotEmpty() == true) {
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+                        Text(
+                            text = currentSummary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             }
         }
@@ -157,6 +190,40 @@ private fun TimePickerPreferenceView(
             initialMinute = cal[Calendar.MINUTE],
             is24Hour = !is12Hour
         )
+        val pickerColors = if (isOriginAtmospheric) {
+            val colors = OriginTheme.colors
+            TimePickerDefaults.colors(
+                clockDialColor = colors.glassSurfacePrimary,
+                clockDialSelectedContentColor = colors.skyTop,
+                clockDialContentColor = colors.onGlassPrimary,
+                selectorColor = colors.accentPrimary,
+                containerColor = Color.Transparent,
+                periodSelectorBorderColor = colors.glassDivider,
+                periodSelectorSelectedContainerColor = colors.accentPrimary.copy(alpha = 0.28f),
+                periodSelectorContainerColor = Color.Transparent,
+                periodSelectorSelectedContentColor = colors.onGlassPrimary,
+                periodSelectorContentColor = colors.onGlassMuted,
+                timeSelectorSelectedContainerColor = colors.accentPrimary.copy(alpha = 0.28f),
+                timeSelectorContainerColor = colors.glassSurfacePrimary,
+                timeSelectorSelectedContentColor = colors.onGlassPrimary,
+                timeSelectorContentColor = colors.onGlassSecondary
+            )
+        } else {
+            TimePickerDefaults.colors()
+        }
+        val inputColors = if (isOriginAtmospheric) {
+            val colors = OriginTheme.colors
+            TimeInputDefaults.colors(
+                containerColor = Color.Transparent,
+                periodSelectorBorderColor = colors.glassDivider,
+                periodSelectorSelectedContainerColor = colors.accentPrimary.copy(alpha = 0.28f),
+                periodSelectorContainerColor = Color.Transparent,
+                periodSelectorSelectedContentColor = colors.onGlassPrimary,
+                periodSelectorContentColor = colors.onGlassMuted
+            )
+        } else {
+            TimeInputDefaults.colors()
+        }
 
         TimePickerDialog(
             title = if (showingPicker.value) {
@@ -207,7 +274,8 @@ private fun TimePickerPreferenceView(
                                     stringResource(R.string.dialog_time_picker_toggle_text_input_voice)
                                 } else {
                                     stringResource(R.string.dialog_time_picker_toggle_touch_input_voice)
-                                }
+                                },
+                                tint = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -215,9 +283,15 @@ private fun TimePickerPreferenceView(
             }
         ) {
             if (showingPicker.value && configuration.screenHeightDp > 400) {
-                TimePicker(state = timePickerState)
+                TimePicker(
+                    state = timePickerState,
+                    colors = pickerColors
+                )
             } else {
-                TimeInput(state = timePickerState)
+                TimeInput(
+                    state = timePickerState,
+                    colors = inputColors
+                )
             }
         }
     }
@@ -247,7 +321,28 @@ private fun TimePickerDialog(
     toggle: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+    val dialogSpec = if (isOriginAtmospheric) {
+        OriginGlassSpecs.resolve(
+            style = OriginTheme.glassStyle,
+            colors = OriginTheme.colors,
+            role = OriginGlassSurfaceRole.DIALOG
+        )
+    } else {
+        null
+    }
+    val shape = if (isOriginAtmospheric) RoundedCornerShape(26.dp) else MaterialTheme.shapes.extraLarge
+    val borderMod = if (dialogSpec != null && dialogSpec.borderWidthDp > 0f) {
+        Modifier.border(
+            width = dialogSpec.borderWidthDp.dp,
+            brush = dialogSpec.borderBrush,
+            shape = shape
+        )
+    } else {
+        Modifier
+    }
+    val actionColor = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary
+
     Dialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(
@@ -255,12 +350,13 @@ private fun TimePickerDialog(
         )
     ) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = shape,
             tonalElevation = if (isOriginAtmospheric) 0.dp else 6.dp,
-            color = if (isOriginAtmospheric) androidx.compose.ui.graphics.Color(0xF5111C34) else MaterialTheme.colorScheme.surface,
+            color = dialogSpec?.modalContainerColor ?: MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .width(IntrinsicSize.Min)
                 .height(IntrinsicSize.Min)
+                .then(borderMod)
         ) {
             toggle()
             Column(
@@ -272,6 +368,7 @@ private fun TimePickerDialog(
                         .fillMaxWidth()
                         .padding(bottom = 20.dp),
                     text = title,
+                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium
                 )
                 content()
@@ -286,6 +383,7 @@ private fun TimePickerDialog(
                     ) {
                         Text(
                             text = stringResource(android.R.string.cancel),
+                            color = actionColor,
                             overflow = TextOverflow.Clip,
                             maxLines = 1
                         )
@@ -295,6 +393,7 @@ private fun TimePickerDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.action_confirm),
+                            color = actionColor,
                             overflow = TextOverflow.Clip,
                             maxLines = 1
                         )

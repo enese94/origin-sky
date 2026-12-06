@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -124,6 +125,7 @@ import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.OriginThermalPalette
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -167,7 +169,7 @@ fun OriginRadarMapScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(activity) {
         activity?.window?.setSystemBarStyle(false)
     }
 
@@ -486,12 +488,16 @@ fun OriginRadarMapScreen(
                 }
             }
 
+            val horizontalSafeInsets = WindowInsets.navigationBars
+                .union(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Horizontal)
+
             // Floating Top Bar + City Quick Jump Chips
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(horizontalSafeInsets)
                     .padding(top = statusTop + 8.dp, start = 16.dp, end = 16.dp)
             ) {
                 Row(
@@ -576,7 +582,7 @@ fun OriginRadarMapScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(horizontalSafeInsets)
                     .padding(end = 14.dp)
                     .originGlassSurface(
                         shape = RoundedCornerShape(22.dp),
@@ -612,7 +618,7 @@ fun OriginRadarMapScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(horizontalSafeInsets)
                     .padding(bottom = navBottom + 14.dp, start = 14.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -909,13 +915,8 @@ private fun projectToScreen(
     )
 }
 
-private fun temperatureHeatColor(tempC: Double): Color = when {
-    tempC <= 5.0 -> Color(0xFF3B82F6)
-    tempC <= 15.0 -> Color(0xFF22D3EE)
-    tempC <= 24.0 -> Color(0xFFFACC15)
-    tempC <= 32.0 -> Color(0xFFF97316)
-    else -> Color(0xFFEF4444)
-}
+private fun temperatureHeatColor(tempC: Double): Color =
+    OriginThermalPalette.colorForTemperatureCelsius(tempC)
 
 private val DARK_SLATE_MAP_COLOR_FILTER = ColorFilter.colorMatrix(
     ColorMatrix(

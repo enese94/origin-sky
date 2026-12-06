@@ -34,8 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
@@ -46,14 +47,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
@@ -64,7 +63,12 @@ import org.breezyweather.ui.common.composables.AlertDialogNoPadding
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.compose.themeRipple
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
+import org.breezyweather.ui.theme.originos.OriginGlassSpecs
+import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
+import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.components.OriginPillSwitch
+import org.breezyweather.ui.theme.originos.components.OriginSettingsRow
 import java.text.Collator
 
 data class PreferenceItem(
@@ -134,62 +138,85 @@ fun MultiListPreferenceView(
             stringResource(R.string.settings_disabled)
         }
 
-    val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
-    ListItem(
-        colors = if (card || isOriginAtmospheric) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
-        tonalElevation = 0.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = themeRipple(),
-                onClick = { dialogOpenState.value = true },
-                enabled = enabled
-            )
-            .padding(PaddingValues(vertical = if (isOriginAtmospheric) 3.dp else 8.dp)),
-        leadingContent = if (iconId != null) {
-            {
-                Icon(
-                    painter = painterResource(iconId),
-                    tint = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurface,
-                    contentDescription = null,
-                    modifier = Modifier.size(if (isOriginAtmospheric) 20.dp else 24.dp)
+    if (isOriginAtmospheric) {
+        OriginSettingsRow(
+            title = title,
+            modifier = modifier,
+            summary = currentSummary,
+            iconId = iconId,
+            iconTint = OriginTheme.colors.accentPrimary,
+            enabled = enabled,
+            showChevron = true,
+            onClick = { dialogOpenState.value = true }
+        )
+    } else {
+        ListItem(
+            colors = if (card) ListItemDefaults.colors(containerColor = Color.Transparent) else colors,
+            tonalElevation = 0.dp,
+            modifier = modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = themeRipple(),
+                    onClick = { dialogOpenState.value = true },
+                    enabled = enabled
                 )
-            }
-        } else {
-            null
-        },
-        headlineContent = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f)
+                .padding(PaddingValues(vertical = 8.dp)),
+            leadingContent = if (iconId != null) {
+                {
+                    androidx.compose.material3.Icon(
+                        painter = androidx.compose.ui.res.painterResource(iconId),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            } else {
+                null
+            },
+            headlineContent = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            },
+            supportingContent = {
+                Column {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
                     Text(
-                        text = title,
-                        color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium
+                        text = currentSummary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
-        },
-        supportingContent = {
-            Column {
-                Spacer(modifier = Modifier.height(if (isOriginAtmospheric) 3.dp else dimensionResource(R.dimen.small_margin)))
-                Text(
-                    text = currentSummary,
-                    color = if (isOriginAtmospheric) org.breezyweather.ui.theme.originos.OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    )
+        )
+    }
 
     if (dialogOpenState.value) {
+        val dialogSpec = if (isOriginAtmospheric) {
+            OriginGlassSpecs.resolve(
+                style = OriginTheme.glassStyle,
+                colors = OriginTheme.colors,
+                role = OriginGlassSurfaceRole.DIALOG
+            )
+        } else {
+            null
+        }
+        val actionColor = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary
         if (itemsArray.isNotEmpty()) {
             AlertDialogNoPadding(
                 onDismissRequest = {
@@ -202,7 +229,7 @@ fun MultiListPreferenceView(
                 title = {
                     Text(
                         text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.headlineSmall
                     )
                 },
@@ -239,7 +266,7 @@ fun MultiListPreferenceView(
                     ) {
                         Text(
                             text = stringResource(R.string.action_save),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = actionColor,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -256,7 +283,7 @@ fun MultiListPreferenceView(
                     ) {
                         Text(
                             text = stringResource(android.R.string.cancel),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = actionColor,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -267,17 +294,19 @@ fun MultiListPreferenceView(
                 onDismissRequest = {
                     dialogOpenState.value = false
                 },
+                containerColor = dialogSpec?.modalContainerColor ?: AlertDialogDefaults.containerColor,
+                shape = if (isOriginAtmospheric) RoundedCornerShape(26.dp) else AlertDialogDefaults.shape,
                 title = {
                     Text(
                         text = title,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.headlineSmall
                     )
                 },
                 text = {
                     Text(
                         text = noItemsMessage,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isOriginAtmospheric) OriginTheme.colors.onGlassSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 },
@@ -289,7 +318,7 @@ fun MultiListPreferenceView(
                     ) {
                         Text(
                             text = stringResource(R.string.action_close),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = actionColor,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -308,10 +337,22 @@ internal fun Switch(
     icon: Drawable? = null,
     subtext: String? = null,
 ) {
+    val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     ListItem(
         colors = colors,
         headlineContent = {
-            Text(text)
+            Text(
+                text = text,
+                color = if (isOriginAtmospheric) OriginTheme.colors.onGlassPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        },
+        supportingContent = subtext?.let {
+            {
+                Text(
+                    text = it,
+                    color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -347,34 +388,46 @@ fun PackagePreferenceView(
     intent: String,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    card: Boolean = true,
     onValueChanged: (List<String>) -> Unit,
 ) {
     val context = LocalContext.current
     val packages = remember {
         context.packageManager.queryBroadcastReceivers(Intent(intent), PackageManager.GET_RESOLVED_FILTER)
     }
+    val itemsArray = packages
+        .sortedWith { app1, app2 ->
+            Collator.getInstance(context.currentLocale).compare(
+                app1.activityInfo.applicationInfo.loadLabel(context.packageManager),
+                app2.activityInfo.applicationInfo.loadLabel(context.packageManager)
+            )
+        }
+        .map {
+            PreferenceItem(
+                name = it.activityInfo.applicationInfo.loadLabel(context.packageManager).toString(),
+                subname = it.activityInfo.applicationInfo.packageName,
+                value = it.activityInfo.applicationInfo.packageName,
+                icon = it.activityInfo.applicationInfo.loadIcon(context.packageManager)
+            )
+        }.toTypedArray()
 
-    MultiListPreferenceViewWithCard(
-        title = title,
-        selectedKeys = selectedKeys,
-        itemsArray = packages
-            .sortedWith { app1, app2 ->
-                Collator.getInstance(context.currentLocale).compare(
-                    app1.activityInfo.applicationInfo.loadLabel(context.packageManager),
-                    app2.activityInfo.applicationInfo.loadLabel(context.packageManager)
-                )
-            }
-            .map {
-                PreferenceItem(
-                    name = it.activityInfo.applicationInfo.loadLabel(context.packageManager).toString(),
-                    subname = it.activityInfo.applicationInfo.packageName,
-                    value = it.activityInfo.applicationInfo.packageName,
-                    icon = it.activityInfo.applicationInfo.loadIcon(context.packageManager)
-                )
-            }.toTypedArray(),
-        noItemsMessage = stringResource(R.string.settings_modules_broadcast_send_data_summary_empty),
-        isFirst = isFirst,
-        isLast = isLast,
-        onValueChanged = onValueChanged
-    )
+    if (card) {
+        MultiListPreferenceViewWithCard(
+            title = title,
+            selectedKeys = selectedKeys,
+            itemsArray = itemsArray,
+            noItemsMessage = stringResource(R.string.settings_modules_broadcast_send_data_summary_empty),
+            isFirst = isFirst,
+            isLast = isLast,
+            onValueChanged = onValueChanged
+        )
+    } else {
+        MultiListPreferenceView(
+            title = title,
+            selectedKeys = selectedKeys,
+            itemsArray = itemsArray,
+            noItemsMessage = stringResource(R.string.settings_modules_broadcast_send_data_summary_empty),
+            onValueChanged = onValueChanged
+        )
+    }
 }

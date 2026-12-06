@@ -148,15 +148,15 @@ object OriginGlassSpecs {
                 OriginGlassSpec(
                     style = OriginGlassStyle.LIQUID_GLASS,
                     blurRadiusDp = 9f,
-                    refractionHeightDp = 22f,
-                    refractionAmountDp = 42f,
+                    refractionHeightDp = 10f,
+                    refractionAmountDp = 22f,
                     chromaticAberration = true,
                     vibrancyEnabled = true,
                     frostBrightness = 0.02f,
                     frostContrast = 1.04f,
                     frostSaturation = 1.35f,
-                    highlightWidthDp = 0.85f,
-                    highlightAlpha = (0.76f + pressBoost * 2f).coerceIn(0f, 1f),
+                    highlightWidthDp = 0.65f,
+                    highlightAlpha = (0.36f + pressBoost * 1.25f).coerceIn(0f, 1f),
                     usesDynamicAngleHighlight = true,
                     hasFrostedVeil = false,
                     surfaceTintColor = clearGlassTint,
@@ -170,10 +170,10 @@ object OriginGlassSpecs {
                     } else {
                         colors.glassSurfacePrimary.copy(alpha = 0.72f)
                     },
-                    borderWidthDp = 0.9f,
-                    borderTopColor = Color(0x88FFFFFF),
-                    borderMidColor = accentTint.copy(alpha = 0.34f),
-                    borderBottomColor = Color(0x28FFFFFF),
+                    borderWidthDp = 0.65f,
+                    borderTopColor = Color(0x46FFFFFF),
+                    borderMidColor = accentTint.copy(alpha = 0.24f),
+                    borderBottomColor = Color(0x16FFFFFF),
                     modalContainerColor = lerp(colors.skyTop, Color(0xFF0E1B34), 0.35f).copy(alpha = 0.92f)
                 )
             }
@@ -182,15 +182,15 @@ object OriginGlassSpecs {
                 OriginGlassSpec(
                     style = OriginGlassStyle.LIQUID_GLASS,
                     blurRadiusDp = 10f,
-                    refractionHeightDp = 24f,
-                    refractionAmountDp = 46f,
+                    refractionHeightDp = 12f,
+                    refractionAmountDp = 26f,
                     chromaticAberration = true,
                     vibrancyEnabled = true,
                     frostBrightness = 0.04f,
                     frostContrast = 1.05f,
                     frostSaturation = 1.40f,
-                    highlightWidthDp = 0.95f,
-                    highlightAlpha = (0.84f + pressBoost * 1.5f).coerceIn(0f, 1f),
+                    highlightWidthDp = 0.70f,
+                    highlightAlpha = (0.40f + pressBoost * 1.25f).coerceIn(0f, 1f),
                     usesDynamicAngleHighlight = true,
                     hasFrostedVeil = false,
                     surfaceTintColor = adaptiveGlassSurface(
@@ -208,10 +208,10 @@ object OriginGlassSpecs {
                     } else {
                         Color(0x16FFFFFF)
                     },
-                    borderWidthDp = 1.0f,
-                    borderTopColor = Color(0x94FFFFFF),
-                    borderMidColor = accentTint.copy(alpha = 0.38f),
-                    borderBottomColor = Color(0x2CFFFFFF),
+                    borderWidthDp = 0.70f,
+                    borderTopColor = Color(0x50FFFFFF),
+                    borderMidColor = accentTint.copy(alpha = 0.28f),
+                    borderBottomColor = Color(0x18FFFFFF),
                     modalContainerColor = lerp(colors.skyTop, Color(0xFF10203E), 0.35f).copy(alpha = 0.93f)
                 )
             }
@@ -220,15 +220,15 @@ object OriginGlassSpecs {
                 OriginGlassSpec(
                     style = OriginGlassStyle.LIQUID_GLASS,
                     blurRadiusDp = 6f,
-                    refractionHeightDp = 14f,
-                    refractionAmountDp = 30f,
+                    refractionHeightDp = 5f,
+                    refractionAmountDp = 12f,
                     chromaticAberration = true,
                     vibrancyEnabled = true,
                     frostBrightness = 0.03f,
                     frostContrast = 1.05f,
                     frostSaturation = 1.38f,
-                    highlightWidthDp = 0.85f,
-                    highlightAlpha = (0.82f + pressBoost * 1.5f).coerceIn(0f, 1f),
+                    highlightWidthDp = 0.55f,
+                    highlightAlpha = if (pressBoost > 0f) 0.42f else 0.28f,
                     usesDynamicAngleHighlight = true,
                     hasFrostedVeil = false,
                     surfaceTintColor = adaptiveGlassSurface(
@@ -246,10 +246,10 @@ object OriginGlassSpecs {
                     } else {
                         Color(0x12FFFFFF)
                     },
-                    borderWidthDp = 0.9f,
-                    borderTopColor = Color(0x88FFFFFF),
-                    borderMidColor = accentTint.copy(alpha = 0.32f),
-                    borderBottomColor = Color(0x24FFFFFF),
+                    borderWidthDp = 0.6f,
+                    borderTopColor = Color(0x36FFFFFF),
+                    borderMidColor = accentTint.copy(alpha = 0.22f),
+                    borderBottomColor = Color(0x16FFFFFF),
                     modalContainerColor = colors.skyMid.copy(alpha = 0.90f)
                 )
             }
@@ -258,15 +258,15 @@ object OriginGlassSpecs {
                 OriginGlassSpec(
                     style = OriginGlassStyle.LIQUID_GLASS,
                     blurRadiusDp = 5f,
-                    refractionHeightDp = 16f,
-                    refractionAmountDp = 34f,
+                    refractionHeightDp = 7f,
+                    refractionAmountDp = 16f,
                     chromaticAberration = true,
                     vibrancyEnabled = true,
                     frostBrightness = 0.04f,
                     frostContrast = 1.06f,
                     frostSaturation = 1.42f,
-                    highlightWidthDp = 0.9f,
-                    highlightAlpha = (0.88f + pressBoost * 1.2f).coerceIn(0f, 1f),
+                    highlightWidthDp = 0.6f,
+                    highlightAlpha = if (pressBoost > 0f) 0.46f else 0.34f,
                     usesDynamicAngleHighlight = true,
                     hasFrostedVeil = false,
                     surfaceTintColor = adaptiveGlassSurface(
@@ -284,10 +284,10 @@ object OriginGlassSpecs {
                     } else {
                         Color(0x16FFFFFF)
                     },
-                    borderWidthDp = 0.95f,
-                    borderTopColor = Color(0x8CFFFFFF),
-                    borderMidColor = accentTint.copy(alpha = 0.30f),
-                    borderBottomColor = Color(0x24FFFFFF),
+                    borderWidthDp = 0.65f,
+                    borderTopColor = Color(0x42FFFFFF),
+                    borderMidColor = accentTint.copy(alpha = 0.22f),
+                    borderBottomColor = Color(0x16FFFFFF),
                     modalContainerColor = colors.skyMid.copy(alpha = 0.90f)
                 )
             }
@@ -297,24 +297,24 @@ object OriginGlassSpecs {
                 OriginGlassSpec(
                     style = OriginGlassStyle.LIQUID_GLASS,
                     blurRadiusDp = 16f,
-                    refractionHeightDp = 22f,
-                    refractionAmountDp = 40f,
+                    refractionHeightDp = 12f,
+                    refractionAmountDp = 24f,
                     chromaticAberration = true,
                     vibrancyEnabled = true,
                     frostBrightness = 0.02f,
                     frostContrast = 1.04f,
                     frostSaturation = 1.3f,
-                    highlightWidthDp = 0.95f,
-                    highlightAlpha = 0.78f,
+                    highlightWidthDp = 0.70f,
+                    highlightAlpha = 0.40f,
                     usesDynamicAngleHighlight = false,
                     hasFrostedVeil = false,
                     surfaceTintColor = base.copy(alpha = 0.78f),
                     fallbackFillTop = lerp(base, Color(0xFF284372), 0.22f).copy(alpha = 0.93f),
                     fallbackFillBottom = base.copy(alpha = 0.95f),
-                    borderWidthDp = 0.95f,
-                    borderTopColor = Color(0x7CFFFFFF),
-                    borderMidColor = accentTint.copy(alpha = 0.28f),
-                    borderBottomColor = Color(0x22FFFFFF),
+                    borderWidthDp = 0.70f,
+                    borderTopColor = Color(0x4CFFFFFF),
+                    borderMidColor = accentTint.copy(alpha = 0.22f),
+                    borderBottomColor = Color(0x16FFFFFF),
                     modalContainerColor = base.copy(alpha = 0.97f)
                 )
             }
@@ -349,8 +349,8 @@ object OriginGlassSpecs {
                     frostBrightness = frostBrightness,
                     frostContrast = frostContrast,
                     frostSaturation = frostSaturation,
-                    highlightWidthDp = 0.8f,
-                    highlightAlpha = 0.48f,
+                    highlightWidthDp = 0.65f,
+                    highlightAlpha = 0.34f,
                     usesDynamicAngleHighlight = false,
                     hasFrostedVeil = true,
                     surfaceTintColor = frostTint,
@@ -364,10 +364,10 @@ object OriginGlassSpecs {
                     } else {
                         lerp(colors.skyTop, Color(0xFF475569), 0.18f).copy(alpha = 0.50f)
                     },
-                    borderWidthDp = 0.85f,
-                    borderTopColor = Color(0x46FFFFFF),
-                    borderMidColor = Color(0x3CFFFFFF),
-                    borderBottomColor = Color(0x36FFFFFF),
+                    borderWidthDp = 0.65f,
+                    borderTopColor = Color(0x38FFFFFF),
+                    borderMidColor = Color(0x28FFFFFF),
+                    borderBottomColor = Color(0x1CFFFFFF),
                     modalContainerColor = lerp(colors.skyMid, Color(0xFF273957), 0.45f).copy(alpha = 0.95f)
                 )
             }
@@ -427,17 +427,17 @@ object OriginGlassSpecs {
                     frostBrightness = frostBrightness,
                     frostContrast = frostContrast,
                     frostSaturation = frostSaturation,
-                    highlightWidthDp = 0.8f,
-                    highlightAlpha = 0.46f,
+                    highlightWidthDp = 0.55f,
+                    highlightAlpha = 0.30f,
                     usesDynamicAngleHighlight = false,
                     hasFrostedVeil = true,
                     surfaceTintColor = frostTint,
                     fallbackFillTop = if (isLightSky) LIGHT_SKY_SCRIM.copy(alpha = 0.64f) else frostTint.copy(alpha = 0.56f),
                     fallbackFillBottom = if (isLightSky) LIGHT_SKY_SCRIM.copy(alpha = 0.72f) else frostTint.copy(alpha = 0.64f),
-                    borderWidthDp = 0.85f,
-                    borderTopColor = Color(0x46FFFFFF),
-                    borderMidColor = Color(0x3EFFFFFF),
-                    borderBottomColor = Color(0x38FFFFFF),
+                    borderWidthDp = 0.60f,
+                    borderTopColor = Color(0x34FFFFFF),
+                    borderMidColor = Color(0x26FFFFFF),
+                    borderBottomColor = Color(0x1AFFFFFF),
                     modalContainerColor = lerp(colors.skyMid, Color(0xFF2B3E5E), 0.45f).copy(alpha = 0.94f)
                 )
             }
@@ -458,17 +458,17 @@ object OriginGlassSpecs {
                     frostBrightness = frostBrightness,
                     frostContrast = frostContrast,
                     frostSaturation = frostSaturation,
-                    highlightWidthDp = 0.8f,
-                    highlightAlpha = 0.48f,
+                    highlightWidthDp = 0.60f,
+                    highlightAlpha = 0.34f,
                     usesDynamicAngleHighlight = false,
                     hasFrostedVeil = true,
                     surfaceTintColor = frostTint,
                     fallbackFillTop = if (isLightSky) LIGHT_SKY_SCRIM.copy(alpha = 0.64f) else frostTint.copy(alpha = 0.58f),
                     fallbackFillBottom = if (isLightSky) LIGHT_SKY_SCRIM.copy(alpha = 0.72f) else frostTint.copy(alpha = 0.66f),
-                    borderWidthDp = 0.85f,
-                    borderTopColor = Color(0x4AFFFFFF),
-                    borderMidColor = Color(0x40FFFFFF),
-                    borderBottomColor = Color(0x3AFFFFFF),
+                    borderWidthDp = 0.65f,
+                    borderTopColor = Color(0x38FFFFFF),
+                    borderMidColor = Color(0x2AFFFFFF),
+                    borderBottomColor = Color(0x1EFFFFFF),
                     modalContainerColor = lerp(colors.skyMid, Color(0xFF2B3E5E), 0.45f).copy(alpha = 0.94f)
                 )
             }
@@ -683,6 +683,7 @@ fun Modifier.originGlassSurface(
     val style = OriginTheme.glassStyle
     val colors = OriginTheme.colors
     val phaseState = LocalOriginLiquidPhase.current
+    val tiltState = LocalOriginTiltOffset.current
     val supportsRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val backdrop = if (supportsRenderEffect) {
         if (useOverlayBackdrop) {
@@ -763,14 +764,14 @@ fun Modifier.originGlassSurface(
                         }
                     }
                 }
-                // Read phaseState.value strictly inside the draw-phase highlight lambda so
-                // animated liquid sheen never triggers recomposition or RenderEffect rebuilds.
-                val liquidHighlight: () -> Highlight = remember(spec, phaseState) {
+                // Read phaseState.value and tiltState.value strictly inside the draw-phase highlight
+                // lambda so animated liquid sheen & tilt never trigger recomposition or RenderEffect rebuilds.
+                val liquidHighlight: () -> Highlight = remember(spec, phaseState, tiltState) {
                     {
                         val dynamicAngle = if (spec.usesDynamicAngleHighlight &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                         ) {
-                            45f + 22f * sin(phaseState.value * 2.0 * PI).toFloat()
+                            45f + 22f * sin(phaseState.value * 2.0 * PI).toFloat() + tiltState.value
                         } else {
                             45f
                         }
@@ -778,9 +779,9 @@ fun Modifier.originGlassSurface(
                             width = spec.highlightWidthDp.dp,
                             alpha = spec.highlightAlpha,
                             style = HighlightStyle.Default(
-                                color = Color.White.copy(alpha = 0.68f),
+                                color = Color.White.copy(alpha = 0.48f),
                                 angle = dynamicAngle,
-                                falloff = 1.4f
+                                falloff = 2.4f
                             )
                         )
                     }

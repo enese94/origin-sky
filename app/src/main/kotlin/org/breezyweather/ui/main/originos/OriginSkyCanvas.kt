@@ -29,7 +29,9 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.Surface
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.ColorUtils
@@ -56,6 +58,15 @@ internal class OriginSkyCanvasState(
 ) {
     var frameTick by mutableLongStateOf(0L)
         private set
+
+    private val _tiltAngleOffsetState = mutableFloatStateOf(0f)
+
+    /**
+     * Smooth gravity roll offset in degrees for glass specular highlights.
+     * Read strictly inside draw/highlight lambdas to avoid recomposition.
+     */
+    val tiltAngleOffsetState: State<Float>
+        get() = _tiltAngleOffsetState
 
     @WeatherKindRule
     private var weatherKind: Int = WeatherView.WEATHER_KIND_NULL
@@ -138,6 +149,9 @@ internal class OriginSkyCanvasState(
         targetRotation3D = 0f
         rot2D = DelayRotateController(0.0)
         rot3D = DelayRotateController(0.0)
+        if (_tiltAngleOffsetState.floatValue != 0f) {
+            _tiltAngleOffsetState.floatValue = 0f
+        }
     }
 
     fun step(frameTimeNs: Long) {
@@ -151,6 +165,11 @@ internal class OriginSkyCanvasState(
 
         rot2D.updateRotation(targetRotation2D.toDouble(), dtMs.toDouble())
         rot3D.updateRotation(targetRotation3D.toDouble(), dtMs.toDouble())
+
+        val nextTiltOffset = (rot2D.rotation.toFloat() * 0.45f).coerceIn(-28f, 28f)
+        if (abs(_tiltAngleOffsetState.floatValue - nextTiltOffset) > 0.01f) {
+            _tiltAngleOffsetState.floatValue = nextTiltOffset
+        }
 
         impl?.updateData(
             canvasSize,

@@ -18,20 +18,25 @@ package org.breezyweather.ui.settings.activities
 
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
 import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
+import com.mikepenz.aboutlibraries.ui.compose.m3.libraryColors
 import org.breezyweather.R
 import org.breezyweather.common.activities.BreezyActivity
 import org.breezyweather.ui.common.widgets.Material3Scaffold
 import org.breezyweather.ui.common.widgets.generateCollapsedScrollBehavior
 import org.breezyweather.ui.common.widgets.insets.FitStatusBarTopAppBar
 import org.breezyweather.ui.theme.originos.OriginSettingsTheme
+import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 
 class DependenciesActivity : BreezyActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,8 +65,15 @@ class DependenciesActivity : BreezyActivity() {
             }
         ) {
             LibrariesContainer(
-                libraries,
-                Modifier.padding(it)
+                libraries = libraries,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .originBottomGestureEdgeFade(),
+                contentPadding = it,
+                colors = LibraryDefaults.libraryColors(
+                    libraryBackgroundColor = Color.Transparent,
+                    libraryContentColor = OriginTheme.colors.onGlassPrimary
+                )
             )
         }
     }

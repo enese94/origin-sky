@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -97,6 +99,7 @@ fun DetailsPrecipitation(
     hourlyList: ImmutableList<Hourly>,
     daily: Daily,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val mappedQuantityValues = remember(hourlyList) {
         buildMap(hourlyList.size) {
@@ -161,8 +164,10 @@ fun DetailsPrecipitation(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = dimensionResource(R.dimen.normal_margin),
-            vertical = dimensionResource(R.dimen.small_margin)
+            start = dimensionResource(R.dimen.normal_margin),
+            top = dimensionResource(R.dimen.small_margin),
+            end = dimensionResource(R.dimen.normal_margin),
+            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
         item {
