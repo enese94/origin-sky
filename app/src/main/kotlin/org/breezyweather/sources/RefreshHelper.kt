@@ -1129,69 +1129,6 @@ class RefreshHelper @Inject constructor(
     }
 
     fun updateWidgetIfNecessary(context: Context, locationList: List<Location>) {
-        if (DayWidgetIMP.isInUse(context)) {
-            DayWidgetIMP.updateWidgetView(
-                context,
-                locationList[0],
-                sourceManager.getPollenIndexSource(
-                    (locationList[0].pollenSource ?: "").ifEmpty { locationList[0].forecastSource }
-                )
-            )
-        }
-        if (WeekWidgetIMP.isInUse(context)) {
-            WeekWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (DayWeekWidgetIMP.isInUse(context)) {
-            DayWeekWidgetIMP.updateWidgetView(
-                context,
-                locationList[0],
-                sourceManager.getPollenIndexSource(
-                    (locationList[0].pollenSource ?: "").ifEmpty { locationList[0].forecastSource }
-                )
-            )
-        }
-        if (ClockDayHorizontalWidgetIMP.isInUse(context)) {
-            ClockDayHorizontalWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (ClockDayVerticalWidgetIMP.isInUse(context)) {
-            ClockDayVerticalWidgetIMP.updateWidgetView(
-                context,
-                locationList[0],
-                sourceManager.getPollenIndexSource(
-                    (locationList[0].pollenSource ?: "").ifEmpty { locationList[0].forecastSource }
-                )
-            )
-        }
-        if (ClockDayWeekWidgetIMP.isInUse(context)) {
-            ClockDayWeekWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (ClockDayDetailsWidgetIMP.isInUse(context)) {
-            ClockDayDetailsWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (TextWidgetIMP.isInUse(context)) {
-            TextWidgetIMP.updateWidgetView(
-                context,
-                locationList[0],
-                sourceManager.getPollenIndexSource(
-                    (locationList[0].pollenSource ?: "").ifEmpty { locationList[0].forecastSource }
-                )
-            )
-        }
-        if (DailyTrendWidgetIMP.isInUse(context)) {
-            DailyTrendWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (HourlyTrendWidgetIMP.isInUse(context)) {
-            HourlyTrendWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (MaterialYouForecastWidgetIMP.isEnabled(context)) {
-            MaterialYouForecastWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (MaterialYouCurrentWidgetIMP.isEnabled(context)) {
-            MaterialYouCurrentWidgetIMP.updateWidgetView(context, locationList[0])
-        }
-        if (MultiCityWidgetIMP.isInUse(context)) {
-            MultiCityWidgetIMP.updateWidgetView(context, locationList)
-        }
         if (OriginSkyWindowWidgetIMP.isEnabled(context)) {
             OriginSkyWindowWidgetIMP.updateWidgetView(context, locationList[0])
         }

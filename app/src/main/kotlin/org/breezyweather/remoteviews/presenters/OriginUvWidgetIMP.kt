@@ -100,14 +100,18 @@ class OriginUvWidgetIMP : AbstractRemoteViewsPresenter() {
             val spfText = resolveOriginUvSpfText(indexValue)
             val glassStyle = SettingsManager.getInstance(context).originGlassStyle
 
-            val compactPillBitmap = OriginWidgetCanvasRenderer.renderCompactUvPillBitmap(
-                fraction = fraction,
-                activeColor = uvColor
-            )
-            val uvBarBitmap = OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
-                fraction = fraction,
-                colors = UV_GRADIENT
-            )
+            val compactPillBitmap by lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.renderCompactUvPillBitmap(
+                    fraction = fraction,
+                    activeColor = uvColor
+                )
+            }
+            val uvBarBitmap by lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
+                    fraction = fraction,
+                    colors = UV_GRADIENT
+                )
+            }
 
             widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(

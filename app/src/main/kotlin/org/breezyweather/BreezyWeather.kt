@@ -61,19 +61,24 @@ class BreezyWeather : Application(), Configuration.Provider {
         lateinit var instance: BreezyWeather
             private set
 
-        fun getProcessName() = try {
-            val file = File("/proc/" + Process.myPid() + "/" + "cmdline")
-            val mBufferedReader = BufferedReader(FileReader(file))
-            val processName = mBufferedReader.readLine().trim {
-                it <= ' '
+        fun getProcessName(): String? {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return Application.getProcessName()
             }
-            mBufferedReader.close()
+            return try {
+                val file = File("/proc/" + Process.myPid() + "/" + "cmdline")
+                val mBufferedReader = BufferedReader(FileReader(file))
+                val processName = mBufferedReader.readLine().trim {
+                    it <= ' '
+                }
+                mBufferedReader.close()
 
-            processName
-        } catch (e: Exception) {
-            e.printStackTrace()
+                processName
+            } catch (e: Exception) {
+                e.printStackTrace()
 
-            null
+                null
+            }
         }
     }
 

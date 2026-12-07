@@ -50,6 +50,7 @@ class PolylineAndHistogramView @JvmOverloads constructor(
         isFilterBitmap = true
     }
     private val mPath = Path()
+    private val mRectF = RectF()
     private val mShaderWrapper: DayNightShaderWrapper
 
     @Size(3)
@@ -276,7 +277,6 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             style = Paint.Style.FILL
             textAlign = Paint.Align.CENTER
             textSize = mPolylineTextSize.toFloat()
-            setShadowLayer(2f, 0f, 1f, mTextShadowColor)
         }
         canvas.drawText(
             mHighPolylineValueStr ?: "",
@@ -288,7 +288,6 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             },
             mPaint
         )
-        mPaint.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
     }
 
     private fun drawLowPolyline(canvas: Canvas) {
@@ -351,7 +350,6 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             style = Paint.Style.FILL
             textAlign = Paint.Align.CENTER
             textSize = mPolylineTextSize.toFloat()
-            setShadowLayer(2f, 0f, 1f, mTextShadowColor)
         }
         canvas.drawText(
             mLowPolylineValueStr ?: "",
@@ -363,7 +361,6 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             },
             mPaint
         )
-        mPaint.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
     }
 
     private fun drawSecondaryHistogram(canvas: Canvas) {
@@ -373,13 +370,14 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             alpha = (255 * SECONDARY_HISTOGRAM_ALPHA).toInt()
             style = Paint.Style.FILL
         }
+        mRectF.set(
+            (measuredWidth / 2.0 - mHistogramWidth).toFloat(),
+            mSecondaryHistogramY.toFloat(),
+            (measuredWidth / 2.0 + mHistogramWidth).toFloat(),
+            (measuredHeight - marginBottom).toFloat()
+        )
         canvas.drawRoundRect(
-            RectF(
-                (measuredWidth / 2.0 - mHistogramWidth).toFloat(),
-                mSecondaryHistogramY.toFloat(),
-                (measuredWidth / 2.0 + mHistogramWidth).toFloat(),
-                (measuredHeight - marginBottom).toFloat()
-            ),
+            mRectF,
             mHistogramWidth.toFloat(),
             mHistogramWidth.toFloat(),
             mPaint
@@ -394,13 +392,14 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             alpha = (255 * mHistogramAlpha).toInt()
             style = Paint.Style.FILL
         }
+        mRectF.set(
+            (measuredWidth / 2.0 - mHistogramWidth).toFloat(),
+            mHistogramY.toFloat(),
+            (measuredWidth / 2.0 + mHistogramWidth).toFloat(),
+            (measuredHeight - marginBottom).toFloat()
+        )
         canvas.drawRoundRect(
-            RectF(
-                (measuredWidth / 2.0 - mHistogramWidth).toFloat(),
-                mHistogramY.toFloat(),
-                (measuredWidth / 2.0 + mHistogramWidth).toFloat(),
-                (measuredHeight - marginBottom).toFloat()
-            ),
+            mRectF,
             mHistogramWidth.toFloat(),
             mHistogramWidth.toFloat(),
             mPaint
@@ -430,7 +429,6 @@ class PolylineAndHistogramView @JvmOverloads constructor(
             style = Paint.Style.FILL
             textAlign = Paint.Align.CENTER
             textSize = mSecondaryHistogramTextSize.toFloat()
-            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }
         val fontMetrics = mPaint.fontMetrics
         val textWidth = mPaint.measureText(text)
@@ -442,8 +440,9 @@ class PolylineAndHistogramView @JvmOverloads constructor(
         val top = bottom - pillHeight
 
         mPaint.color = mLineColors[3]
+        mRectF.set(centerX - pillWidth / 2f, top, centerX + pillWidth / 2f, bottom)
         canvas.drawRoundRect(
-            RectF(centerX - pillWidth / 2f, top, centerX + pillWidth / 2f, bottom),
+            mRectF,
             pillHeight / 2f,
             pillHeight / 2f,
             mPaint

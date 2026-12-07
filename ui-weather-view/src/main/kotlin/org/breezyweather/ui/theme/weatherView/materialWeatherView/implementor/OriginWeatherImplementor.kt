@@ -20,19 +20,21 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.annotation.Size
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
 import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.MaterialWeatherView.WeatherAnimationImplementor
 import java.util.Random
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -151,13 +153,12 @@ class OriginWeatherImplementor(
 
     private val clouds = mutableListOf<CloudLayerItem>()
     private val rainParticles = mutableListOf<RainParticle>()
-    private val rainShaders = mutableListOf<LinearGradient>()
+    private val rainStreakBitmaps = mutableListOf<Bitmap>()
     private var rainHorizonHazePaint: Paint? = null
     private val snowParticles = mutableListOf<SnowParticle>()
     private val hailParticles = mutableListOf<HailParticle>()
     private val windRibbons = mutableListOf<WindRibbon>()
     private val windRibbonPath = Path()
-    private val rainShaderMatrix = Matrix()
     private val tmpRect = RectF()
     private val airMotes = mutableListOf<AirMote>()
 
@@ -434,16 +435,29 @@ class OriginWeatherImplementor(
         val midColor = if (daylight) 0x80E2EEFA.toInt() else 0x7084C5F5
 
         for ((tier, len) in tierBaseLen.withIndex()) {
-            rainShaders += LinearGradient(
-                0f,
-                -len,
-                0f,
-                0f,
-                intArrayOf(Color.TRANSPARENT, midColor, tipColor),
-                floatArrayOf(0f, 0.62f, 1f),
-                Shader.TileMode.CLAMP
-            )
             val (count, strokeW, baseSpeed) = tierSpecs[tier]
+            val bmpW = ceil(strokeW + 2f).toInt().coerceAtLeast(3)
+            val bmpH = ceil(len + strokeW + 2f).toInt().coerceAtLeast(8)
+            val streakBitmap = createBitmap(bmpW, bmpH)
+            val streakCanvas = Canvas(streakBitmap)
+            val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeWidth = strokeW
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    bmpH.toFloat(),
+                    intArrayOf(Color.TRANSPARENT, midColor, tipColor),
+                    floatArrayOf(0f, 0.62f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            val cx = bmpW * 0.5f
+            val pad = strokeW * 0.5f
+            streakCanvas.drawLine(cx, pad, cx, bmpH - pad, streakPaint)
+            rainStreakBitmaps += streakBitmap
             val minA = when (tier) {
                 0 -> 24
                 1 -> 50
@@ -719,26 +733,21 @@ class OriginWeatherImplementor(
             canvas.drawRect(0f, viewH * 0.30f, viewW.toFloat(), viewH * 0.64f, haze)
         }
 
-        if (rainParticles.isNotEmpty()) {
+        if (rainParticles.isNotEmpty() && rainStreakBitmaps.isNotEmpty()) {
             val slantAngle = RAIN_SLANT_DEG + (rotation2D * 0.14f).coerceIn(-6f, 6f)
-            val slantRad = slantAngle * PI.toFloat() / 180f
-            val dirX = sin(slantRad)
-            val dirY = -cos(slantRad)
-            for (drop in rainParticles) {
-                val shader = rainShaders[drop.tier]
-                rainShaderMatrix.setRotate(slantAngle)
-                rainShaderMatrix.postTranslate(drop.x, drop.y)
-                shader.setLocalMatrix(rainShaderMatrix)
-                rainPaint.shader = shader
-                rainPaint.strokeWidth = drop.widthPx
-                rainPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
-                canvas.drawLine(
-                    drop.x + dirX * drop.len,
-                    drop.y + dirY * drop.len,
-                    drop.x,
-                    drop.y,
-                    rainPaint
-                )
+            canvas.withRotation(slantAngle, viewW * 0.5f, viewH * 0.5f) {
+                for (drop in rainParticles) {
+                    val streakBmp = rainStreakBitmaps[drop.tier]
+                    val halfW = (drop.widthPx + 2f) * 0.5f
+                    bitmapPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
+                    tmpRect.set(
+                        drop.x - halfW,
+                        drop.y - drop.len,
+                        drop.x + halfW,
+                        drop.y
+                    )
+                    drawBitmap(streakBmp, null, tmpRect, bitmapPaint)
+                }
             }
         }
 

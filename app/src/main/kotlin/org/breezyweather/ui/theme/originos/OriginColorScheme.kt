@@ -49,15 +49,17 @@ data class OriginColorScheme(
     val glassDivider: Color,
     val isLightSky: Boolean,
 ) {
-    val glassBorderBrush: Brush
-        get() = Brush.verticalGradient(
+    val glassBorderBrush: Brush by lazy(LazyThreadSafetyMode.NONE) {
+        Brush.verticalGradient(
             colors = listOf(glassBorderSpecular, glassBorderSpecularBottom)
         )
+    }
 
-    val skyBackdropBrush: Brush
-        get() = Brush.verticalGradient(
+    val skyBackdropBrush: Brush by lazy(LazyThreadSafetyMode.NONE) {
+        Brush.verticalGradient(
             colors = listOf(skyTop, skyMid, skyBottom)
         )
+    }
 }
 
 object OriginColorTokens {

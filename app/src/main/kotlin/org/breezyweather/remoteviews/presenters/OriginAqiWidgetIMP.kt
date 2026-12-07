@@ -98,13 +98,17 @@ class OriginAqiWidgetIMP : AbstractRemoteViewsPresenter() {
             val chipLine = listOfNotNull(pm25, pm10, o3).joinToString("  ·  ").ifEmpty { nullText }
             val glassStyle = SettingsManager.getInstance(context).originGlassStyle
 
-            val bellCurveBitmap = OriginWidgetCanvasRenderer.renderPm25BellCurveBitmap(
-                peakFraction = (0.40f + fraction * 0.25f)
-            )
-            val aqiBarBitmap = OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
-                fraction = fraction,
-                colors = AQI_GRADIENT
-            )
+            val bellCurveBitmap by lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.renderPm25BellCurveBitmap(
+                    peakFraction = (0.40f + fraction * 0.25f)
+                )
+            }
+            val aqiBarBitmap by lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.renderChromaticBarBitmap(
+                    fraction = fraction,
+                    colors = AQI_GRADIENT
+                )
+            }
 
             widgetIds.forEach { widgetId ->
                 val views = OriginWidgetCanvasRenderer.initializeOriginRemoteViews(

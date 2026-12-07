@@ -69,38 +69,46 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
             val current = weather?.current
             val isDaylight = location?.isDaylight ?: true
             val scheme = OriginColorTokens.fromWeather(current?.weatherCode, isDaylight, isDark)
-            val heroIcon = OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
-                provider = provider,
-                code = current?.weatherCode,
-                isDaylight = isDaylight,
-                sizePx = 112
-            )
-            val hourlyIcons = OriginWidgetCanvasRenderer.preRenderHourlySlotIcons(
-                provider = provider,
-                location = location,
-                count = 5
-            )
-            val curD = current?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
-            val minD = weather?.today?.night?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
-            val maxD = weather?.today?.day?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
-            val thermalFraction = if (curD != null && minD != null && maxD != null && maxD > minD) {
-                ((curD - minD) / (maxD - minD)).coerceIn(0.05f, 0.95f)
-            } else {
-                0.42f
+            val heroIcon = lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.renderWeatherIconBitmap(
+                    provider = provider,
+                    code = current?.weatherCode,
+                    isDaylight = isDaylight,
+                    sizePx = 112
+                )
             }
-            val minC = weather?.today?.night?.temperature?.temperature?.inCelsius ?: 8.0
-            val maxC = weather?.today?.day?.temperature?.temperature?.inCelsius ?: 24.0
-            val thermalDotBarBitmap = OriginWidgetCanvasRenderer.renderOriginThermalDotBarBitmap(
-                fraction = thermalFraction,
-                minC = minC,
-                maxC = maxC
-            )
-            val curveValues = weather?.nextHourlyForecast?.take(5).orEmpty()
-                .mapNotNull { it.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat() }
-            val curveBitmap = if (curveValues.size >= 2) {
-                OriginWidgetCanvasRenderer.renderOriginSkyCurveBitmap(values = curveValues)
-            } else {
-                null
+            val hourlyIcons = lazy(LazyThreadSafetyMode.NONE) {
+                OriginWidgetCanvasRenderer.preRenderHourlySlotIcons(
+                    provider = provider,
+                    location = location,
+                    count = 5
+                )
+            }
+            val thermalDotBarBitmap = lazy(LazyThreadSafetyMode.NONE) {
+                val curD = current?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
+                val minD = weather?.today?.night?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
+                val maxD = weather?.today?.day?.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat()
+                val thermalFraction = if (curD != null && minD != null && maxD != null && maxD > minD) {
+                    ((curD - minD) / (maxD - minD)).coerceIn(0.05f, 0.95f)
+                } else {
+                    0.42f
+                }
+                val minC = weather?.today?.night?.temperature?.temperature?.inCelsius ?: 8.0
+                val maxC = weather?.today?.day?.temperature?.temperature?.inCelsius ?: 24.0
+                OriginWidgetCanvasRenderer.renderOriginThermalDotBarBitmap(
+                    fraction = thermalFraction,
+                    minC = minC,
+                    maxC = maxC
+                )
+            }
+            val curveBitmap = lazy(LazyThreadSafetyMode.NONE) {
+                val curveValues = weather?.nextHourlyForecast?.take(5).orEmpty()
+                    .mapNotNull { it.temperature?.temperature?.toDouble(temperatureUnit)?.toFloat() }
+                if (curveValues.size >= 2) {
+                    OriginWidgetCanvasRenderer.renderOriginSkyCurveBitmap(values = curveValues)
+                } else {
+                    null
+                }
             }
 
             widgetIds.forEach { widgetId ->
@@ -139,10 +147,10 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
             scheme: org.breezyweather.ui.theme.originos.OriginColorScheme,
             glassStyle: org.breezyweather.common.options.appearance.OriginGlassStyle,
             isDark: Boolean,
-            heroIcon: Bitmap?,
-            hourlyIcons: List<Bitmap?>,
-            thermalDotBarBitmap: Bitmap,
-            curveBitmap: Bitmap?,
+            heroIcon: Lazy<Bitmap?>,
+            hourlyIcons: Lazy<List<Bitmap?>>,
+            thermalDotBarBitmap: Lazy<Bitmap>,
+            curveBitmap: Lazy<Bitmap?>,
             dpW: Float,
             dpH: Float,
             sizeCount: Int,
@@ -200,12 +208,12 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
 
                 when (layoutId) {
                     R.layout.widget_origin_sky_1x1 -> {
-                        heroIcon?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
+                        heroIcon.value?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
                         setTextViewText(R.id.widget_origin_hl, compactRange.ifEmpty { condText })
                     }
 
                     R.layout.widget_origin_sky_4x1 -> {
-                        heroIcon?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
+                        heroIcon.value?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
                         OriginWidgetCanvasRenderer.bindHourlySlots(
                             views = this,
                             context = context,
@@ -230,16 +238,16 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
                                 R.id.origin_h3_temp,
                                 R.id.origin_h4_temp
                             ),
-                            preRenderedIcons = hourlyIcons
+                            preRenderedIcons = hourlyIcons.value
                         )
                     }
 
                     R.layout.widget_origin_sky_2x2 -> {
-                        heroIcon?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
+                        heroIcon.value?.let { setImageViewBitmap(R.id.widget_origin_icon, it) }
                         setTextViewText(R.id.widget_origin_cond, condText)
                         setTextViewText(R.id.origin_min_temp, todayLo)
                         setTextViewText(R.id.origin_max_temp, todayHi)
-                        setImageViewBitmap(R.id.widget_origin_thermal_bar, thermalDotBarBitmap)
+                        setImageViewBitmap(R.id.widget_origin_thermal_bar, thermalDotBarBitmap.value)
                     }
 
                     R.layout.widget_origin_sky_4x2 -> {
@@ -274,9 +282,9 @@ class OriginSkyWindowWidgetIMP : AbstractRemoteViewsPresenter() {
                             ),
                             tempIds = intArrayOf(),
                             firstSlotNow = true,
-                            preRenderedIcons = hourlyIcons
+                            preRenderedIcons = hourlyIcons.value
                         )
-                        curveBitmap?.let { setImageViewBitmap(R.id.widget_origin_curve, it) }
+                        curveBitmap.value?.let { setImageViewBitmap(R.id.widget_origin_curve, it) }
                     }
                 }
 

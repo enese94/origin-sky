@@ -31,7 +31,6 @@ configure<ApplicationExtension> {
         buildConfigField("String", "COMMIT_SHA", "\"${getGitSha()}\"")
         buildConfigField("boolean", "IS_BREEZY", "${Config.isBreezy}")
 
-        multiDexEnabled = true
         ndk {
             abiFilters += supportedAbi
         }
@@ -472,6 +471,7 @@ dependencies {
     implementation(libs.appcompat)
     implementation(libs.material)
     implementation(libs.core.splashscreen)
+    implementation(libs.profileinstaller)
 
     implementation(libs.cardview)
 

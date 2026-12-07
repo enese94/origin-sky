@@ -37,6 +37,7 @@ material = "1.14.0"
 mockk = "1.14.12"
 navigation-compose = "2.10.2"
 okhttp = "5.5.1"
+profileinstaller = "1.4.1"
 recyclerview = "1.4.0"
 restrictionBypass = "86d4e2959ed4c439d02ebf3bcc5a6a5d3296d408"
 retrofit = "3.0.0"
@@ -119,6 +120,7 @@ navigation-compose = { group = "androidx.navigation", name = "navigation-compose
 okhttp-core = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 okhttp-tls = { group = "com.squareup.okhttp3", name = "okhttp-tls", version.ref = "okhttp" }
+profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 restrictionBypass = { group = "com.github.breezy-weather", name = "RestrictionBypass", version.ref = "restrictionBypass" }
 retrofit-adapter-rxjava3 = { group = "com.squareup.retrofit2", name = "adapter-rxjava3", version.ref = "retrofit" }

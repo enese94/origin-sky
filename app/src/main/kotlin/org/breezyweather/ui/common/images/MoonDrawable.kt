@@ -20,11 +20,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import android.graphics.Xfermode
 import android.graphics.drawable.Drawable
 import androidx.annotation.ColorInt
 import kotlin.math.min
@@ -34,11 +32,12 @@ class MoonDrawable : Drawable() {
     private val mPaint = Paint().apply {
         isAntiAlias = true
     }
-    private val mClearXfermode: Xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    private val mCrescentPath = Path()
+    private val mCutoutPath = Path()
 
     @ColorInt
     private val mCoreColor: Int = Color.rgb(171, 202, 247)
-    private var mAlpha: Float = 1f
+    private var mAlpha: Int = 255
     private var mBounds: Rect
     private var mCoreRadius = 0f
     private var mCoreCenterX = 0f
@@ -60,6 +59,11 @@ class MoonDrawable : Drawable() {
         mShaderRadius = mCoreRadius * 0.9050f
         mShaderCenterX = mCoreCenterX + mCoreRadius * 0.5914f
         mShaderCenterY = mCoreCenterY - mCoreRadius * 0.5932f
+        mCrescentPath.reset()
+        mCrescentPath.addCircle(mCoreCenterX, mCoreCenterY, mCoreRadius, Path.Direction.CW)
+        mCutoutPath.reset()
+        mCutoutPath.addCircle(mShaderCenterX, mShaderCenterY, mShaderRadius, Path.Direction.CW)
+        mCrescentPath.op(mCutoutPath, Path.Op.DIFFERENCE)
     }
 
     override fun onBoundsChange(bounds: Rect) {
@@ -68,24 +72,13 @@ class MoonDrawable : Drawable() {
     }
 
     override fun draw(canvas: Canvas) {
-        mPaint.alpha = (mAlpha * 255).toInt()
-        val layerId = canvas.saveLayer(
-            mBounds.left.toFloat(),
-            mBounds.top.toFloat(),
-            mBounds.right.toFloat(),
-            mBounds.bottom.toFloat(),
-            null
-        )
         mPaint.color = mCoreColor
-        canvas.drawCircle(mCoreCenterX, mCoreCenterY, mCoreRadius, mPaint)
-        mPaint.xfermode = mClearXfermode
-        canvas.drawCircle(mShaderCenterX, mShaderCenterY, mShaderRadius, mPaint)
-        mPaint.xfermode = null
-        canvas.restoreToCount(layerId)
+        mPaint.alpha = mAlpha
+        canvas.drawPath(mCrescentPath, mPaint)
     }
 
     override fun setAlpha(alpha: Int) {
-        mAlpha = alpha.toFloat()
+        mAlpha = alpha.coerceIn(0, 255)
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {

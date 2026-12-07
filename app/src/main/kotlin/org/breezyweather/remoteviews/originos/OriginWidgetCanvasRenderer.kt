@@ -76,6 +76,31 @@ object OriginWidgetCanvasRenderer {
     val SLATE_50: Int = 0xFFF8FAFC.toInt()
     val SLATE_BORDER_HALO: Int = 0x660F172A
 
+    private data class AtmosphericBackdropKey(
+        val pxW: Int,
+        val pxH: Int,
+        val skyTop: Int,
+        val skyMid: Int,
+        val skyBottom: Int,
+        val accentPrimary: Int,
+        val isLightSky: Boolean,
+        val weatherCode: WeatherCode?,
+        val isDaylight: Boolean,
+        val glassStyle: OriginGlassStyle,
+    )
+
+    private data class DarkTelemetryBackdropKey(
+        val pxW: Int,
+        val pxH: Int,
+        val accentTint: Int,
+        val glassStyle: OriginGlassStyle,
+    )
+
+    private val backdropCacheLock = Any()
+    private val backdropCache = object : LinkedHashMap<Any, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Bitmap>?): Boolean = size > 12
+    }
+
     fun initializeOriginRemoteViews(
         appWidgetManager: AppWidgetManager,
         widgetId: Int,
@@ -97,6 +122,9 @@ object OriginWidgetCanvasRenderer {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || parcelableSizes.isNullOrEmpty()) {
             val landscapeSize = extractSizeDp(options, portrait = false, defaultWidthDp, defaultHeightDp)
             val portraitSize = extractSizeDp(options, portrait = true, defaultWidthDp, defaultHeightDp)
+            if (landscapeSize == portraitSize) {
+                return build(landscapeSize.first, landscapeSize.second, 1)
+            }
             return RemoteViews(
                 build(landscapeSize.first, landscapeSize.second, 2),
                 build(portraitSize.first, portraitSize.second, 2)
@@ -173,13 +201,13 @@ object OriginWidgetCanvasRenderer {
         }
     }
 
-    private fun createBackdropBitmap(
+    private fun computeBackdropDimensions(
         dpWidth: Float,
         dpHeight: Float,
         minHeightDp: Float,
         minPxH: Int,
         sizeCount: Int,
-    ): Triple<Bitmap, Float, Float> {
+    ): Pair<Pair<Int, Int>, Pair<Float, Float>> {
         val safeDpW = dpWidth.coerceAtLeast(60f)
         val safeDpH = dpHeight.coerceAtLeast(minHeightDp)
         val maxSidePx = if (sizeCount > 2) 300f else 380f
@@ -187,7 +215,7 @@ object OriginWidgetCanvasRenderer {
 
         val pxW = (safeDpW * scale).roundToInt().coerceAtLeast(80)
         val pxH = (safeDpH * scale).roundToInt().coerceAtLeast(minPxH)
-        return Triple(createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888), safeDpW, safeDpH)
+        return (pxW to pxH) to (safeDpW to safeDpH)
     }
 
     /**
@@ -224,15 +252,31 @@ object OriginWidgetCanvasRenderer {
         isDaylight: Boolean,
         glassStyle: OriginGlassStyle = OriginGlassStyle.LIQUID_GLASS,
     ): Bitmap {
-        val (bitmap, safeDpW, safeDpH) = createBackdropBitmap(
+        val (pxSize, dpSize) = computeBackdropDimensions(
             dpWidth = dpWidth,
             dpHeight = dpHeight,
             minHeightDp = 60f,
             minPxH = 80,
             sizeCount = sizeCount
         )
-        val pxW = bitmap.width
-        val pxH = bitmap.height
+        val (pxW, pxH) = pxSize
+        val (safeDpW, safeDpH) = dpSize
+        val cacheKey = AtmosphericBackdropKey(
+            pxW = pxW,
+            pxH = pxH,
+            skyTop = scheme.skyTop.toArgb(),
+            skyMid = scheme.skyMid.toArgb(),
+            skyBottom = scheme.skyBottom.toArgb(),
+            accentPrimary = scheme.accentPrimary.toArgb(),
+            isLightSky = scheme.isLightSky,
+            weatherCode = weatherCode,
+            isDaylight = isDaylight,
+            glassStyle = glassStyle
+        )
+        synchronized(backdropCacheLock) {
+            backdropCache[cacheKey]?.let { if (!it.isRecycled) return it }
+        }
+        val bitmap = createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         canvas.withScale(pxW / safeDpW, pxH / safeDpH) {
@@ -306,6 +350,9 @@ object OriginWidgetCanvasRenderer {
             )
             applyPreSWidgetCornerMask(this, safeDpW, safeDpH)
         }
+        synchronized(backdropCacheLock) {
+            backdropCache[cacheKey] = bitmap
+        }
         return bitmap
     }
 
@@ -320,15 +367,25 @@ object OriginWidgetCanvasRenderer {
         accentTint: Int = 0xFF334155.toInt(),
         glassStyle: OriginGlassStyle = OriginGlassStyle.LIQUID_GLASS,
     ): Bitmap {
-        val (bitmap, safeDpW, safeDpH) = createBackdropBitmap(
+        val (pxSize, dpSize) = computeBackdropDimensions(
             dpWidth = dpWidth,
             dpHeight = dpHeight,
             minHeightDp = 48f,
             minPxH = 64,
             sizeCount = sizeCount
         )
-        val pxW = bitmap.width
-        val pxH = bitmap.height
+        val (pxW, pxH) = pxSize
+        val (safeDpW, safeDpH) = dpSize
+        val cacheKey = DarkTelemetryBackdropKey(
+            pxW = pxW,
+            pxH = pxH,
+            accentTint = accentTint,
+            glassStyle = glassStyle
+        )
+        synchronized(backdropCacheLock) {
+            backdropCache[cacheKey]?.let { if (!it.isRecycled) return it }
+        }
+        val bitmap = createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         canvas.withScale(pxW / safeDpW, pxH / safeDpH) {
@@ -374,6 +431,9 @@ object OriginWidgetCanvasRenderer {
                 isDarkSurface = true
             )
             applyPreSWidgetCornerMask(this, safeDpW, safeDpH)
+        }
+        synchronized(backdropCacheLock) {
+            backdropCache[cacheKey] = bitmap
         }
         return bitmap
     }
