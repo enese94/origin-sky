@@ -58,18 +58,22 @@ class CurrentLocationStore @Inject constructor(
         longitude: Float,
         latitude: Float,
     ) {
-        lastKnownLongitude = longitude
-        lastKnownLatitude = latitude
-        lastSuccessfulRefresh = Date().time
+        config.edit()
+            .putFloat(KEY_LAST_KNOWN_LONGITUDE, longitude)
+            .putFloat(KEY_LAST_KNOWN_LATITUDE, latitude)
+            .putLong(KEY_LAST_SUCCESSFUL_REFRESH, Date().time)
+            .apply()
     }
 
     /**
      * Call this when you no longer have any need for current location
      */
     fun clearCurrentLocation() {
-        lastKnownLongitude = 0f
-        lastKnownLatitude = 0f
-        lastSuccessfulRefresh = 0
+        config.edit()
+            .putFloat(KEY_LAST_KNOWN_LONGITUDE, 0f)
+            .putFloat(KEY_LAST_KNOWN_LATITUDE, 0f)
+            .putLong(KEY_LAST_SUCCESSFUL_REFRESH, 0)
+            .apply()
     }
 
     companion object {

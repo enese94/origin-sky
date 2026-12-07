@@ -58,4 +58,14 @@ class LocationTest {
         assertTrue(lisbon.isUsable)
         assertFalse(lisbon.isTimeZoneInvalid)
     }
+
+    @Test
+    fun `hasValidCountryCode validates two-letter ISO codes`() {
+        assertTrue(Location(countryCode = "PT").hasValidCountryCode)
+        assertTrue(Location(countryCode = "us").hasValidCountryCode)
+        assertFalse(Location(countryCode = null).hasValidCountryCode)
+        assertFalse(Location(countryCode = "").hasValidCountryCode)
+        assertFalse(Location(countryCode = "PRT").hasValidCountryCode)
+        assertFalse(Location(countryCode = "12").hasValidCountryCode)
+    }
 }

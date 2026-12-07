@@ -22,8 +22,10 @@ import com.google.maps.android.data.geojson.GeoJsonPolygon
 import com.google.maps.android.model.LatLng
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import retrofit2.HttpException
 import org.breezyweather.R
 import org.breezyweather.common.exceptions.InvalidLocationException
 import org.breezyweather.common.exceptions.WeatherException
@@ -71,6 +73,53 @@ class VedurIsService @Inject constructor(
         weatherAttribution to "https://gottvedur.is/"
     )
 
+    @Volatile
+    private var cachedBuildId: String? = null
+    private val buildIdLock = Any()
+
+    private fun getBuildId(forceRefresh: Boolean = false): String? {
+        if (!forceRefresh) {
+            cachedBuildId?.let { return it }
+        }
+        synchronized(buildIdLock) {
+            if (!forceRefresh) {
+                cachedBuildId?.let { return it }
+            }
+            val request = Request.Builder().url(VEDUR_IS_BASE_URL).build()
+            val fetched = okHttpClient.newCall(request).execute().use { call ->
+                if (call.isSuccessful) {
+                    val body = call.body.string()
+                    BUILD_ID_REGEX.find(body)?.groupValues?.getOrNull(1)
+                } else {
+                    null
+                }
+            }
+            if (fetched != null) {
+                cachedBuildId = fetched
+            } else if (forceRefresh) {
+                cachedBuildId = null
+            }
+            return fetched
+        }
+    }
+
+    private fun <T : Any> fetchWithBuildId(
+        initialBuildId: String,
+        call: (String) -> Observable<T>,
+    ): Observable<T> {
+        return call(initialBuildId).onErrorResumeNext { error: Throwable ->
+            if (error is HttpException && error.code() == 404) {
+                Observable.fromCallable {
+                    getBuildId(forceRefresh = true) ?: throw WeatherException()
+                }.subscribeOn(Schedulers.io()).flatMap { refreshedBuildId ->
+                    call(refreshedBuildId)
+                }
+            } else {
+                Observable.error(error)
+            }
+        }
+    }
+
     override fun requestWeather(
         context: Context,
         location: Location,
@@ -84,61 +133,55 @@ class VedurIsService @Inject constructor(
         }
         val failedFeatures = mutableMapOf<SourceFeature, Throwable>()
 
-        val request = Request.Builder().url(VEDUR_IS_BASE_URL).build()
-        val buildId = okHttpClient.newCall(request).execute().use { call ->
-            if (call.isSuccessful) {
-                val body = call.body.string()
-                val regex = Regex(""""buildId":"([0-9a-f]+)"""")
-                regex.find(body)?.groupValues[1].toString()
+        return Observable.fromCallable {
+            getBuildId() ?: throw WeatherException()
+        }.subscribeOn(Schedulers.io()).flatMap { buildId ->
+            val forecast = if (SourceFeature.FORECAST in requestedFeatures) {
+                fetchWithBuildId(buildId) { id ->
+                    mApi.getForecast(id, forecastStationId)
+                }.onErrorResumeNext {
+                    failedFeatures[SourceFeature.FORECAST] = it
+                    Observable.just(VedurIsResult())
+                }
             } else {
-                null
-            }
-        }
-        if (buildId == null) {
-            return Observable.error(WeatherException())
-        }
-
-        val forecast = if (SourceFeature.FORECAST in requestedFeatures) {
-            mApi.getForecast(buildId, forecastStationId).onErrorResumeNext {
-                failedFeatures[SourceFeature.FORECAST] = it
                 Observable.just(VedurIsResult())
             }
-        } else {
-            Observable.just(VedurIsResult())
-        }
 
-        val current = if (SourceFeature.CURRENT in requestedFeatures && !currentStationId.isNullOrEmpty()) {
-            mApi.getCurrent(buildId, currentStationId).onErrorResumeNext {
-                failedFeatures[SourceFeature.CURRENT] = it
+            val current = if (SourceFeature.CURRENT in requestedFeatures && !currentStationId.isNullOrEmpty()) {
+                fetchWithBuildId(buildId) { id ->
+                    mApi.getCurrent(id, currentStationId)
+                }.onErrorResumeNext {
+                    failedFeatures[SourceFeature.CURRENT] = it
+                    Observable.just(VedurIsResult())
+                }
+            } else {
                 Observable.just(VedurIsResult())
             }
-        } else {
-            Observable.just(VedurIsResult())
-        }
 
-        val alert = if (SourceFeature.ALERT in requestedFeatures) {
-            mApi.getAlerts(
-                if (context.currentLocale.code.startsWith("is")) "is" else "en"
-            ).onErrorResumeNext {
-                failedFeatures[SourceFeature.ALERT] = it
+            val alert = if (SourceFeature.ALERT in requestedFeatures) {
+                mApi.getAlerts(
+                    if (context.currentLocale.code.startsWith("is")) "is" else "en"
+                ).onErrorResumeNext {
+                    failedFeatures[SourceFeature.ALERT] = it
+                    Observable.just(VedurIsAlertResult())
+                }
+            } else {
                 Observable.just(VedurIsAlertResult())
             }
-        } else {
-            Observable.just(VedurIsAlertResult())
-        }
 
-        return Observable.zip(forecast, current, alert) {
-                forecastResult: VedurIsResult,
-                currentResult: VedurIsResult,
-                alertResult: VedurIsAlertResult,
-            ->
-            WeatherWrapper(
-                dailyForecast = getDailyForecast(forecastResult.pageProps?.stationForecast),
-                hourlyForecast = getHourlyForecast(context, forecastResult.pageProps?.stationForecast),
-                current = getCurrent(context, currentResult.pageProps?.latestObservation),
-                alertList = getAlertList(context, location, alertResult),
-                failedFeatures = failedFeatures
-            )
+            Observable.zip(forecast, current, alert) {
+                    forecastResult: VedurIsResult,
+                    currentResult: VedurIsResult,
+                    alertResult: VedurIsAlertResult,
+                ->
+                WeatherWrapper(
+                    dailyForecast = getDailyForecast(forecastResult.pageProps?.stationForecast),
+                    hourlyForecast = getHourlyForecast(context, forecastResult.pageProps?.stationForecast),
+                    current = getCurrent(context, currentResult.pageProps?.latestObservation),
+                    alertList = getAlertList(context, location, alertResult),
+                    failedFeatures = failedFeatures
+                )
+            }
         }
     }
 
@@ -504,5 +547,6 @@ class VedurIsService @Inject constructor(
         private const val EARTH_POLAR_RADIUS = 6356752
         private const val EARTH_EQUATORIAL_RADIUS = 6378137
         private const val DISTANCE_LIMIT = 60000.0
+        private val BUILD_ID_REGEX = Regex(""""buildId":"([0-9a-f]+)"""")
     }
 }

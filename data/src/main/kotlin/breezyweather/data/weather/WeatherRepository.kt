@@ -17,6 +17,7 @@
 
 package breezyweather.data.weather
 
+import breezyweather.data.Database
 import breezyweather.data.DatabaseHandler
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Alert
@@ -40,34 +41,91 @@ class WeatherRepository(
         withAlerts: Boolean = true,
         withNormals: Boolean = true,
     ): Weather? {
-        val weather = handler.awaitOneOrNull {
-            weathersQueries.getWeatherByLocationId(locationFormattedId, WeatherMapper::mapWeather)
+        return handler.await(inTransaction = true) {
+            hydrateWeather(
+                locationFormattedId = locationFormattedId,
+                withDaily = withDaily,
+                withHourly = withHourly,
+                withMinutely = withMinutely,
+                withAlerts = withAlerts,
+                withNormals = withNormals
+            )
         }
+    }
 
-        return if (withDaily || withHourly || withMinutely || withAlerts) {
-            weather?.copy(
+    suspend fun getWeathersByLocationIds(
+        locationFormattedIds: List<String>,
+        withDaily: Boolean = true,
+        withHourly: Boolean = true,
+        withMinutely: Boolean = true,
+        withAlerts: Boolean = true,
+        withNormals: Boolean = true,
+    ): Map<String, Weather> {
+        if (locationFormattedIds.isEmpty()) return emptyMap()
+        return handler.await(inTransaction = true) {
+            buildMap {
+                locationFormattedIds.distinct().forEach { id ->
+                    hydrateWeather(
+                        locationFormattedId = id,
+                        withDaily = withDaily,
+                        withHourly = withHourly,
+                        withMinutely = withMinutely,
+                        withAlerts = withAlerts,
+                        withNormals = withNormals
+                    )?.let { put(id, it) }
+                }
+            }
+        }
+    }
+
+    private fun Database.hydrateWeather(
+        locationFormattedId: String,
+        withDaily: Boolean,
+        withHourly: Boolean,
+        withMinutely: Boolean,
+        withAlerts: Boolean,
+        withNormals: Boolean,
+    ): Weather? {
+        val weather = weathersQueries
+            .getWeatherByLocationId(locationFormattedId, WeatherMapper::mapWeather)
+            .executeAsOneOrNull()
+            ?: return null
+
+        return if (withDaily || withHourly || withMinutely || withAlerts || withNormals) {
+            weather.copy(
                 dailyForecast = if (withDaily) {
-                    getDailyListByLocationId(locationFormattedId)
+                    dailysQueries.getDailyListByLocationId(locationFormattedId, WeatherMapper::mapDaily)
+                        .executeAsList()
                 } else {
                     emptyList()
                 },
                 hourlyForecast = if (withHourly) {
-                    getHourlyListByLocationId(locationFormattedId)
+                    hourlysQueries.getHourlyListByLocationId(locationFormattedId, WeatherMapper::mapHourly)
+                        .executeAsList()
                 } else {
                     emptyList()
                 },
                 minutelyForecast = if (withMinutely) {
-                    getMinutelyListByLocationId(locationFormattedId)
+                    minutelysQueries.getMinutelyListByLocationId(locationFormattedId, WeatherMapper::mapMinutely)
+                        .executeAsList()
                 } else {
                     emptyList()
                 },
                 alertList = if (withAlerts) {
-                    getAlertListByLocationId(locationFormattedId)
+                    alertsQueries.getAlertListByLocationId(locationFormattedId, WeatherMapper::mapAlert)
+                        .executeAsList()
                 } else {
                     emptyList()
                 },
                 normals = if (withNormals) {
-                    getNormalsByLocationId(locationFormattedId)
+                    normalsQueries.getNormalsByLocationId(locationFormattedId)
+                        .executeAsList()
+                        .associate {
+                            Month.of(it.month.toInt()) to Normals(
+                                daytimeTemperature = it.temperature_max_average,
+                                nighttimeTemperature = it.temperature_min_average
+                            )
+                        }
                 } else {
                     emptyMap()
                 }

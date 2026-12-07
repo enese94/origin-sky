@@ -57,6 +57,14 @@ object LifestyleIndexCalculator {
     private val LEVEL_MODERATE = Color(0xFFFBBF24)
     private val LEVEL_CAUTION = Color(0xFFFB923C)
     private val LEVEL_AVOID = Color(0xFFF87171)
+    private val STORM_CODES = setOf(
+        WeatherCode.RAIN,
+        WeatherCode.SLEET,
+        WeatherCode.HAIL,
+        WeatherCode.SNOW,
+        WeatherCode.THUNDER,
+        WeatherCode.THUNDERSTORM
+    )
 
     fun calculate(context: Context, location: Location): List<LifestyleIndex> {
         val weather = location.weather ?: return emptyList()
@@ -79,14 +87,7 @@ object LifestyleIndexCalculator {
             today?.day?.precipitationProbability?.total?.inPercent ?: 0.0,
             next12h.maxOfOrNull { it.precipitationProbability?.total?.inPercent ?: 0.0 } ?: 0.0
         )
-        val isRainingOrStorm = weatherCode in setOf(
-            WeatherCode.RAIN,
-            WeatherCode.SLEET,
-            WeatherCode.HAIL,
-            WeatherCode.SNOW,
-            WeatherCode.THUNDER,
-            WeatherCode.THUNDERSTORM
-        )
+        val isRainingOrStorm = weatherCode in STORM_CODES
 
         val indices = mutableListOf<LifestyleIndex>()
 

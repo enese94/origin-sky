@@ -67,8 +67,8 @@ data class Location(
     val parameters: Map<String, Map<String, String>> = emptyMap(),
 ) : Parcelable {
 
-    val formattedId: String
-        get() = if (isCurrentPosition) {
+    val formattedId: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (isCurrentPosition) {
             CURRENT_POSITION_ID
         } else {
             String.format(Locale.US, "%f", latitude) +
@@ -77,6 +77,7 @@ data class Location(
                 "&" +
                 forecastSource
         }
+    }
 
     val isUsable: Boolean
         // Sorry people living exactly at 0,0
@@ -352,13 +353,14 @@ data class Location(
 
     val hasValidCountryCode: Boolean
         get() {
-            return !countryCode.isNullOrEmpty() && countryCode.matches(Regex("[A-Za-z]{2}"))
+            return !countryCode.isNullOrEmpty() && countryCode.matches(VALID_COUNTRY_CODE_REGEX)
         }
 
     companion object {
 
         const val CURRENT_POSITION_ID = "CURRENT_POSITION"
         const val CLOSE_DISTANCE = 5000 // 5 km
+        private val VALID_COUNTRY_CODE_REGEX = Regex("[A-Za-z]{2}")
 
         fun isEquals(a: String?, b: String?): Boolean {
             return if (a.isNullOrEmpty() && b.isNullOrEmpty()) {

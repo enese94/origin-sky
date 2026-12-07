@@ -27,6 +27,7 @@ import breezyweather.domain.weather.wrappers.WeatherWrapper
 import com.google.maps.android.model.LatLng
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.schedulers.Schedulers
 import org.breezyweather.R
 import org.breezyweather.common.exceptions.InvalidOrIncompleteDataException
 import org.breezyweather.common.exceptions.WeatherException
@@ -39,6 +40,7 @@ import org.breezyweather.domain.settings.SourceConfigStore
 import org.breezyweather.sources.common.xml.CapAlert
 import retrofit2.Retrofit
 import java.util.Objects
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.inject.Named
@@ -80,73 +82,77 @@ class FpasService @Inject constructor(
         location: Location,
         requestedFeatures: List<SourceFeature>,
     ): Observable<WeatherWrapper> {
-        // bbox of approx. 111m in each cardinal direction near the equator
-        val alertUuids = mJsonApi.getAlerts(
-            minLat = location.latitude - 0.001,
-            maxLat = location.latitude + 0.001,
-            minLon = location.longitude - 0.001,
-            maxLon = location.longitude + 0.001
-        ).execute().body() ?: return Observable.error(WeatherException())
-
-        if (alertUuids.isEmpty()) return Observable.just(WeatherWrapper())
-
-        var someAlertsFailed = false
-        return Observable.zip(
-            alertUuids.map { uuid ->
-                mXmlApi.getAlert(uuid).onErrorResumeNext {
-                    someAlertsFailed = true
-                    Observable.just(CapAlert())
-                }
-            }
-        ) { alertResultList ->
-            WeatherWrapper(
-                alertList = alertResultList.filterIsInstance<CapAlert>().mapIndexedNotNull { index, capAlert ->
-                    // Filter out alert cancellations
-                    if (!capAlert.msgType?.value.equals("Cancel", ignoreCase = true)) {
-                        capAlert.getInfoForContext(context)?.let {
-                            // Filter out non-meteorological alerts, past alerts,
-                            // and alert whose polygons do not cover the requested location
-                            if (it.category?.value.equals("Met", ignoreCase = true) &&
-                                !it.urgency?.value.equals("Past", ignoreCase = true) &&
-                                it.containsPoint(LatLng(location.latitude, location.longitude))
-                            ) {
-                                val severity = when (it.severity?.value) {
-                                    "Extreme" -> AlertSeverity.EXTREME
-                                    "Severe" -> AlertSeverity.SEVERE
-                                    "Moderate" -> AlertSeverity.MODERATE
-                                    "Minor" -> AlertSeverity.MINOR
-                                    else -> AlertSeverity.UNKNOWN
+        return Observable.fromCallable {
+            // bbox of approx. 111m in each cardinal direction near the equator
+            mJsonApi.getAlerts(
+                minLat = location.latitude - 0.001,
+                maxLat = location.latitude + 0.001,
+                minLon = location.longitude - 0.001,
+                maxLon = location.longitude + 0.001
+            ).execute().body() ?: throw WeatherException()
+        }.subscribeOn(Schedulers.io()).flatMap { alertUuids ->
+            if (alertUuids.isEmpty()) {
+                Observable.just(WeatherWrapper())
+            } else {
+                val someAlertsFailed = AtomicBoolean(false)
+                Observable.zip(
+                    alertUuids.map { uuid ->
+                        mXmlApi.getAlert(uuid).onErrorResumeNext {
+                            someAlertsFailed.set(true)
+                            Observable.just(CapAlert())
+                        }
+                    }
+                ) { alertResultList ->
+                    WeatherWrapper(
+                        alertList = alertResultList.filterIsInstance<CapAlert>().mapIndexedNotNull { index, capAlert ->
+                            // Filter out alert cancellations
+                            if (!capAlert.msgType?.value.equals("Cancel", ignoreCase = true)) {
+                                capAlert.getInfoForContext(context)?.let {
+                                    // Filter out non-meteorological alerts, past alerts,
+                                    // and alert whose polygons do not cover the requested location
+                                    if (it.category?.value.equals("Met", ignoreCase = true) &&
+                                        !it.urgency?.value.equals("Past", ignoreCase = true) &&
+                                        it.containsPoint(LatLng(location.latitude, location.longitude))
+                                    ) {
+                                        val severity = when (it.severity?.value) {
+                                            "Extreme" -> AlertSeverity.EXTREME
+                                            "Severe" -> AlertSeverity.SEVERE
+                                            "Moderate" -> AlertSeverity.MODERATE
+                                            "Minor" -> AlertSeverity.MINOR
+                                            else -> AlertSeverity.UNKNOWN
+                                        }
+                                        val title = it.event?.value ?: it.headline?.value
+                                        val start = it.onset?.value ?: it.effective?.value ?: capAlert.sent?.value
+                                        Alert(
+                                            alertId = capAlert.identifier?.value
+                                                ?: alertUuids.getOrElse(index) {
+                                                    Objects.hash(title, severity, start).toString()
+                                                },
+                                            startDate = start,
+                                            endDate = it.expires?.value,
+                                            headline = title,
+                                            description = it.formatAlertText(text = it.description?.value),
+                                            instruction = it.formatAlertText(text = it.instruction?.value),
+                                            source = it.senderName?.value,
+                                            severity = severity,
+                                            color = Alert.colorFromSeverity(severity)
+                                        )
+                                    } else {
+                                        null
+                                    }
                                 }
-                                val title = it.event?.value ?: it.headline?.value
-                                val start = it.onset?.value ?: it.effective?.value ?: capAlert.sent?.value
-                                Alert(
-                                    alertId = capAlert.identifier?.value
-                                        ?: alertUuids.getOrElse(index) {
-                                            Objects.hash(title, severity, start).toString()
-                                        },
-                                    startDate = start,
-                                    endDate = it.expires?.value,
-                                    headline = title,
-                                    description = it.formatAlertText(text = it.description?.value),
-                                    instruction = it.formatAlertText(text = it.instruction?.value),
-                                    source = it.senderName?.value,
-                                    severity = severity,
-                                    color = Alert.colorFromSeverity(severity)
-                                )
                             } else {
                                 null
                             }
+                        },
+                        failedFeatures = if (someAlertsFailed.get()) {
+                            mapOf(SourceFeature.ALERT to InvalidOrIncompleteDataException())
+                        } else {
+                            null
                         }
-                    } else {
-                        null
-                    }
-                },
-                failedFeatures = if (someAlertsFailed) {
-                    mapOf(SourceFeature.ALERT to InvalidOrIncompleteDataException())
-                } else {
-                    null
+                    )
                 }
-            )
+            }
         }
     }
 

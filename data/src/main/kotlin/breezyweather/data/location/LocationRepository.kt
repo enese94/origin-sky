@@ -25,22 +25,42 @@ class LocationRepository(
     private val handler: DatabaseHandler,
 ) {
 
+    private data class ParameterRow(
+        val locationFormattedId: String,
+        val source: String,
+        val parameter: String,
+        val value: String,
+    )
+
+    private fun groupParameters(
+        rows: List<ParameterRow>,
+    ): Map<String, Map<String, String>> {
+        return rows.groupBy(
+            { it.source },
+            { it.parameter to it.value }
+        ).mapValues { parameterList ->
+            parameterList.value.associate { it.first to it.second }
+        }
+    }
+
+    private fun groupParametersByLocation(
+        rows: List<ParameterRow>,
+    ): Map<String, Map<String, Map<String, String>>> {
+        return rows.groupBy { it.locationFormattedId }
+            .mapValues { (_, locationRows) -> groupParameters(locationRows) }
+    }
+
     suspend fun getLocation(formattedId: String, withParameters: Boolean = true): Location? {
         val location = handler.awaitOneOrNull {
             locationsQueries.getLocationById(formattedId, LocationMapper::mapLocation)
         }
-        return if (withParameters) {
-            location?.copy(
-                // I'm sure there must be a more efficient way
-                parameters = handler.awaitList {
-                    location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                }.groupBy(
-                    { it.source },
-                    { it.parameter to it.value_ }
-                ).mapValues { parameterList ->
-                    parameterList.value.associate { it.first to it.second }
+        return if (withParameters && location != null) {
+            val rows = handler.awaitList {
+                location_parametersQueries.getLocationParametersByLocationId(location.formattedId) { source, parameter, value ->
+                    ParameterRow(location.formattedId, source, parameter, value)
                 }
-            )
+            }
+            location.copy(parameters = groupParameters(rows))
         } else {
             location
         }
@@ -50,18 +70,13 @@ class LocationRepository(
         val location = handler.awaitOneOrNull {
             locationsQueries.getFirstLocation(LocationMapper::mapLocation)
         }
-        return if (withParameters) {
-            location?.copy(
-                // I'm sure there must be a more efficient way
-                parameters = handler.awaitList {
-                    location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                }.groupBy(
-                    { it.source },
-                    { it.parameter to it.value_ }
-                ).mapValues { parameterList ->
-                    parameterList.value.associate { it.first to it.second }
+        return if (withParameters && location != null) {
+            val rows = handler.awaitList {
+                location_parametersQueries.getLocationParametersByLocationId(location.formattedId) { source, parameter, value ->
+                    ParameterRow(location.formattedId, source, parameter, value)
                 }
-            )
+            }
+            location.copy(parameters = groupParameters(rows))
         } else {
             location
         }
@@ -71,19 +86,18 @@ class LocationRepository(
         val locations = handler.awaitList {
             locationsQueries.getXLocations(limit.toLong(), LocationMapper::mapLocation)
         }
-        return if (withParameters) {
+        return if (withParameters && locations.isNotEmpty()) {
+            val locationIds = locations.map { it.formattedId }
+            val paramsByLocation = groupParametersByLocation(
+                handler.awaitList {
+                    location_parametersQueries.getLocationParametersByLocationIds(
+                        locationIds,
+                        ::ParameterRow
+                    )
+                }
+            )
             locations.map { location ->
-                location.copy(
-                    // I'm sure there must be a more efficient way
-                    parameters = handler.awaitList {
-                        location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                    }.groupBy(
-                        { it.source },
-                        { it.parameter to it.value_ }
-                    ).mapValues { parameterList ->
-                        parameterList.value.associate { it.first to it.second }
-                    }
-                )
+                location.copy(parameters = paramsByLocation[location.formattedId].orEmpty())
             }
         } else {
             locations
@@ -94,19 +108,14 @@ class LocationRepository(
         val locations = handler.awaitList {
             locationsQueries.getAllLocations(LocationMapper::mapLocation)
         }
-        return if (withParameters) {
+        return if (withParameters && locations.isNotEmpty()) {
+            val paramsByLocation = groupParametersByLocation(
+                handler.awaitList {
+                    location_parametersQueries.getAllLocationParameters(::ParameterRow)
+                }
+            )
             locations.map { location ->
-                location.copy(
-                    // I'm sure there must be a more efficient way
-                    parameters = handler.awaitList {
-                        location_parametersQueries.getLocationParametersByLocationId(location.formattedId)
-                    }.groupBy(
-                        { it.source },
-                        { it.parameter to it.value_ }
-                    ).mapValues { parameterList ->
-                        parameterList.value.associate { it.first to it.second }
-                    }
-                )
+                location.copy(parameters = paramsByLocation[location.formattedId].orEmpty())
             }
         } else {
             locations
@@ -212,7 +221,7 @@ class LocationRepository(
         parameter: String,
         values: Map<String, String>,
     ) {
-        handler.await {
+        handler.await(inTransaction = true) {
             values.entries.forEach { (oldValue, newValue) ->
                 location_parametersQueries.updateParameters(
                     source = source,

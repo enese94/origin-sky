@@ -385,6 +385,30 @@ internal fun completeDailyListFromHourlyList(
 
     val hourlyListByHalfDay = getHourlyListByHalfDay(hourlyList, location)
     val hourlyListByDay = hourlyList.groupBy { it.date.getIsoFormattedDate(location) }
+    val hourlyAirQualityByDay = if (hourlyAirQuality.isEmpty()) {
+        emptyMap()
+    } else {
+        hourlyAirQuality.entries.groupBy(
+            { it.key.getIsoFormattedDate(location) },
+            { it.value.toValid() }
+        )
+    }
+    val hourlyPollenByDay = if (hourlyPollen.isEmpty()) {
+        emptyMap()
+    } else {
+        hourlyPollen.entries.groupBy(
+            { it.key.getIsoFormattedDate(location) },
+            { it.value.toValid() }
+        )
+    }
+    val hourlySunshineByDay = if (hourlySunshine.isEmpty()) {
+        emptyMap()
+    } else {
+        hourlySunshine.entries.groupBy(
+            { it.key.getIsoFormattedDate(location) },
+            { it.value }
+        )
+    }
     val todayFormatted = Date().getIsoFormattedDate(location)
     return dailyList.map { daily ->
         val theDayFormatted = daily.date.getIsoFormattedDate(location)
@@ -422,8 +446,7 @@ internal fun completeDailyListFromHourlyList(
             moon = getCalculatedAstroMoon(daily.date, location.longitude, location.latitude),
             moonPhase = getCalculatedMoonPhase(daily.date),
             airQuality = daily.airQuality ?: getDailyAirQualityFromHourlyList(
-                hourlyAirQuality.filter { it.key.getIsoFormattedDate(location) == theDayFormatted }.values
-                    .map { it.toValid() }
+                hourlyAirQualityByDay[theDayFormatted].orEmpty()
             ),
             pollen = daily.pollen ?: if (hourlyPollen.isEmpty() &&
                 currentPollen != null &&
@@ -432,8 +455,7 @@ internal fun completeDailyListFromHourlyList(
                 getDailyPollenFromHourlyList(listOf(currentPollen), byPassSizeCheck = true)
             } else if (hourlyPollen.isNotEmpty()) {
                 getDailyPollenFromHourlyList(
-                    hourlyPollen.filter { it.key.getIsoFormattedDate(location) == theDayFormatted }.values
-                        .map { it.toValid() }
+                    hourlyPollenByDay[theDayFormatted].orEmpty()
                 )
             } else {
                 null
@@ -445,7 +467,7 @@ internal fun completeDailyListFromHourlyList(
             },
             sunshineDuration = daily.sunshineDuration?.toValidDailyOrNull()
                 ?: getSunshineDuration(
-                    hourlySunshine.filter { it.key.getIsoFormattedDate(location) == theDayFormatted }.values
+                    hourlySunshineByDay[theDayFormatted].orEmpty()
                 ),
             relativeHumidity = getDailyRelativeHumidity(
                 daily.relativeHumidity,
@@ -1273,13 +1295,17 @@ internal fun completeHourlyListFromDailyList(
     hourlyAirQuality: Map<Date, AirQuality>,
     location: Location,
 ): List<Hourly> {
-    val dailyListByDate = dailyList.groupBy { it.date.getIsoFormattedDate(location) }
-        .mapValues { it.value.first().let { day -> Pair(day.uV, day.sun) } }
+    val dailyListByDate = buildMap {
+        dailyList.forEach { day ->
+            putIfAbsent(day.date.getIsoFormattedDate(location), Pair(day.uV, day.sun))
+        }
+    }
+    val calendar = Calendar.getInstance(location.timeZone)
     return hourlyList.map { hourly ->
         val dateForHourFormatted = hourly.date.getIsoFormattedDate(location)
-        dailyListByDate.getOrElse(dateForHourFormatted) { null }?.let { daily ->
+        dailyListByDate[dateForHourFormatted]?.let { daily ->
             hourly.copy(
-                airQuality = hourlyAirQuality.getOrElse(hourly.date) { null },
+                airQuality = hourlyAirQuality[hourly.date],
                 isDaylight = isDaylight(daily.second?.riseDate, daily.second?.setDate, hourly.date),
                 uV = if (hourly.uV?.index?.ensurePositive() != null) {
                     hourly.uV
@@ -1289,7 +1315,8 @@ internal fun completeHourlyListFromDailyList(
                         hourly.date,
                         daily.second?.riseDate,
                         daily.second?.setDate,
-                        location.timeZone
+                        location.timeZone,
+                        calendar
                     )
                 }
             )
@@ -1322,6 +1349,7 @@ private fun getCurrentUVFromDayMax(
     sunriseDate: Date?,
     sunsetDate: Date?,
     timeZone: TimeZone,
+    calendar: Calendar = Calendar.getInstance(timeZone),
 ): UV? {
     if (dayMaxUV == null ||
         currentDate == null ||
@@ -1332,8 +1360,6 @@ private fun getCurrentUVFromDayMax(
     ) {
         return null
     }
-
-    val calendar = Calendar.getInstance(timeZone)
 
     calendar.time = currentDate
     val currentTime = calendar[Calendar.HOUR_OF_DAY] + calendar[Calendar.MINUTE] / 60f // 1 minute approx. is enough

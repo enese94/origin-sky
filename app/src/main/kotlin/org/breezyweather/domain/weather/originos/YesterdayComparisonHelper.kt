@@ -136,7 +136,6 @@ object YesterdayComparisonHelper {
         val now = System.currentTimeMillis()
         val recent = weather.hourlyForecast
             .filter { it.pressure != null && it.date.time in (now - 4.hours.inWholeMilliseconds)..(now + 2.hours.inWholeMilliseconds) }
-            .sortedBy { it.date.time }
         if (recent.size >= 2) {
             val diffHpa = recent.last().pressure!!.inHectopascals - recent.first().pressure!!.inHectopascals
             return when {

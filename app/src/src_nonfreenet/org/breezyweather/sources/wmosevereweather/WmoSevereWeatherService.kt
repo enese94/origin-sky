@@ -26,6 +26,7 @@ import breezyweather.domain.weather.reference.AlertSeverity
 import breezyweather.domain.weather.wrappers.WeatherWrapper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.schedulers.Schedulers
 import org.breezyweather.BreezyWeather
 import org.breezyweather.common.extensions.capitalize
 import org.breezyweather.common.extensions.code
@@ -105,10 +106,10 @@ class WmoSevereWeatherService @Inject constructor(
             //     "(row_type EQ 'POLYGON' OR row_type EQ 'MULTIPOLYGON' OR row_type EQ 'POINT')"
             cqlFilter = "INTERSECTS(wkb_geometry, POINT (${location.latitude} ${location.longitude})) AND " +
                 "row_type NEQ 'BOUNDARY'"
-        ).map {
-            WeatherWrapper(
-                alertList = getAlerts(it, mAlertsXmlApi, context)
-            )
+        ).flatMap { alertResult ->
+            getAlerts(alertResult, mAlertsXmlApi, context).map { alerts ->
+                WeatherWrapper(alertList = alerts)
+            }
         }
     }
 
@@ -116,26 +117,33 @@ class WmoSevereWeatherService @Inject constructor(
         alertResult: WmoSevereWeatherAlertResult,
         client: WmoSevereWeatherXmlApi,
         context: Context,
-    ): List<Alert>? {
-        return alertResult.features
-            ?.filter {
-                it.properties != null
-                // Don’t filter based on expiration here as the actual CAP file may contain an updated expiration date!
-                // && (it.properties.expires == null || it.properties.expires > Date())
-            }?.map {
-                val severity = AlertSeverity.getInstance(it.properties!!.s)
+    ): Observable<List<Alert>> {
+        val features = alertResult.features?.filter {
+            it.properties != null
+            // Don’t filter based on expiration here as the actual CAP file may contain an updated expiration date!
+            // && (it.properties.expires == null || it.properties.expires > Date())
+        }.orEmpty()
+
+        if (features.isEmpty()) {
+            return Observable.just(emptyList())
+        }
+
+        return Observable.fromIterable(features).flatMap({ feature ->
+            Observable.fromCallable {
+                val props = feature.properties!!
+                val severity = AlertSeverity.getInstance(props.s)
                 val originalAlert = Alert(
                     alertId = (
-                        it.id?.ifEmpty { null }
-                            ?: it.properties.identifier?.ifEmpty { null }
-                            ?: it.properties.capurl?.ifEmpty { null }
-                            ?: it.properties.url
+                        feature.id?.ifEmpty { null }
+                            ?: props.identifier?.ifEmpty { null }
+                            ?: props.capurl?.ifEmpty { null }
+                            ?: props.url
                         )!!,
-                    startDate = it.properties.onset ?: it.properties.effective ?: it.properties.sent,
-                    endDate = it.properties.expires,
-                    headline = it.properties.event?.capitalize(),
-                    description = it.properties.description,
-                    severity = AlertSeverity.getInstance(it.properties.s),
+                    startDate = props.onset ?: props.effective ?: props.sent,
+                    endDate = props.expires,
+                    headline = props.event?.capitalize(),
+                    description = props.description,
+                    severity = AlertSeverity.getInstance(props.s),
                     color = when (severity) {
                         AlertSeverity.EXTREME -> Color.rgb(212, 45, 65)
                         AlertSeverity.SEVERE -> Color.rgb(240, 140, 17)
@@ -147,18 +155,18 @@ class WmoSevereWeatherService @Inject constructor(
 
                 // Use URL to get more info (description, instruction, translations)
                 try {
-                    val urlToLoad = if (it.properties.rlink.isNullOrEmpty() && it.properties.capurl.isNullOrEmpty()) {
+                    val urlToLoad = if (props.rlink.isNullOrEmpty() && props.capurl.isNullOrEmpty()) {
                         null
-                    } else if (it.properties.capurl.isNullOrEmpty()) {
-                        it.properties.rlink
-                    } else if (it.properties.rlink.isNullOrEmpty()) {
-                        it.properties.capurl
-                    } else if (it.properties.rlink.contains("sa-ncm-")) {
+                    } else if (props.capurl.isNullOrEmpty()) {
+                        props.rlink
+                    } else if (props.rlink.isNullOrEmpty()) {
+                        props.capurl
+                    } else if (props.rlink.contains("sa-ncm-")) {
                         // Source for this hack: https://severeweather.wmo.int/js/new-layout.js
                         if (context.currentLocale.toString().startsWith("ar", ignoreCase = true)) {
-                            it.properties.rlink
+                            props.rlink
                         } else {
-                            it.properties.capurl
+                            props.capurl
                         }
                     } else {
                         null
@@ -167,14 +175,14 @@ class WmoSevereWeatherService @Inject constructor(
                     if (!urlToLoad.isNullOrEmpty()) {
                         val xmlAlert = client.getAlert("v2/cap-alerts/$urlToLoad").execute().body()
                         alertFromInfo(context, originalAlert, xmlAlert)
-                    } else if (it.properties.rlink.isNullOrEmpty() && it.properties.capurl.isNullOrEmpty()) {
+                    } else if (props.rlink.isNullOrEmpty() && props.capurl.isNullOrEmpty()) {
                         originalAlert
                     } else {
                         // "else" case from urlToLoad
                         // The only way to know which URL contains which language… is to load
                         // both URL. Source: https://severeweather.wmo.int/js/new-layout.js
-                        val capurlAlert = client.getAlert("v2/cap-alerts/${it.properties.capurl}").execute().body()
-                        val rlinkAlert = client.getAlert("v2/cap-alerts/${it.properties.rlink}").execute().body()
+                        val capurlAlert = client.getAlert("v2/cap-alerts/${props.capurl}").execute().body()
+                        val rlinkAlert = client.getAlert("v2/cap-alerts/${props.rlink}").execute().body()
 
                         // There is only one Info block when there are two links
                         val capurlLanguage = capurlAlert?.info?.getOrNull(0)?.language?.value
@@ -209,9 +217,14 @@ class WmoSevereWeatherService @Inject constructor(
 
                     originalAlert
                 }
-            }?.filter {
-                it.endDate == null || it.endDate!! > Date()
+            }.subscribeOn(Schedulers.io())
+        }, MAX_ALERT_FETCH_CONCURRENCY)
+            .toList()
+            .map { alerts ->
+                val now = Date()
+                alerts.filter { it.endDate == null || it.endDate!! > now }
             }
+            .toObservable()
     }
 
     private fun alertFromInfo(
@@ -243,5 +256,6 @@ class WmoSevereWeatherService @Inject constructor(
 
     companion object {
         private const val WMO_ALERTS_BASE_URL = "https://severeweather.wmo.int/"
+        private const val MAX_ALERT_FETCH_CONCURRENCY = 4
     }
 }

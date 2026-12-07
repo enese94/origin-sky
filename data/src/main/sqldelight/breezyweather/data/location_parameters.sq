@@ -17,6 +17,15 @@ SELECT source, parameter, value
 FROM location_parameters
 WHERE location_formatted_id = :locationFormattedId;
 
+getLocationParametersByLocationIds:
+SELECT location_formatted_id, source, parameter, value
+FROM location_parameters
+WHERE location_formatted_id IN :locationFormattedIds;
+
+getAllLocationParameters:
+SELECT location_formatted_id, source, parameter, value
+FROM location_parameters;
+
 insert:
 INSERT INTO location_parameters(location_formatted_id, source, parameter, value)
 VALUES (:locationFormattedId, :source, :parameter, :value);
