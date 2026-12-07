@@ -679,13 +679,14 @@ fun Modifier.originGlassSurface(
     isPressed: Boolean = false,
     tintOverride: Color? = null,
     useOverlayBackdrop: Boolean = false,
+    enableBlurEffect: Boolean = true,
 ): Modifier {
     val style = OriginTheme.glassStyle
     val colors = OriginTheme.colors
     val phaseState = LocalOriginLiquidPhase.current
     val tiltState = LocalOriginTiltOffset.current
     val supportsRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val backdrop = if (supportsRenderEffect) {
+    val backdrop = if (enableBlurEffect && supportsRenderEffect) {
         if (useOverlayBackdrop) {
             LocalOriginOverlayBackdrop.current ?: LocalOriginBackdrop.current
         } else {

@@ -121,6 +121,7 @@ import org.breezyweather.domain.weather.model.getDirection
 import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.domain.weather.model.getName
 import org.breezyweather.domain.weather.model.validAirQuality
+import org.breezyweather.ui.theme.originos.LocalOriginAnimationsEnabled
 import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
 import org.breezyweather.ui.theme.originos.OriginGlassSurfaceRole
@@ -142,6 +143,12 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private data class RadarHeatSpot(
+    val center: Offset,
+    val radius: Float,
+    val brush: Brush,
+)
 
 @Composable
 fun OriginRadarMapScreen(
@@ -247,28 +254,73 @@ fun OriginRadarMapScreen(
         }
     }
 
-    val windPhase = if (uiState.selectedLayer == WeatherMapLayer.WIND) {
-        val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
-        val phase by windAnimTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "windPhase"
-        )
-        phase
-    } else {
-        0f
-    }
-
     OriginWeatherTheme(location = selectedLoc, darkTheme = true) {
+        val animationsEnabled = LocalOriginAnimationsEnabled.current
+        val windPhase = if (uiState.selectedLayer == WeatherMapLayer.WIND && animationsEnabled) {
+            val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
+            val phase by windAnimTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2800, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "windPhase"
+            )
+            phase
+        } else {
+            0f
+        }
+
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val radarBackdrop = rememberLayerBackdrop()
+        val heatRadiusPx = with(density) { 110.dp.toPx() }
+        val heatSpots = remember(
+            uiState.locations,
+            uiState.selectedLayer,
+            tileBounds,
+            viewportSize,
+            tileSizePx,
+            heatRadiusPx,
+            context
+        ) {
+            val halfW = viewportSize.width / 2f
+            val halfH = viewportSize.height / 2f
+            when (uiState.selectedLayer) {
+                WeatherMapLayer.TEMPERATURE -> uiState.locations.mapNotNull { loc ->
+                    val tempC = loc.weather?.current?.temperature?.temperature?.inCelsius ?: return@mapNotNull null
+                    val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                    val tint = temperatureHeatColor(tempC)
+                    RadarHeatSpot(
+                        center = pt,
+                        radius = heatRadiusPx,
+                        brush = Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = 0.45f), Color.Transparent),
+                            center = pt,
+                            radius = heatRadiusPx
+                        )
+                    )
+                }
+                WeatherMapLayer.AIR_QUALITY -> uiState.locations.mapNotNull { loc ->
+                    val aqi = loc.weather?.validAirQuality ?: return@mapNotNull null
+                    val tint = Color(aqi.getColor(context))
+                    val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                    RadarHeatSpot(
+                        center = pt,
+                        radius = heatRadiusPx,
+                        brush = Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = 0.48f), Color.Transparent),
+                            center = pt,
+                            radius = heatRadiusPx
+                        )
+                    )
+                }
+                else -> emptyList()
+            }
+        }
 
         CompositionLocalProvider(
             LocalOriginBackdrop provides radarBackdrop,
@@ -358,73 +410,51 @@ fun OriginRadarMapScreen(
                     }
                 }
 
-                // Spatial overlays for Temperature, Wind streamlines, and Air Quality
-                when (uiState.selectedLayer) {
-                    WeatherMapLayer.TEMPERATURE -> {
-                        uiState.locations.forEach { loc ->
-                            val tempC = loc.weather?.current?.temperature?.temperature?.inCelsius ?: return@forEach
-                            val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
-                            val tint = temperatureHeatColor(tempC)
-                            val rad = 110.dp.toPx()
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(tint.copy(alpha = 0.45f), Color.Transparent),
-                                    center = pt,
-                                    radius = rad
-                                ),
-                                radius = rad,
-                                center = pt
+                // Spatial overlays for Temperature and Air Quality (cached brushes, inside radarBackdrop)
+                if (heatSpots.isNotEmpty()) {
+                    heatSpots.forEach { spot ->
+                        drawCircle(
+                            brush = spot.brush,
+                            radius = spot.radius,
+                            center = spot.center
+                        )
+                    }
+                }
+            }
+
+            // Wind streamlines rendered in a sibling overlay Canvas outside .layerBackdrop(radarBackdrop)
+            // so animated streaks never invalidate the glass backdrop every frame.
+            if (uiState.selectedLayer == WeatherMapLayer.WIND) {
+                val windDeg = (selectedLoc?.weather?.current?.wind?.degree?.takeIf { it >= 0.0 } ?: 240.0)
+                val flowRad = Math.toRadians(windDeg + 180.0 - 90.0)
+                val dx = cos(flowRad).toFloat()
+                val dy = sin(flowRad).toFloat()
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cols = 6
+                    val rows = 9
+                    val cellW = size.width / cols
+                    val cellH = size.height / rows
+                    val streakLen = 42.dp.toPx()
+                    val travelSpan = 80.dp.toPx()
+                    val strokeW = 2.2.dp.toPx()
+                    for (r in 0 until rows) {
+                        for (c in 0 until cols) {
+                            val phaseOffset = ((r * 0.17f + c * 0.23f + windPhase) % 1f)
+                            val baseX = (c + 0.5f) * cellW
+                            val baseY = (r + 0.5f) * cellH
+                            val travel = (phaseOffset - 0.5f) * travelSpan
+                            val start = Offset(baseX + dx * travel, baseY + dy * travel)
+                            val end = Offset(start.x + dx * streakLen, start.y + dy * streakLen)
+                            val alpha = sin(phaseOffset * PI).toFloat().coerceIn(0f, 1f) * 0.75f
+                            drawLine(
+                                color = Color(0xFF7DD3FC).copy(alpha = alpha),
+                                start = start,
+                                end = end,
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
                             )
                         }
                     }
-                    WeatherMapLayer.AIR_QUALITY -> {
-                        uiState.locations.forEach { loc ->
-                            val aqi = loc.weather?.validAirQuality ?: return@forEach
-                            val tint = Color(aqi.getColor(context))
-                            val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
-                            val rad = 110.dp.toPx()
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(tint.copy(alpha = 0.48f), Color.Transparent),
-                                    center = pt,
-                                    radius = rad
-                                ),
-                                radius = rad,
-                                center = pt
-                            )
-                        }
-                    }
-                    WeatherMapLayer.WIND -> {
-                        val windDeg = (selectedLoc?.weather?.current?.wind?.degree?.takeIf { it >= 0.0 } ?: 240.0)
-                        // Direction wind blows TO is origin + 180 deg
-                        val flowRad = Math.toRadians(windDeg + 180.0 - 90.0)
-                        val dx = cos(flowRad).toFloat()
-                        val dy = sin(flowRad).toFloat()
-                        val cols = 6
-                        val rows = 9
-                        val cellW = size.width / cols
-                        val cellH = size.height / rows
-                        val streakLen = 42.dp.toPx()
-                        for (r in 0 until rows) {
-                            for (c in 0 until cols) {
-                                val phaseOffset = ((r * 0.17f + c * 0.23f + windPhase) % 1f)
-                                val baseX = (c + 0.5f) * cellW
-                                val baseY = (r + 0.5f) * cellH
-                                val travel = (phaseOffset - 0.5f) * 80.dp.toPx()
-                                val start = Offset(baseX + dx * travel, baseY + dy * travel)
-                                val end = Offset(start.x + dx * streakLen, start.y + dy * streakLen)
-                                val alpha = sin(phaseOffset * PI).toFloat().coerceIn(0f, 1f) * 0.75f
-                                drawLine(
-                                    color = Color(0xFF7DD3FC).copy(alpha = alpha),
-                                    start = start,
-                                    end = end,
-                                    strokeWidth = 2.2.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
-                            }
-                        }
-                    }
-                    WeatherMapLayer.PRECIPITATION -> Unit
                 }
             }
 

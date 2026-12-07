@@ -90,6 +90,10 @@ val LocalOriginLiquidPhase = staticCompositionLocalOf<State<Float>> {
     StaticLiquidPhaseState
 }
 
+val LocalOriginAnimationsEnabled = compositionLocalOf {
+    true
+}
+
 private val StaticZeroTiltState: State<Float> = mutableFloatStateOf(0f)
 
 val LocalOriginTiltOffset: ProvidableCompositionLocal<State<Float>> = staticCompositionLocalOf {
@@ -134,12 +138,14 @@ object OriginTheme {
 fun OriginWeatherTheme(
     location: Location?,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    animateLiquidPhase: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     OriginWeatherTheme(
         weatherCode = location?.weather?.current?.weatherCode,
         isDaylight = location?.isDaylight ?: true,
         darkTheme = darkTheme,
+        animateLiquidPhase = animateLiquidPhase,
         content = content
     )
 }
@@ -149,6 +155,7 @@ fun OriginWeatherTheme(
     weatherCode: WeatherCode? = WeatherCode.CLEAR,
     isDaylight: Boolean = true,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    animateLiquidPhase: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -202,13 +209,14 @@ fun OriginWeatherTheme(
         }
     }
 
+    val animationsEnabled = elementsAnimationEnabled && !motionReduced && !powerSaveMode
+
     // HighlightStyle.Default shader requires API 33+; skip animating phase on older APIs,
-    // reduced motion, or battery saver so zero frames/CPU are wasted.
-    val shouldAnimateLiquidPhase = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    // static screens, reduced motion, or battery saver so zero frames/CPU are wasted.
+    val shouldAnimateLiquidPhase = animateLiquidPhase &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         glassStyle == OriginGlassStyle.LIQUID_GLASS &&
-        elementsAnimationEnabled &&
-        !motionReduced &&
-        !powerSaveMode
+        animationsEnabled
 
     val liquidPhaseState: State<Float> = if (shouldAnimateLiquidPhase) {
         val transition = rememberInfiniteTransition(label = "originLiquidGlassPhase")
@@ -270,6 +278,7 @@ fun OriginWeatherTheme(
         LocalIsOriginAtmosphericSurface provides true,
         LocalOriginGlassStyle provides glassStyle,
         LocalOriginLiquidPhase provides liquidPhaseState,
+        LocalOriginAnimationsEnabled provides animationsEnabled,
         LocalContentColor provides originColors.onGlassPrimary
     ) {
         MaterialTheme(

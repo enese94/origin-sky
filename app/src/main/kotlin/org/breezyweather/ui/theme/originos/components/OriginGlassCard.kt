@@ -96,7 +96,8 @@ fun OriginGlassCard(
             .originGlassSurface(
                 shape = shape,
                 role = role,
-                isPressed = onClick != null && isPressed
+                isPressed = onClick != null && isPressed,
+                enableBlurEffect = enableBlurEffect
             )
             .then(interactiveModifier)
             .padding(contentPadding),

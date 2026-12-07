@@ -276,21 +276,16 @@ private fun PressureChart(
         }
     }
 
-    BreezyLineChart(
-        location = location,
-        modelProducer = modelProducer,
-        theDay = daily.date,
-        maxY = maxY,
-        topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
-        topIconTint = iconColor,
-        topIconProvider = remember(mappedValues, iconSizePx) {
-            { x: Long ->
-                val currentIndex = mappedValues.keys.indexOfFirst { it == x }.let {
-                    if (it == 0) 1 else it
-                }
-                if (currentIndex > 0) {
-                    val previousValue = mappedValues.values.elementAt(currentIndex - 1)
-                    val currentValue = mappedValues.values.elementAt(currentIndex)
+    val topIcons = remember(mappedValues, context, iconSizePx) {
+        val iconCache = mutableMapOf<Int, androidx.compose.ui.graphics.ImageBitmap?>()
+        val entries = mappedValues.entries.toList()
+        buildMap {
+            for (index in entries.indices) {
+                val x = entries[index].key
+                val effectiveIndex = if (index == 0) 1 else index
+                if (effectiveIndex > 0 && effectiveIndex < entries.size) {
+                    val previousValue = entries[effectiveIndex - 1].value
+                    val currentValue = entries[effectiveIndex].value
                     val trendIcon = with(currentValue.value - previousValue.value) {
                         when {
                             // Take into account the trend if the difference is of at least 0.5
@@ -299,17 +294,28 @@ private fun PressureChart(
                             else -> R.drawable.ic_equal
                         }
                     }
-                    AppCompatResources.getDrawable(context, trendIcon)?.let {
-                        // Clear the vector's own baked-in `android:tint`
-                        it.mutate()
-                        it.setTintList(null)
-                        it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
+                    val bmp = iconCache.getOrPut(trendIcon) {
+                        AppCompatResources.getDrawable(context, trendIcon)?.let {
+                            // Clear the vector's own baked-in `android:tint`
+                            it.mutate()
+                            it.setTintList(null)
+                            it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
+                        }
                     }
-                } else {
-                    null
+                    if (bmp != null) put(x, bmp)
                 }
             }
-        },
+        }
+    }
+
+    BreezyLineChart(
+        location = location,
+        modelProducer = modelProducer,
+        theDay = daily.date,
+        maxY = maxY,
+        topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
+        topIconTint = iconColor,
+        topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
         endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(

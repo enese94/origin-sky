@@ -136,6 +136,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import org.breezyweather.R
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.isMotionReduced
@@ -213,6 +214,7 @@ fun OriginHomeScreen(
     indicatorTotal: Int,
     isDarkTheme: Boolean,
     isRefreshing: Boolean = false,
+    isFragmentHidden: Boolean = false,
     onForceRefresh: () -> Unit = {},
     onCanScrollUpChanged: (Boolean) -> Unit = {},
     onAddLocationClick: () -> Unit,
@@ -340,6 +342,7 @@ fun OriginHomeScreen(
     }
     var activeLifestyleType by rememberSaveable { mutableStateOf<String?>(null) }
     var shareSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val isOccluded = activeDetailRequest != null || activeLifestyleType != null || shareSheetOpen
 
     LaunchedEffect(activeListState) {
         snapshotFlow {
@@ -377,9 +380,37 @@ fun OriginHomeScreen(
         }
     }
 
+    val scrollFadeSpanPx = with(density) { statusTop.toPx() + 420.dp.toPx() }
+    val defaultHeroHeightPx = with(density) { 210.dp.toPx() }
+    val itemSpacingPx = with(density) { 12.dp.toPx() }
+    val fallbackItemStridePx = with(density) { 200.dp.toPx() }
+    val scrollRateState = remember(
+        scrollFadeSpanPx,
+        defaultHeroHeightPx,
+        itemSpacingPx,
+        fallbackItemStridePx
+    ) {
+        derivedStateOf {
+            val currentList = activeListState
+            val firstIdx = currentList.firstVisibleItemIndex
+            val firstOffset = currentList.firstVisibleItemScrollOffset.toFloat()
+            val approxScrollY = if (firstIdx == 0) {
+                firstOffset
+            } else {
+                val heroPx = if (activeHeroHeightPx > 0) activeHeroHeightPx.toFloat() else defaultHeroHeightPx
+                heroPx + itemSpacingPx + (firstIdx - 1) * fallbackItemStridePx + firstOffset
+            }
+            (approxScrollY / scrollFadeSpanPx).coerceIn(0f, 1f)
+        }
+    }
+    val isSkyVisible by remember(scrollRateState) {
+        derivedStateOf { scrollRateState.value < 1f }
+    }
+
     OriginWeatherTheme(
         location = location,
-        darkTheme = isDarkTheme
+        darkTheme = isDarkTheme,
+        animateLiquidPhase = isSkyVisible && !isOccluded && !isFragmentHidden
     ) {
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
@@ -466,33 +497,6 @@ fun OriginHomeScreen(
             isBackgroundAnimationEnabled &&
             !powerSaveMode
 
-        val scrollFadeSpanPx = with(density) { statusTop.toPx() + 420.dp.toPx() }
-        val defaultHeroHeightPx = with(density) { 210.dp.toPx() }
-        val itemSpacingPx = with(density) { 12.dp.toPx() }
-        val fallbackItemStridePx = with(density) { 200.dp.toPx() }
-        val scrollRateState = remember(
-            scrollFadeSpanPx,
-            defaultHeroHeightPx,
-            itemSpacingPx,
-            fallbackItemStridePx
-        ) {
-            derivedStateOf {
-                val currentList = activeListState
-                val firstIdx = currentList.firstVisibleItemIndex
-                val firstOffset = currentList.firstVisibleItemScrollOffset.toFloat()
-                val approxScrollY = if (firstIdx == 0) {
-                    firstOffset
-                } else {
-                    val heroPx = if (activeHeroHeightPx > 0) activeHeroHeightPx.toFloat() else defaultHeroHeightPx
-                    heroPx + itemSpacingPx + (firstIdx - 1) * fallbackItemStridePx + firstOffset
-                }
-                (approxScrollY / scrollFadeSpanPx).coerceIn(0f, 1f)
-            }
-        }
-        val isSkyVisible by remember(scrollRateState) {
-            derivedStateOf { scrollRateState.value < 1f }
-        }
-
         val skyState = remember(context) { OriginSkyCanvasState(context) }
         var canvasWidthPx by remember { mutableIntStateOf(0) }
         var canvasHeightPx by remember { mutableIntStateOf(0) }
@@ -513,14 +517,19 @@ fun OriginHomeScreen(
         }
         val frameIntervalNs = if (isHighFrameRateWeather) 15_500_000L else 32_000_000L
 
+        val isHomeSkyActive = shouldAnimateSky && isSkyVisible && !isOccluded && !isFragmentHidden
+
         // Lifecycle-aware adaptive sky animation loop (~60fps for rain/hail/wind/storms, ~30fps otherwise);
-        // halts when animations are off, battery saver is active, or the user has scrolled past the sky span.
-        LaunchedEffect(skyState, shouldAnimateSky, isSkyVisible, frameIntervalNs, lifecycleOwner) {
-            if (!shouldAnimateSky || !isSkyVisible) return@LaunchedEffect
+        // halts when animations are off, battery saver is active, occluded, hidden, or scrolled past the sky span.
+        LaunchedEffect(skyState, isHomeSkyActive, isHighFrameRateWeather, frameIntervalNs, lifecycleOwner) {
+            if (!isHomeSkyActive) return@LaunchedEffect
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 skyState.resetFrameClock()
                 var lastTickNs = 0L
                 while (true) {
+                    if (!isHighFrameRateWeather) {
+                        delay(28L)
+                    }
                     withFrameNanos { frameTimeNs ->
                         if (lastTickNs == 0L || frameTimeNs - lastTickNs >= frameIntervalNs) {
                             lastTickNs = frameTimeNs
@@ -531,9 +540,9 @@ fun OriginHomeScreen(
             }
         }
 
-        // Register gravity sensor only while sky animations are active and visible
-        LaunchedEffect(skyState, context, gravitySensorEnabled, shouldAnimateSky, isSkyVisible, lifecycleOwner) {
-            if (!gravitySensorEnabled || !shouldAnimateSky || !isSkyVisible) {
+        // Register gravity sensor only while sky animations are active, visible, and unoccluded
+        LaunchedEffect(skyState, context, gravitySensorEnabled, isHomeSkyActive, lifecycleOwner) {
+            if (!gravitySensorEnabled || !isHomeSkyActive) {
                 skyState.resetTilt()
                 return@LaunchedEffect
             }

@@ -171,29 +171,8 @@ fun OriginManagementLocationList(
 
     var isEditMode by rememberSaveable { mutableStateOf(false) }
 
-    // Subtle global atmospheric drift shared by all live city cards, gated by animation/motion settings
-    val animateCityCards = shouldAnimateCityCards(
-        isElementsAnimationEnabled = elementsAnimationEnabled,
-        isMotionReduced = motionReduced,
-        isPowerSaveMode = powerSaveMode
-    )
-    val driftPhaseState: State<Float> = if (animateCityCards) {
-        val infiniteTransition = rememberInfiniteTransition(label = "cityCardsShimmer")
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "cityCardDrift"
-        )
-    } else {
-        remember { mutableFloatStateOf(0.5f) }
-    }
-    val driftPhaseProvider = remember(driftPhaseState) {
-        { driftPhaseState.value }
-    }
+    // Static atmospheric glow position so idle city cards never redraw every VSync
+    val driftPhaseProvider = remember { { 0.5f } }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Inline borderless OriginOS Search Bar + Edit / Debug toggles

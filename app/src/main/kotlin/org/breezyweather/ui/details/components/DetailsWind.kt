@@ -413,6 +413,24 @@ private fun WindChart(
         windStrengthColors.mapValues { (_, color) -> Color(color).copy(alpha = 160f / 255f) }
     }
 
+    val topIcons = remember(mappedValues, context, iconSizePx) {
+        val iconCache = mutableMapOf<Int, androidx.compose.ui.graphics.ImageBitmap?>()
+        buildMap {
+            mappedValues.forEach { (x, wind) ->
+                val drawableArrow = wind.drawableArrow ?: return@forEach
+                val bmp = iconCache.getOrPut(drawableArrow) {
+                    AppCompatResources.getDrawable(context, drawableArrow)?.let {
+                        // Clear the vector's own baked-in `android:tint`
+                        it.mutate()
+                        it.setTintList(null)
+                        it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
+                    }
+                }
+                if (bmp != null) put(x, bmp)
+            }
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
@@ -420,20 +438,7 @@ private fun WindChart(
         maxY = maxY,
         topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
         topIconTint = iconColor,
-        topIconProvider = remember(mappedValues, iconSizePx) {
-            { x: Long ->
-                mappedValues[x]?.let { wind ->
-                    wind.drawableArrow?.let { drawableArrow ->
-                        AppCompatResources.getDrawable(context, drawableArrow)?.let {
-                            // Clear the vector's own baked-in `android:tint`
-                            it.mutate()
-                            it.setTintList(null)
-                            it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
-                        }
-                    }
-                }
-            }
-        },
+        topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
         endAxisValueFormatter = { _, value, _ -> endAxisFormatter(value) },
         colors = remember(windStrengthColors, windStrengthColorsAlpha) {
             persistentListOf(

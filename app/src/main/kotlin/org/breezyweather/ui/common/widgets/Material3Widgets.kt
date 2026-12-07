@@ -18,7 +18,7 @@ package org.breezyweather.ui.common.widgets
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.compose.foundation.Canvas
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -76,7 +77,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.breezyweather.R
@@ -137,21 +137,21 @@ fun Material3Scaffold(
 ) {
     val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     val isDark = isSystemInDarkTheme()
-
-    val skyBackdrop = rememberLayerBackdrop()
-    val overlayBackdrop = rememberLayerBackdrop()
-    val combinedOverlayBackdrop = rememberCombinedBackdrop(skyBackdrop, overlayBackdrop)
+    val supportsBackdrop = isOriginAtmospheric && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val skyBackdrop = if (supportsBackdrop) rememberLayerBackdrop() else null
     val originColors = org.breezyweather.ui.theme.originos.OriginTheme.colors
-    val backdrop = if (isOriginAtmospheric) {
-        originColors.skyBackdropBrush
-    } else if (isDark) {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFF0E1B3B), Color(0xFF0A1228), Color(0xFF090F22))
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFFDCEAFB), Color(0xFFECF3FC), Color(0xFFF3F7FD))
-        )
+    val backdrop = remember(isOriginAtmospheric, isDark, originColors) {
+        if (isOriginAtmospheric) {
+            originColors.skyBackdropBrush
+        } else if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF0E1B3B), Color(0xFF0A1228), Color(0xFF090F22))
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFFDCEAFB), Color(0xFFECF3FC), Color(0xFFF3F7FD))
+            )
+        }
     }
     val effectiveContentColor = if (isOriginAtmospheric) {
         originColors.onGlassPrimary
@@ -159,60 +159,69 @@ fun Material3Scaffold(
         contentColor
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        // Atmospheric backdrop recorded into skyBackdrop with subtle celestial light pockets
-        // so real GPU Liquid Glass refraction & Frosted Glass blur show genuine depth.
-        Canvas(
+        // Atmospheric backdrop recorded into skyBackdrop only when OriginOS atmospheric glass
+        // is active on API 31+, with cached radial light-pocket brushes.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(skyBackdrop)
-        ) {
-            drawRect(backdrop)
-            if (isOriginAtmospheric || isDark) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            originColors.accentPrimary.copy(alpha = 0.24f),
-                            originColors.accentPrimary.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.85f, size.height * 0.14f),
-                        radius = size.width * 0.72f
-                    ),
-                    center = Offset(size.width * 0.85f, size.height * 0.14f),
-                    radius = size.width * 0.72f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x2838BDF8),
-                            Color(0x0D0EA5E9),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.16f, size.height * 0.56f),
-                        radius = size.width * 0.68f
-                    ),
-                    center = Offset(size.width * 0.16f, size.height * 0.56f),
-                    radius = size.width * 0.68f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            originColors.skyHorizonGlow.copy(alpha = 0.22f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.78f, size.height * 0.88f),
-                        radius = size.width * 0.75f
-                    ),
-                    center = Offset(size.width * 0.78f, size.height * 0.88f),
-                    radius = size.width * 0.75f
-                )
-            }
-        }
+                .then(if (skyBackdrop != null) Modifier.layerBackdrop(skyBackdrop) else Modifier)
+                .drawWithCache {
+                    val drawCelestial = isOriginAtmospheric || isDark
+                    val topRightCenter = Offset(size.width * 0.85f, size.height * 0.14f)
+                    val topRightRadius = size.width * 0.72f
+                    val midLeftCenter = Offset(size.width * 0.16f, size.height * 0.56f)
+                    val midLeftRadius = size.width * 0.68f
+                    val bottomRightCenter = Offset(size.width * 0.78f, size.height * 0.88f)
+                    val bottomRightRadius = size.width * 0.75f
+
+                    val topRightBrush = if (drawCelestial) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                originColors.accentPrimary.copy(alpha = 0.24f),
+                                originColors.accentPrimary.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = topRightCenter,
+                            radius = topRightRadius
+                        )
+                    } else null
+                    val midLeftBrush = if (drawCelestial) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x2838BDF8),
+                                Color(0x0D0EA5E9),
+                                Color.Transparent
+                            ),
+                            center = midLeftCenter,
+                            radius = midLeftRadius
+                        )
+                    } else null
+                    val bottomRightBrush = if (drawCelestial) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                originColors.skyHorizonGlow.copy(alpha = 0.22f),
+                                Color.Transparent
+                            ),
+                            center = bottomRightCenter,
+                            radius = bottomRightRadius
+                        )
+                    } else null
+
+                    onDrawBehind {
+                        drawRect(backdrop)
+                        if (topRightBrush != null && midLeftBrush != null && bottomRightBrush != null) {
+                            drawCircle(brush = topRightBrush, center = topRightCenter, radius = topRightRadius)
+                            drawCircle(brush = midLeftBrush, center = midLeftCenter, radius = midLeftRadius)
+                            drawCircle(brush = bottomRightBrush, center = bottomRightCenter, radius = bottomRightRadius)
+                        }
+                    }
+                }
+        )
 
         val headerCollapseState = remember { OriginHeaderCollapseState() }
         CompositionLocalProvider(
             LocalOriginBackdrop provides skyBackdrop,
-            LocalOriginOverlayBackdrop provides combinedOverlayBackdrop,
+            LocalOriginOverlayBackdrop provides skyBackdrop,
             LocalOriginHeaderCollapseState provides headerCollapseState
         ) {
             Scaffold(
@@ -225,15 +234,7 @@ fun Material3Scaffold(
                 containerColor = Color.Transparent,
                 contentColor = effectiveContentColor,
                 contentWindowInsets = contentWindowInsets,
-                content = { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .layerBackdrop(overlayBackdrop)
-                    ) {
-                        content(innerPadding)
-                    }
-                }
+                content = content
             )
         }
     }

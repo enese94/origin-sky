@@ -100,11 +100,12 @@ class IconCartesianMarker(
                 fullXRange = ranges.minX..ranges.maxX,
                 maxLabelWidth = iconSizePx
             )
+            val selectedSet = if (selectedValues is Set<*>) selectedValues else selectedValues.toHashSet()
             val iconSizePxInt = iconSizePx.roundToInt()
             val top = (layerBounds.top - iconSizePx - verticalPadding.pixels).roundToInt()
 
             targets.forEach { target ->
-                if (selectedValues.none { it == target.x }) return@forEach
+                if (target.x !in selectedSet) return@forEach
                 val bitmap = iconProvider(target.x) ?: return@forEach
                 canvas.drawImageRect(
                     image = bitmap,

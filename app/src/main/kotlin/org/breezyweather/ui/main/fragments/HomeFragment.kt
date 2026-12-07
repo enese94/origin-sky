@@ -24,6 +24,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -58,6 +60,7 @@ class HomeFragment : MainModuleFragment() {
     private var resourceProvider: ResourceProvider? = null
     private var callback: Callback? = null
     private var lastCurrentLocation: Location? = null
+    private var isFragmentHidden by mutableStateOf(false)
 
     interface Callback {
         fun onEditIconClicked()
@@ -71,6 +74,7 @@ class HomeFragment : MainModuleFragment() {
         savedInstanceState: Bundle?,
     ): View {
         binding = FragmentHomeBinding.inflate(layoutInflater, container, false)
+        isFragmentHidden = isHidden
 
         initModel()
         initView()
@@ -93,6 +97,11 @@ class HomeFragment : MainModuleFragment() {
         } ?: false
 
         requireActivity().window.setSystemBarStyle(isLightBackground)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        isFragmentHidden = hidden
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -130,6 +139,7 @@ class HomeFragment : MainModuleFragment() {
                     indicatorTotal = indicatorState.total,
                     isDarkTheme = requireContext().isDarkMode,
                     isRefreshing = isLoadingState,
+                    isFragmentHidden = isFragmentHidden,
                     onForceRefresh = {
                         viewModel.updateWithUpdatingChecking(
                             triggeredByUser = true,

@@ -896,23 +896,29 @@ private fun TemperatureChart(
         }
     }
 
+    val topIcons = remember(mappedValues, provider, iconSizePx) {
+        val iconCache = mutableMapOf<Pair<WeatherCode, Boolean>, androidx.compose.ui.graphics.ImageBitmap>()
+        buildMap {
+            mappedValues.forEach { (x, hourly) ->
+                val code = hourly.weatherCode ?: return@forEach
+                val key = code to hourly.isDaylight
+                val bmp = iconCache.getOrPut(key) {
+                    ResourceHelper.getWeatherIcon(provider, code, hourly.isDaylight)
+                        .toBitmap(iconSizePx, iconSizePx)
+                        .asImageBitmap()
+                }
+                put(x, bmp)
+            }
+        }
+    }
+
     BreezyLineChart(
         location = location,
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = maxY,
         topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
-        topIconProvider = remember(mappedValues, iconSizePx) {
-            { x: Long ->
-                mappedValues[x]?.let { hourly ->
-                    hourly.weatherCode?.let {
-                        ResourceHelper.getWeatherIcon(provider, it, hourly.isDaylight)
-                            .toBitmap(iconSizePx, iconSizePx)
-                            .asImageBitmap()
-                    }
-                }
-            }
-        },
+        topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
         endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
         colors = remember {
             persistentListOf(

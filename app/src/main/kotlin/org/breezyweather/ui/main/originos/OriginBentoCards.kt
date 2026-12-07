@@ -128,6 +128,7 @@ import org.breezyweather.domain.weather.model.validAirQuality
 import org.breezyweather.domain.weather.model.validPollutants
 import org.breezyweather.domain.weather.originos.PressureTrend
 import org.breezyweather.domain.weather.originos.YesterdayComparisonHelper
+import org.breezyweather.ui.theme.originos.LocalOriginAnimationsEnabled
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.OriginThermalPalette
 import org.breezyweather.ui.theme.originos.components.OriginGlassCard
@@ -160,61 +161,11 @@ private val UV_SCALE_COLORS = listOf(
 )
 
 /**
- * Observes user animation preference, Android reduced-motion setting, and battery saver
- * so OriginOS micro-animations automatically settle immediately when motion should be reduced.
+ * Reads the hoisted OriginOS animations-enabled state provided by [org.breezyweather.ui.theme.originos.OriginWeatherTheme]
+ * so scrolling cards share a single observer instead of registering per-card receivers.
  */
 @Composable
-internal fun rememberOriginAnimationsEnabled(): Boolean {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val settings = remember(context) { SettingsManager.getInstance(context) }
-    var elementsEnabled by remember(context) { mutableStateOf(settings.isElementsAnimationEnabled) }
-    var motionReduced by remember(context) { mutableStateOf(context.isMotionReduced) }
-    var powerSaveMode by remember(context) { mutableStateOf(context.powerManager.isPowerSaveMode) }
-
-    DisposableEffect(context, lifecycleOwner) {
-        val busObserver = Observer<SettingsChangedMessage> {
-            val nextAnim = settings.isElementsAnimationEnabled
-            if (elementsEnabled != nextAnim) elementsEnabled = nextAnim
-        }
-        val bus = EventBus.instance.with(SettingsChangedMessage::class.java)
-        bus.observeForever(busObserver)
-
-        val powerSaveReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val nextPower = context.powerManager.isPowerSaveMode
-                if (powerSaveMode != nextPower) powerSaveMode = nextPower
-            }
-        }
-        ContextCompat.registerReceiver(
-            context,
-            powerSaveReceiver,
-            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-
-        val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val nextMotion = context.isMotionReduced
-                if (motionReduced != nextMotion) motionReduced = nextMotion
-                val nextPower = context.powerManager.isPowerSaveMode
-                if (powerSaveMode != nextPower) powerSaveMode = nextPower
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-
-        onDispose {
-            bus.removeObserver(busObserver)
-            try {
-                context.unregisterReceiver(powerSaveReceiver)
-            } catch (_: IllegalArgumentException) {
-            }
-            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-        }
-    }
-
-    return elementsEnabled && !motionReduced && !powerSaveMode
-}
+internal fun rememberOriginAnimationsEnabled(): Boolean = LocalOriginAnimationsEnabled.current
 
 /**
  * One-shot entry progress [State] (`0f` -> `1f`) keyed by [key] and [animationsEnabled].
