@@ -20,6 +20,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -27,7 +28,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import androidx.annotation.Size
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
 import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
@@ -159,6 +159,7 @@ class OriginWeatherImplementor(
     private val hailParticles = mutableListOf<HailParticle>()
     private val windRibbons = mutableListOf<WindRibbon>()
     private val windRibbonPath = Path()
+    private val rainDropMatrix = Matrix()
     private val tmpRect = RectF()
     private val airMotes = mutableListOf<AirMote>()
 
@@ -735,19 +736,16 @@ class OriginWeatherImplementor(
 
         if (rainParticles.isNotEmpty() && rainStreakBitmaps.isNotEmpty()) {
             val slantAngle = RAIN_SLANT_DEG + (rotation2D * 0.14f).coerceIn(-6f, 6f)
-            canvas.withRotation(slantAngle, viewW * 0.5f, viewH * 0.5f) {
-                for (drop in rainParticles) {
-                    val streakBmp = rainStreakBitmaps[drop.tier]
-                    val halfW = (drop.widthPx + 2f) * 0.5f
-                    bitmapPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
-                    tmpRect.set(
-                        drop.x - halfW,
-                        drop.y - drop.len,
-                        drop.x + halfW,
-                        drop.y
-                    )
-                    drawBitmap(streakBmp, null, tmpRect, bitmapPaint)
-                }
+            for (drop in rainParticles) {
+                val streakBmp = rainStreakBitmaps[drop.tier]
+                val halfBmpW = streakBmp.width * 0.5f
+                val scaleY = drop.len / streakBmp.height.toFloat()
+                rainDropMatrix.setTranslate(-halfBmpW, -streakBmp.height.toFloat())
+                rainDropMatrix.postScale(1f, scaleY)
+                rainDropMatrix.postRotate(slantAngle)
+                rainDropMatrix.postTranslate(drop.x, drop.y)
+                bitmapPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(streakBmp, rainDropMatrix, bitmapPaint)
             }
         }
 
