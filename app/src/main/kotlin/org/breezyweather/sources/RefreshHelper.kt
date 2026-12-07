@@ -624,9 +624,11 @@ class RefreshHelper @Inject constructor(
 
             // COMPLETE BACK TO YESTERDAY 00:00 MAX
             // TODO: Use Calendar to handle DST
-            val yesterdayMidnight = Date(Date().time - 1.days.inWholeMilliseconds)
-                .getIsoFormattedDate(location)
-                .toDateNoHour(location.timeZone)!!
+            val yesterdayMidnight by lazy(LazyThreadSafetyMode.NONE) {
+                Date(Date().time - 1.days.inWholeMilliseconds)
+                    .getIsoFormattedDate(location)
+                    .toDateNoHour(location.timeZone)!!
+            }
             var forecastUpdateTime = base.forecastUpdateTime
             var currentUpdateTime = base.currentUpdateTime
             var airQualityUpdateTime = base.airQualityUpdateTime
@@ -814,6 +816,19 @@ class RefreshHelper @Inject constructor(
                             )
                         )
                     }
+                }
+
+                // Fast-path when all requested features were served from cache without errors or parameter changes
+                if (location.weather != null &&
+                    !coordinatesChanged &&
+                    errors.isEmpty() &&
+                    locationParameters == location.parameters &&
+                    sourceCalls.values.all { it == null }
+                ) {
+                    return WeatherResult(
+                        location.weather!!.copy(base = base),
+                        emptyList()
+                    )
                 }
 
                 /*

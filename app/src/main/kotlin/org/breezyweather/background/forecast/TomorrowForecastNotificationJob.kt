@@ -17,30 +17,21 @@
 package org.breezyweather.background.forecast
 
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import org.breezyweather.common.extensions.cancelNotification
 import org.breezyweather.common.extensions.hasNotificationPermission
 import org.breezyweather.common.extensions.isRunning
-import org.breezyweather.common.extensions.setForegroundSafely
 import org.breezyweather.common.extensions.workManager
-import org.breezyweather.common.utils.helpers.LogHelper
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.remoteviews.Notifications
-import java.util.Calendar
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
 
 @HiltWorker
 class TomorrowForecastNotificationJob @AssistedInject constructor(
@@ -53,52 +44,15 @@ class TomorrowForecastNotificationJob @AssistedInject constructor(
     private val notifier = ForecastNotificationNotifier(context)
 
     override suspend fun doWork(): Result {
-        setForegroundSafely()
-
-        return try {
-            if (SettingsManager.getInstance(context).isTomorrowForecastEnabled) {
-                val location = locationRepository.getFirstLocation(withParameters = false)
-                if (location != null) {
-                    notifier.showComplete(
-                        location.copy(
-                            weather = weatherRepository.getWeatherByLocationId(
-                                location.formattedId,
-                                withDaily = true,
-                                withHourly = false,
-                                withMinutely = false,
-                                withAlerts = false,
-                                withNormals = false
-                            )
-                        ),
-                        today = false
-                    )
-                } else {
-                    notifier.dismiss(today = false)
-                }
-            } else {
-                notifier.dismiss(today = false)
-            }
-            Result.success()
-        } catch (e: Exception) {
-            e.message?.let { LogHelper.log(msg = it) }
-            Result.failure()
-        } finally {
-            context.cancelNotification(Notifications.ID_UPDATING_TOMORROW_FORECAST)
-
-            // Add a new job in 24 hours
-            setupTask(context, nextDay = true)
-        }
-    }
-
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        return ForegroundInfo(
-            Notifications.ID_UPDATING_TOMORROW_FORECAST,
-            notifier.showProgress(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
-            } else {
-                0
-            }
+        return executeForecastNotificationWork(
+            context = context,
+            locationRepository = locationRepository,
+            weatherRepository = weatherRepository,
+            notifier = notifier,
+            today = false,
+            isEnabled = SettingsManager.getInstance(context).isTomorrowForecastEnabled,
+            updatingNotificationId = Notifications.ID_UPDATING_TOMORROW_FORECAST,
+            rescheduleNextDay = { setupTask(context, nextDay = true) }
         )
     }
 
@@ -115,7 +69,7 @@ class TomorrowForecastNotificationJob @AssistedInject constructor(
                 if (context.hasNotificationPermission) {
                     val request = OneTimeWorkRequestBuilder<TomorrowForecastNotificationJob>()
                         .setInitialDelay(
-                            getForecastAlarmDelayInMinutes(settings.tomorrowForecastTime, nextDay),
+                            computeForecastAlarmDelayInMinutes(settings.tomorrowForecastTime, nextDay),
                             TimeUnit.MINUTES
                         )
                         .addTag(TAG)
@@ -131,22 +85,6 @@ class TomorrowForecastNotificationJob @AssistedInject constructor(
 
         fun stop(context: Context) {
             context.workManager.cancelUniqueWork(TAG)
-        }
-
-        private fun getForecastAlarmDelayInMinutes(time: String, nextDay: Boolean): Long {
-            val realTimes = intArrayOf(
-                Calendar.getInstance()[Calendar.HOUR_OF_DAY],
-                Calendar.getInstance()[Calendar.MINUTE]
-            )
-            val setTimes = intArrayOf(
-                time.split(":".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()[0].toInt(),
-                time.split(":".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()[1].toInt()
-            )
-            var delay = (setTimes[0] - realTimes[0]).hours.inWholeMinutes + (setTimes[1] - realTimes[1])
-            if (delay <= 0 || nextDay) {
-                delay += 1.days.inWholeMinutes
-            }
-            return delay
         }
     }
 }
