@@ -103,11 +103,14 @@ import retrofit2.Retrofit
 import java.text.Collator
 import java.util.Calendar
 import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
+import javax.inject.Singleton
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+@Singleton
 class OpenMeteoService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") val client: Retrofit.Builder,
@@ -120,27 +123,32 @@ class OpenMeteoService @Inject constructor(
 
     override val locationSearchAttribution = "Open-Meteo (CC BY 4.0) • GeoNames"
 
+    private val forecastApiCache = ConcurrentHashMap<String, OpenMeteoForecastApi>()
+    private val geocodingApiCache = ConcurrentHashMap<String, OpenMeteoGeocodingApi>()
+    private val airQualityApiCache = ConcurrentHashMap<String, OpenMeteoAirQualityApi>()
+
+    private fun <T> getOrCreateApi(
+        cache: ConcurrentHashMap<String, T>,
+        baseUrl: String,
+        serviceClass: Class<T>,
+    ): T {
+        cache[baseUrl]?.let { return it }
+        return synchronized(client) {
+            cache.getOrPut(baseUrl) {
+                client
+                    .baseUrl(baseUrl)
+                    .build()
+                    .create(serviceClass)
+            }
+        }
+    }
+
     private val mForecastApi: OpenMeteoForecastApi
-        get() {
-            return client
-                .baseUrl(forecastInstance!!)
-                .build()
-                .create(OpenMeteoForecastApi::class.java)
-        }
+        get() = getOrCreateApi(forecastApiCache, forecastInstance!!, OpenMeteoForecastApi::class.java)
     private val mGeocodingApi: OpenMeteoGeocodingApi
-        get() {
-            return client
-                .baseUrl(geocodingInstance!!)
-                .build()
-                .create(OpenMeteoGeocodingApi::class.java)
-        }
+        get() = getOrCreateApi(geocodingApiCache, geocodingInstance!!, OpenMeteoGeocodingApi::class.java)
     private val mAirQualityApi: OpenMeteoAirQualityApi
-        get() {
-            return client
-                .baseUrl(airQualityInstance!!)
-                .build()
-                .create(OpenMeteoAirQualityApi::class.java)
-        }
+        get() = getOrCreateApi(airQualityApiCache, airQualityInstance!!, OpenMeteoAirQualityApi::class.java)
 
     private val weatherAttribution = "Open-Meteo (CC BY 4.0)"
     private val airQualityAttribution = "Open-Meteo (CC BY 4.0) • CAMS ENSEMBLE data provider"

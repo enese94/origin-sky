@@ -30,6 +30,7 @@ import org.breezyweather.common.extensions.parseRawGeoJson
 import org.breezyweather.common.source.TimeZoneSource
 import java.util.TimeZone
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Offline timezone service
@@ -42,6 +43,7 @@ import javax.inject.Inject
  *  TF - Crozet islands are on a different timezone
  *  UM - US Minor Outlying Islands
  */
+@Singleton
 class BreezyTimeZoneService @Inject constructor(
     @ApplicationContext context: Context,
 ) : TimeZoneSource {

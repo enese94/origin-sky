@@ -53,6 +53,7 @@ import retrofit2.Retrofit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Open-source system used by many African countries
@@ -103,12 +104,20 @@ abstract class ClimWebService : HttpSource(), WeatherSource, ConfigurableSource,
     protected abstract val alertAttribution: String
     protected abstract val normalsAttribution: String
 
+    private val apiCache = ConcurrentHashMap<String, ClimWebApi>()
+
     protected val mApi: ClimWebApi
         get() {
-            return jsonClient
-                .baseUrl(instance!!)
-                .build()
-                .create(ClimWebApi::class.java)
+            val resolvedBaseUrl = instance!!
+            apiCache[resolvedBaseUrl]?.let { return it }
+            return synchronized(jsonClient) {
+                apiCache.getOrPut(resolvedBaseUrl) {
+                    jsonClient
+                        .baseUrl(resolvedBaseUrl)
+                        .build()
+                        .create(ClimWebApi::class.java)
+                }
+            }
         }
 
     // SECONDARY WEATHER SOURCE

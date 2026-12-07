@@ -40,8 +40,10 @@ import org.breezyweather.sources.common.xml.CapAlert
 import retrofit2.Retrofit
 import java.util.Objects
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 
+@Singleton
 class FpasService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") jsonClient: Retrofit.Builder,

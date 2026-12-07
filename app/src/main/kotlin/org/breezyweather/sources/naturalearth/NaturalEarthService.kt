@@ -38,6 +38,7 @@ import org.breezyweather.common.source.ReverseGeocodingSource
 import org.breezyweather.common.utils.helpers.LogHelper
 import org.breezyweather.sources.RefreshHelper
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Natural Earth reverse geocoding
@@ -54,6 +55,7 @@ import javax.inject.Inject
  * TODO: It would be best to make our own converter so that we can exclude features we don’t want and
  *  make the geojson file more lightweight
  */
+@Singleton
 class NaturalEarthService @Inject constructor(
     @ApplicationContext context: Context,
 ) : ReverseGeocodingSource {

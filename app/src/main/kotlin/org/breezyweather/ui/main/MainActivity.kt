@@ -75,7 +75,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
-import org.breezyweather.Migrations
 import org.breezyweather.R
 import org.breezyweather.background.weather.WeatherUpdateJob
 import org.breezyweather.common.activities.BreezyActivity
@@ -216,22 +215,26 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
     }
 
     fun enableCurrentLocationAndRefresh(closeManagementDrawer: Boolean = true) {
+        val applySelectionAndRefresh: (String) -> Unit = { targetId ->
+            viewModel.setLocation(targetId)
+            if (closeManagementDrawer && isOrWillManagementFragmentVisible) {
+                setManagementFragmentVisibility(false)
+            }
+            viewModel.updateWithUpdatingChecking(
+                triggeredByUser = true,
+                checkPermissions = true
+            )
+        }
+
         val alreadyHasCurrent = viewModel.validLocationList.value.firstOrNull { it.isCurrentPosition }
-        val target = if (alreadyHasCurrent != null) {
-            alreadyHasCurrent
+        if (alreadyHasCurrent != null) {
+            applySelectionAndRefresh(alreadyHasCurrent.formattedId)
         } else {
-            Location(isCurrentPosition = true).applyDefaultPreset(sourceManager).also { newCurrent ->
-                viewModel.addLocation(newCurrent, 0, this)
+            val newCurrent = Location(isCurrentPosition = true).applyDefaultPreset(sourceManager)
+            viewModel.addLocation(newCurrent, 0, this) {
+                applySelectionAndRefresh(newCurrent.formattedId)
             }
         }
-        viewModel.setLocation(target.formattedId)
-        if (closeManagementDrawer && isOrWillManagementFragmentVisible) {
-            setManagementFragmentVisibility(false)
-        }
-        viewModel.updateWithUpdatingChecking(
-            triggeredByUser = true,
-            checkPermissions = true
-        )
     }
 
     private val fragmentsLifecycleCallback = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -279,13 +282,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
             }
         }
 
-        val isLaunch = savedInstanceState == null
-
         super.onCreate(savedInstanceState)
-
-        if (isLaunch) {
-            Migrations.upgrade(applicationContext, sourceManager, locationRepository, weatherRepository)
-        }
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentsLifecycleCallback, false)
@@ -397,7 +394,7 @@ class MainActivity : BreezyActivity(), HomeFragment.Callback, ManagementFragment
         viewModel = ViewModelProvider(this)[MainActivityViewModel::class.java]
         if (!viewModel.checkIsNewInstance()) return
         if (newActivity) {
-            viewModel.init(formattedId = getLocationId(intent))
+            viewModel.init(formattedId = getLocationId(intent), runMigrations = true)
         } else {
             viewModel.init()
         }

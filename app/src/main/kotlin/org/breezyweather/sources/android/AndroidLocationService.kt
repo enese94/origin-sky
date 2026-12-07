@@ -36,10 +36,12 @@ import org.breezyweather.common.source.LocationSource
 import org.breezyweather.common.utils.helpers.LogHelper
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @SuppressLint("MissingPermission")
+@Singleton
 class AndroidLocationService @Inject constructor() : LocationSource {
 
     override val id = "native"

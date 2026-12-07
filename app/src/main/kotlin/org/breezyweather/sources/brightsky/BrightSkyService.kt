@@ -70,10 +70,13 @@ import org.breezyweather.unit.temperature.Temperature.Companion.celsius
 import retrofit2.Retrofit
 import java.util.Calendar
 import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
+import javax.inject.Singleton
 import kotlin.time.Duration.Companion.minutes
 
+@Singleton
 class BrightSkyService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") val client: Retrofit.Builder,
@@ -87,12 +90,20 @@ class BrightSkyService @Inject constructor(
     private val weatherAttribution = "Bright Sky, Data basis: Deutscher Wetterdienst. " +
         context.getString(R.string.data_modified, context.getString(R.string.brand_name))
 
+    private val apiCache = ConcurrentHashMap<String, BrightSkyApi>()
+
     private val mApi: BrightSkyApi
         get() {
-            return client
-                .baseUrl(instance!!)
-                .build()
-                .create(BrightSkyApi::class.java)
+            val baseUrl = instance!!
+            apiCache[baseUrl]?.let { return it }
+            return synchronized(client) {
+                apiCache.getOrPut(baseUrl) {
+                    client
+                        .baseUrl(baseUrl)
+                        .build()
+                        .create(BrightSkyApi::class.java)
+                }
+            }
         }
 
     override val supportedFeatures = mapOf(

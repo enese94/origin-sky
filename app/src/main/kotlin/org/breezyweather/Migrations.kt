@@ -22,7 +22,8 @@ import android.os.Build
 import breezyweather.data.location.LocationRepository
 import breezyweather.data.weather.WeatherRepository
 import breezyweather.domain.source.SourceFeature
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.background.forecast.TodayForecastNotificationJob
 import org.breezyweather.background.forecast.TomorrowForecastNotificationJob
 import org.breezyweather.background.weather.WeatherUpdateJob
@@ -40,12 +41,12 @@ object Migrations {
      *
      * @return true if a migration is performed, false otherwise.
      */
-    fun upgrade(
+    suspend fun upgrade(
         context: Context,
         sourceManager: SourceManager,
         locationRepository: LocationRepository,
         weatherRepository: WeatherRepository,
-    ): Boolean {
+    ): Boolean = withContext(Dispatchers.IO) {
         val lastVersionCode = SettingsManager.getInstance(context).lastVersionCode
         val oldVersion = lastVersionCode
         if (oldVersion < BuildConfig.VERSION_CODE) {
@@ -101,8 +102,7 @@ object Migrations {
 
                 if (oldVersion < 50400) {
                     // V5.4.0 changes the way empty source value work on locations
-                    runBlocking {
-                        locationRepository.getAllLocations(withParameters = false)
+                    locationRepository.getAllLocations(withParameters = false)
                             .forEach {
                                 val source = sourceManager.getWeatherSource(it.forecastSource)
                                 if (source != null) {
@@ -160,7 +160,6 @@ object Migrations {
                                     )
                                 }
                             }
-                    }
                 }
 
                 if (oldVersion < 50402) {
@@ -177,8 +176,7 @@ object Migrations {
 
                 if (oldVersion < 50403) {
                     // V5.4.3 no longer uses forecastSource as reverseGeocodingSource. Migrates current location
-                    runBlocking {
-                        locationRepository.getAllLocations(withParameters = false)
+                    locationRepository.getAllLocations(withParameters = false)
                             .forEach {
                                 if (it.isCurrentPosition) {
                                     val source = sourceManager.getReverseGeocodingSource(it.forecastSource)
@@ -193,13 +191,11 @@ object Migrations {
                                     }
                                 }
                             }
-                    }
                 }
 
                 if (oldVersion < 50407) {
-                    runBlocking {
-                        // V5.4.7 removes incorrect INSEE code for Paris, Marseille, Lyon with Atmo France
-                        locationRepository.updateParameters(
+                    // V5.4.7 removes incorrect INSEE code for Paris, Marseille, Lyon with Atmo France
+                    locationRepository.updateParameters(
                             source = "atmofrance",
                             parameter = "citycode",
                             values = mapOf(
@@ -263,14 +259,12 @@ object Migrations {
                                 "arpae_cosmo_5m" to "italia_meteo_arpae_icon_2i"
                             )
                         )
-                    }
                 }
 
                 if (oldVersion < 60005) {
-                    runBlocking {
-                        // V6.0.5 makes so many database migrations that the data from previous versions is unusable
-                        // so let’s force a refresh
-                        weatherRepository.deleteAllWeathers()
+                    // V6.0.5 makes so many database migrations that the data from previous versions is unusable
+                    // so let’s force a refresh
+                    weatherRepository.deleteAllWeathers()
 
                         // V6.0.5 restricts Open-Meteo pollen to Europe, and Accu to US/Europe
                         locationRepository.getAllLocations(withParameters = false)
@@ -288,7 +282,6 @@ object Migrations {
                                     }
                                 }
                             }
-                    }
                 }
             }
 
@@ -299,9 +292,9 @@ object Migrations {
             TodayForecastNotificationJob.setupTask(context, false)
             TomorrowForecastNotificationJob.setupTask(context, false)
 
-            return oldVersion != 0
+            return@withContext oldVersion != 0
         }
 
-        return false
+        return@withContext false
     }
 }

@@ -36,8 +36,10 @@ import org.breezyweather.sources.gadgetbridge.json.GadgetbridgeData
 import org.breezyweather.sources.gadgetbridge.json.GadgetbridgeHourlyForecast
 import org.breezyweather.unit.ratio.Ratio
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.roundToInt
 
+@Singleton
 class GadgetbridgeService @Inject constructor() : BroadcastSource {
 
     override val id = "gadgetbridge"

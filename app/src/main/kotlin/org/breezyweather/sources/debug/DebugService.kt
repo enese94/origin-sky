@@ -43,10 +43,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
+@Singleton
 class DebugService @Inject constructor() : WeatherSource {
 
     override val id = "debug"

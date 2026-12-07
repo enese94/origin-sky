@@ -74,9 +74,11 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Objects
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 import kotlin.time.Duration.Companion.hours
 
+@Singleton
 class KnmiService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") client: Retrofit.Builder,

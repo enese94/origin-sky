@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.BreezyWeather
 import org.breezyweather.BuildConfig
 import org.breezyweather.R
@@ -248,17 +251,26 @@ fun AppearanceSettingsScreen(
                     mutableStateOf(listOf<ResourceProvider>())
                 }
                 val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+                val activeProviderName = remember(iconProviderState.value) {
+                    ResourcesProviderFactory
+                        .getNewInstance(iconProviderState.value)
+                        .providerName
+                }
 
                 PreferenceView(
                     title = stringResource(R.string.settings_appearance_icon_pack_title),
-                    summary = ResourcesProviderFactory
-                        .getNewInstance(iconProviderState.value)
-                        .providerName
+                    summary = activeProviderName
                 ) {
                     dialogIconPackOpenState.value = true
                 }
+                LaunchedEffect(dialogIconPackOpenState.value) {
+                    if (dialogIconPackOpenState.value) {
+                        listProviderState.value = withContext(Dispatchers.IO) {
+                            ResourcesProviderFactory.getProviderList(BreezyWeather.instance)
+                        }
+                    }
+                }
                 if (dialogIconPackOpenState.value) {
-                    listProviderState.value = ResourcesProviderFactory.getProviderList(BreezyWeather.instance)
                     val actionColor = if (isOriginAtmospheric) {
                         OriginTheme.colors.accentPrimary
                     } else {
@@ -311,7 +323,14 @@ fun AppearanceSettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                items(listProviderState.value) { iconPack ->
+                                items(
+                                    items = listProviderState.value,
+                                    key = { it.packageName },
+                                    contentType = { "icon_pack_item" }
+                                ) { iconPack ->
+                                    val iconBitmap = remember(iconPack.packageName) {
+                                        iconPack.providerIcon?.toBitmap()?.asImageBitmap()
+                                    }
                                     ListItem(
                                         colors = ListItemDefaults.colors(
                                             containerColor = androidx.compose.ui.graphics.Color.Transparent
@@ -328,7 +347,7 @@ fun AppearanceSettingsScreen(
                                             dialogIconPackOpenState.value = false
                                         },
                                         leadingContent = {
-                                            iconPack.providerIcon?.toBitmap()?.asImageBitmap()?.let { bitmap ->
+                                            iconBitmap?.let { bitmap ->
                                                 Image(
                                                     bitmap,
                                                     contentDescription = iconPack.providerName,

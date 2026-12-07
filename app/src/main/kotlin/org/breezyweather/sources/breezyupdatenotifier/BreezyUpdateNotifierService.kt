@@ -24,12 +24,14 @@ import org.breezyweather.BuildConfig
 import org.breezyweather.R
 import org.breezyweather.common.source.BroadcastSource
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Broadcasts the following:
  * - UpdatedLocationIds: An array of location IDs which got a weather update. Can be empty.
  * - AllLocationIds: An array of all location IDs. Helpful to detect added, swapped or deleted locations.
  */
+@Singleton
 class BreezyUpdateNotifierService @Inject constructor(
     @ApplicationContext context: Context,
 ) : BroadcastSource {

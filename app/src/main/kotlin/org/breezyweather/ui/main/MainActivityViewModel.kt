@@ -34,8 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.breezyweather.BuildConfig
+import org.breezyweather.Migrations
 import org.breezyweather.R
 import org.breezyweather.background.updater.AppUpdateChecker
 import org.breezyweather.common.activities.BreezyViewModel
@@ -123,10 +124,18 @@ class MainActivityViewModel @Inject constructor(
     private var initJob: Job? = null
 
     // life cycle.
-    fun init(formattedId: String? = null) {
+    fun init(formattedId: String? = null, runMigrations: Boolean = false) {
         onCleared()
         initJob?.cancel()
         initJob = viewModelScope.launch(Dispatchers.IO) {
+            if (runMigrations) {
+                Migrations.upgrade(
+                    getApplication(),
+                    sourceManager,
+                    locationRepository,
+                    weatherRepository
+                )
+            }
             val validList = initLocations()
 
             val requestedId = formattedId ?: savedStateHandle.get<String>(KEY_FORMATTED_ID)
@@ -521,39 +530,45 @@ class MainActivityViewModel @Inject constructor(
 
     // list.
 
-    // return false if failed.
     fun addLocation(
         location: Location,
         index: Int? = null,
         context: Context? = null, // Needed for timezone
-    ): Boolean {
+        onAdded: (() -> Unit)? = null,
+    ) {
         // do not add an existing location.
         if (validLocationList.value.firstOrNull { it.formattedId == location.formattedId } != null) {
-            return false
+            return
         }
 
         _locationListLoading.value = true
 
-        val locationWithValidTimeZone = if (context != null && location.isTimeZoneInvalid) {
-            location.copy(
-                timeZone = runBlocking {
-                    refreshHelper.getTimeZoneForLocation(context, location)
+        viewModelScope.launchIO {
+            val locationWithValidTimeZone = if (context != null && location.isTimeZoneInvalid) {
+                location.copy(
+                    timeZone = refreshHelper.getTimeZoneForLocation(context, location)
+                )
+            } else {
+                location
+            }
+
+            withContext(Dispatchers.Main) {
+                if (validLocationList.value.firstOrNull { it.formattedId == locationWithValidTimeZone.formattedId } != null) {
+                    _locationListLoading.value = false
+                    return@withContext
                 }
-            )
-        } else {
-            location
+
+                val valid = validLocationList.value.toMutableList()
+                valid.add((index ?: valid.size).coerceIn(0, valid.size), locationWithValidTimeZone)
+
+                updateInnerData(valid)
+                writeLocationList(locationList = valid)
+                postUpdate(valid, emptyArray())
+
+                _locationListLoading.value = false
+                onAdded?.invoke()
+            }
         }
-
-        val valid = validLocationList.value.toMutableList()
-        valid.add(index ?: valid.size, locationWithValidTimeZone)
-
-        updateInnerData(valid)
-        writeLocationList(locationList = valid)
-        postUpdate(valid, emptyArray())
-
-        _locationListLoading.value = false
-
-        return true
     }
 
     /**

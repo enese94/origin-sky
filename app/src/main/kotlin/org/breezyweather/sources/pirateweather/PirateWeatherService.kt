@@ -75,10 +75,12 @@ import org.breezyweather.unit.temperature.TemperatureUnit
 import retrofit2.Retrofit
 import java.util.Objects
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
+@Singleton
 class PirateWeatherService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") client: Retrofit.Builder,

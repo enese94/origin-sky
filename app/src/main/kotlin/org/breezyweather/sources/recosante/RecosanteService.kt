@@ -32,10 +32,12 @@ import org.breezyweather.common.source.WeatherSource
 import org.breezyweather.common.source.WeatherSource.Companion.PRIORITY_MEDIUM
 import org.breezyweather.common.source.WeatherSource.Companion.PRIORITY_NONE
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Recosanté pollen service.
  */
+@Singleton
 class RecosanteService @Inject constructor(
     @ApplicationContext context: Context,
 ) : HttpSource(), WeatherSource, RemovedSource {

@@ -124,7 +124,9 @@ import org.breezyweather.sources.veduris.VedurIsService
 import org.breezyweather.sources.wmosevereweather.WmoSevereWeatherService
 import java.text.Collator
 import javax.inject.Inject
+import javax.inject.Singleton
 
+@Singleton
 class SourceManager @Inject constructor(
     @ApplicationContext context: Context,
     accuService: AccuService,

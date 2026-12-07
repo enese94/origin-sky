@@ -23,11 +23,13 @@ import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.getCountryName
 import retrofit2.Retrofit
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 
 /**
  * Burundi
  */
+@Singleton
 class IgebuService @Inject constructor(
     @ApplicationContext injectedContext: Context,
     @Named("JsonClient") val injectedJsonClient: Retrofit.Builder,

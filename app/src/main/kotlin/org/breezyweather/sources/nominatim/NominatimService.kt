@@ -45,6 +45,7 @@ import org.breezyweather.sources.nominatim.json.NominatimLocationResult
 import retrofit2.Retrofit
 import java.net.URI
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 
 /**
@@ -53,6 +54,7 @@ import javax.inject.Named
  * Search is not possible, as timezone is mandatory
  * Only supports reverse geocoding for current location, by falling back to device timezone
  */
+@Singleton
 class NominatimService @Inject constructor(
     @ApplicationContext context: Context,
     @Named("JsonClient") client: Retrofit.Builder,

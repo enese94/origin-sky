@@ -23,11 +23,13 @@ import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.getCountryName
 import retrofit2.Retrofit
 import javax.inject.Inject
+import javax.inject.Singleton
 import javax.inject.Named
 
 /**
  * Burkina Faso
  */
+@Singleton
 class AnamBfService @Inject constructor(
     @ApplicationContext injectedContext: Context,
     @Named("JsonClient") val injectedJsonClient: Retrofit.Builder,
