@@ -139,4 +139,153 @@ class OriginBackgroundSyncManagerTest {
             isAutoWork = false
         ) shouldBe false
     }
+
+    @Test
+    fun `shouldReschedulePeriodicWork avoids redundant reschedules`() {
+        val desired = OriginBackgroundSyncManager.computePeriodicSignature(
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = true,
+            ignoreBatteryLow = true
+        )
+        desired shouldBe "60:true"
+
+        // Active work with matching signature -> do NOT reschedule
+        OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+            desiredSignature = desired,
+            lastAppliedSignature = "60:true",
+            hasActiveWork = true
+        ) shouldBe false
+
+        // Missing active work -> must schedule
+        OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+            desiredSignature = desired,
+            lastAppliedSignature = "60:true",
+            hasActiveWork = false
+        ) shouldBe true
+
+        // Signature changed (e.g. hasCurrentLocation flipped false -> interval changed 60 -> 90) -> must reschedule
+        val fixedOnlySignature = OriginBackgroundSyncManager.computePeriodicSignature(
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = false,
+            ignoreBatteryLow = true
+        )
+        fixedOnlySignature shouldBe "90:true"
+        OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+            desiredSignature = fixedOnlySignature,
+            lastAppliedSignature = "60:true",
+            hasActiveWork = true
+        ) shouldBe true
+
+        // Both intervals disabled and no active work -> no need to call cancel
+        OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+            desiredSignature = null,
+            lastAppliedSignature = null,
+            hasActiveWork = false
+        ) shouldBe false
+
+        // Both intervals disabled while work still active -> needs cancel
+        OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+            desiredSignature = null,
+            lastAppliedSignature = "60:true",
+            hasActiveWork = true
+        ) shouldBe true
+    }
+
+    @Test
+    fun `isSyncDue prevents 5-minute retry storm when location fails or permission missing`() {
+        val minuteMs = 60_000L
+        val now = 10_000L * minuteMs
+
+        // Location permission missing or disabled -> locationUpdateLastTimestamp == 0L must NOT loop
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = now - 20 * minuteMs,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = 0L,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = true,
+            canAttemptLocation = false
+        ) shouldBe false
+
+        // Location failed 10 min ago while lastLocationMs == 0L -> backed off (>= 60 min / 30 min floor), NOT due after 5 min
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = now - 20 * minuteMs,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = 0L,
+            locationInterval = LocationUpdateInterval.INTERVAL_0_15,
+            hasCurrentLocation = true,
+            lastLocationAttemptMs = now - 10 * minuteMs,
+            locationFailureCount = 1,
+            canAttemptLocation = true
+        ) shouldBe false
+
+        // 2 consecutive failures -> 60m backoff; 35 min later with 15m interval is still backed off
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = now - 20 * minuteMs,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = 0L,
+            locationInterval = LocationUpdateInterval.INTERVAL_0_15,
+            hasCurrentLocation = true,
+            lastLocationAttemptMs = now - 35 * minuteMs,
+            locationFailureCount = 2,
+            canAttemptLocation = true
+        ) shouldBe false
+
+        // After 65 min (>= 60m backoff for 2 failures) -> due again
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = now - 20 * minuteMs,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = 0L,
+            locationInterval = LocationUpdateInterval.INTERVAL_0_15,
+            hasCurrentLocation = true,
+            lastLocationAttemptMs = now - 65 * minuteMs,
+            locationFailureCount = 2,
+            canAttemptLocation = true
+        ) shouldBe true
+
+        // Unusable location in auto check respects failure backoff too
+        OriginBackgroundSyncManager.shouldAttemptLocationCheck(
+            nowMs = now,
+            lastLocationMs = 0L,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = true,
+            lastLocationAttemptMs = now - 10 * minuteMs,
+            locationFailureCount = 1,
+            hasUnusableCurrentLocation = true,
+            canAttemptLocation = true
+        ) shouldBe false
+    }
+
+    @Test
+    fun `isSyncDue debounces opportunistic triggers and initial weather attempt failures`() {
+        val minuteMs = 60_000L
+        val now = 10_000L * minuteMs
+
+        // Recent opportunistic trigger blocks rapid follow-up within 5 minutes
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = now - 120 * minuteMs,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = now - 120 * minuteMs,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = true,
+            lastOpportunisticTriggerMs = now - 2 * minuteMs
+        ) shouldBe false
+
+        // Initial weather failure (lastWeatherMs == 0L, lastWeatherAttemptMs == 10m ago) respects interval
+        OriginBackgroundSyncManager.isSyncDue(
+            nowMs = now,
+            lastWeatherMs = 0L,
+            weatherInterval = UpdateInterval.INTERVAL_1_30,
+            lastLocationMs = now - 10 * minuteMs,
+            locationInterval = LocationUpdateInterval.INTERVAL_1_00,
+            hasCurrentLocation = true,
+            lastWeatherAttemptMs = now - 10 * minuteMs
+        ) shouldBe false
+    }
 }

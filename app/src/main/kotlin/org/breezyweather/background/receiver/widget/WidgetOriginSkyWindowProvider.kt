@@ -41,15 +41,7 @@ class WidgetOriginSkyWindowProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        OriginWidgetProviderHelper.launchUpdate(
-            receiver = this,
-            context = context,
-            locationRepository = locationRepository,
-            weatherRepository = weatherRepository,
-            withHourly = true,
-            isEnabled = OriginSkyWindowWidgetIMP::isEnabled,
-            updateView = OriginSkyWindowWidgetIMP::updateWidgetView
-        )
+        updateWidgets(context, triggerSyncIfStale = true)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -58,6 +50,19 @@ class WidgetOriginSkyWindowProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        updateWidgets(context, triggerSyncIfStale = false)
+    }
+
+    private fun updateWidgets(context: Context, triggerSyncIfStale: Boolean) {
+        OriginWidgetProviderHelper.launchUpdate(
+            receiver = this,
+            context = context,
+            locationRepository = locationRepository,
+            weatherRepository = weatherRepository,
+            withHourly = true,
+            triggerSyncIfStale = triggerSyncIfStale,
+            isEnabled = OriginSkyWindowWidgetIMP::isEnabled,
+            updateView = OriginSkyWindowWidgetIMP::updateWidgetView
+        )
     }
 }

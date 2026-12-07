@@ -19,11 +19,9 @@ package org.breezyweather.background.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.work.WorkInfo
-import androidx.work.WorkQuery
+import breezyweather.data.location.LocationRepository
 import dagger.hilt.android.AndroidEntryPoint
 import org.breezyweather.background.weather.WeatherUpdateJob
-import org.breezyweather.common.extensions.workManager
 import org.breezyweather.remoteviews.presenters.notification.WidgetNotificationIMP
 import org.breezyweather.sources.RefreshHelper
 import javax.inject.Inject
@@ -38,21 +36,30 @@ class BootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var refreshHelper: RefreshHelper
 
+    @Inject
+    lateinit var locationRepository: LocationRepository
+
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action.isNullOrEmpty()) return
         when (action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 launchAsyncBroadcast {
-                    WeatherUpdateJob.setupTask(context)
-                    context.workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
-
-                    refreshHelper.updateWidgetIfNecessary(context)
-                    if (WidgetNotificationIMP.isEnabled(context)) {
-                        refreshHelper.updateNotificationIfNecessary(context)
-                    }
+                    handleBootOrUpgrade(context)
                 }
             }
+        }
+    }
+
+    internal suspend fun handleBootOrUpgrade(context: Context) {
+        val hasCurrentLocation = locationRepository
+            .getAllLocations(withParameters = false)
+            .any { it.isCurrentPosition }
+        WeatherUpdateJob.setupTask(context, hasCurrentLocation = hasCurrentLocation)
+
+        refreshHelper.updateWidgetIfNecessary(context)
+        if (WidgetNotificationIMP.isEnabled(context)) {
+            refreshHelper.updateNotificationIfNecessary(context)
         }
     }
 }

@@ -43,6 +43,19 @@ class WidgetOriginMultiCityProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+        updateWidgets(context, triggerSyncIfStale = true)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        updateWidgets(context, triggerSyncIfStale = false)
+    }
+
+    private fun updateWidgets(context: Context, triggerSyncIfStale: Boolean) {
         if (!OriginMultiCityWidgetIMP.isEnabled(context)) return
         launchAsyncBroadcast {
             val locationList = locationRepository.getXLocations(3, withParameters = false).toMutableList()
@@ -59,19 +72,12 @@ class WidgetOriginMultiCityProvider : AppWidgetProvider() {
                 )
             }
             OriginMultiCityWidgetIMP.updateWidgetView(context, locationList)
-            OriginBackgroundSyncManager.triggerIfStale(
-                context = context,
-                hasCurrentLocation = locationList.any { it.isCurrentPosition }
-            )
+            if (triggerSyncIfStale) {
+                OriginBackgroundSyncManager.triggerIfStale(
+                    context = context,
+                    hasCurrentLocation = locationList.any { it.isCurrentPosition }
+                )
+            }
         }
-    }
-
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetId: Int,
-        newOptions: Bundle,
-    ) {
-        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 }

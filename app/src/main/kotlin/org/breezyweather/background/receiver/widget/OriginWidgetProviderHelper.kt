@@ -32,6 +32,7 @@ internal object OriginWidgetProviderHelper {
         locationRepository: LocationRepository,
         weatherRepository: WeatherRepository,
         withHourly: Boolean,
+        triggerSyncIfStale: Boolean = true,
         isEnabled: (Context) -> Boolean,
         updateView: (Context, Location?) -> Unit,
     ) {
@@ -51,10 +52,12 @@ internal object OriginWidgetProviderHelper {
                     )
                 )
             )
-            OriginBackgroundSyncManager.triggerIfStale(
-                context = context,
-                hasCurrentLocation = location?.isCurrentPosition == true
-            )
+            if (triggerSyncIfStale) {
+                OriginBackgroundSyncManager.triggerIfStale(
+                    context = context,
+                    hasCurrentLocation = location?.isCurrentPosition == true
+                )
+            }
         }
     }
 }

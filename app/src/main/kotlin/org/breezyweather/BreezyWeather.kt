@@ -41,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.breezyweather.background.weather.OriginBackgroundSyncManager
 import org.breezyweather.common.activities.BreezyActivity
+import org.breezyweather.common.extensions.isOnline
 import org.breezyweather.common.extensions.uiModeManager
 import org.breezyweather.common.extensions.workManager
 import org.breezyweather.common.utils.AndroidSignatureFinder
@@ -121,6 +122,10 @@ class BreezyWeather : Application(), Configuration.Provider {
             val unlockReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action == Intent.ACTION_USER_PRESENT) {
+                        val settings = SettingsManager.getInstance(context)
+                        if (!settings.isOriginPowerResilientSyncEnabled || !context.isOnline()) {
+                            return
+                        }
                         val pendingResult = goAsync()
                         applicationScope.launch {
                             try {

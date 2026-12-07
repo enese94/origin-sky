@@ -97,9 +97,9 @@ class WeatherUpdateJob @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val isAutoWork = tags.contains(WORK_NAME_AUTO) || tags.contains(WORK_NAME_AUTO_OPPORTUNISTIC)
         if (isAutoWork) {
-            // Find a running manual worker. If exists, try again later
+            // A manual refresh is already running; skip redundant auto retry
             if (context.workManager.isRunning(WORK_NAME_MANUAL)) {
-                return Result.retry()
+                return Result.success()
             }
         }
 
@@ -235,22 +235,28 @@ class WeatherUpdateJob @AssistedInject constructor(
         val failedUpdates = CopyOnWriteArrayList<Pair<Location, String?>>()
 
         val currentLocations = locationsToUpdate.filter { it.isCurrentPosition }
-        val locationIntervalMs = settings.locationUpdateInterval.interval?.inWholeMilliseconds
         val shouldCheckLocation = currentLocations.isNotEmpty() && (
             !isAutoWork ||
-                currentLocations.any { !it.isUsable } ||
-                (
-                    locationIntervalMs != null &&
-                        (settings.locationUpdateLastTimestamp <= 0L ||
-                            nowMs - settings.locationUpdateLastTimestamp >= locationIntervalMs)
-                    )
+                OriginBackgroundSyncManager.shouldAttemptAutoLocationCheck(
+                    context = context,
+                    nowMs = nowMs,
+                    lastLocationMs = settings.locationUpdateLastTimestamp,
+                    locationInterval = settings.locationUpdateInterval,
+                    hasUnusableCurrentLocation = currentLocations.any { !it.isUsable }
+                )
             )
 
         /**
          * Update coordinates when a current-position location is due or manual
          */
         val updateCoordinatesErrors = if (shouldCheckLocation) {
-            updateCoordinates()
+            updateCoordinates().also { errors ->
+                OriginBackgroundSyncManager.recordLocationAttempt(
+                    context = context,
+                    nowMs = nowMs,
+                    succeeded = errors.isEmpty()
+                )
+            }
         } else {
             emptyList()
         }
@@ -297,12 +303,15 @@ class WeatherUpdateJob @AssistedInject constructor(
                             isAutoWork = isAutoWork
                         )
                         if (skipNetworkWeather && location.weather != null) {
-                            newUpdates.add(
-                                location to locationResult.location.copy(weather = location.weather)
-                            )
+                            if (hasLocationMetadataChanged(location, locationResult.location)) {
+                                newUpdates.add(
+                                    location to locationResult.location.copy(weather = location.weather)
+                                )
+                            }
                         } else {
                             if (!stampedWeatherTimestamp) {
                                 settings.weatherUpdateLastTimestamp = nowMs
+                                OriginBackgroundSyncManager.recordWeatherAttempt(context, nowMs)
                                 stampedWeatherTimestamp = true
                             }
                             val ignoreCaching = SphericalUtil.computeDistanceBetween(
@@ -321,6 +330,8 @@ class WeatherUpdateJob @AssistedInject constructor(
                                 failedUpdates.add(location to it.getMessage(context, sourceManager))
                             }
                         }
+                    } else if (isAutoWork && previousWeatherUpdateMs <= 0L) {
+                        OriginBackgroundSyncManager.recordWeatherAttempt(context, nowMs)
                     }
                 } catch (e: Throwable) {
                     e.printStackTrace()
@@ -508,8 +519,57 @@ class WeatherUpdateJob @AssistedInject constructor(
         private const val MINUTES_PER_HOUR: Long = 60
         private const val BACKOFF_DELAY_MINUTES: Long = 10
 
+        internal fun hasLocationMetadataChanged(before: Location, after: Location): Boolean {
+            return before.latitude != after.latitude ||
+                before.longitude != after.longitude ||
+                before.timeZone.id != after.timeZone.id ||
+                before.country != after.country ||
+                before.countryCode != after.countryCode ||
+                before.admin1 != after.admin1 ||
+                before.admin2 != after.admin2 ||
+                before.admin3 != after.admin3 ||
+                before.admin4 != after.admin4 ||
+                before.city != after.city ||
+                before.cityId != after.cityId ||
+                before.district != after.district ||
+                before.customName != after.customName ||
+                before.needsGeocodeRefresh != after.needsGeocodeRefresh ||
+                before.copy(weather = null) != after.copy(weather = null)
+        }
+
         fun cancelAllWorks(context: Context) {
             context.workManager.cancelAllWorkByTag(TAG)
+            OriginBackgroundSyncManager.recordAppliedPeriodicSignature(context, null)
+        }
+
+        suspend fun ensureTaskScheduled(
+            context: Context,
+            hasCurrentLocation: Boolean = true,
+        ) {
+            val settings = SettingsManager.getInstance(context)
+            val desiredSignature = OriginBackgroundSyncManager.computePeriodicSignature(
+                weatherInterval = settings.updateInterval,
+                locationInterval = settings.locationUpdateInterval,
+                hasCurrentLocation = hasCurrentLocation,
+                ignoreBatteryLow = settings.ignoreUpdatesWhenBatteryLow
+            )
+            val existingInfos = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.workManager.getWorkInfosForUniqueWork(WORK_NAME_AUTO).get()
+            }
+            val hasActiveWork = existingInfos.any {
+                it.state == WorkInfo.State.ENQUEUED ||
+                    it.state == WorkInfo.State.RUNNING ||
+                    it.state == WorkInfo.State.BLOCKED
+            }
+            val lastAppliedSignature = OriginBackgroundSyncManager.getAppliedPeriodicSignature(context)
+            if (OriginBackgroundSyncManager.shouldReschedulePeriodicWork(
+                    desiredSignature = desiredSignature,
+                    lastAppliedSignature = lastAppliedSignature,
+                    hasActiveWork = hasActiveWork
+                )
+            ) {
+                setupTask(context, hasCurrentLocation = hasCurrentLocation)
+            }
         }
 
         fun setupTask(
@@ -545,8 +605,13 @@ class WeatherUpdateJob @AssistedInject constructor(
                     ExistingPeriodicWorkPolicy.UPDATE,
                     request
                 )
+                OriginBackgroundSyncManager.recordAppliedPeriodicSignature(
+                    context,
+                    "$effectiveIntervalMinutes:${settings.ignoreUpdatesWhenBatteryLow}"
+                )
             } else {
                 context.workManager.cancelUniqueWork(WORK_NAME_AUTO)
+                OriginBackgroundSyncManager.recordAppliedPeriodicSignature(context, null)
             }
         }
 
@@ -563,9 +628,14 @@ class WeatherUpdateJob @AssistedInject constructor(
             val inputData = workDataOf(
                 KEY_LOCATION to location?.formattedId
             )
+            val constraints = Constraints(
+                requiredNetworkType = NetworkType.CONNECTED
+            )
             val request = OneTimeWorkRequestBuilder<WeatherUpdateJob>()
                 .addTag(TAG)
                 .addTag(WORK_NAME_MANUAL)
+                .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, BACKOFF_DELAY_MINUTES, TimeUnit.MINUTES)
                 .setInputData(inputData)
                 .build()
             wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
@@ -588,6 +658,7 @@ class WeatherUpdateJob @AssistedInject constructor(
                 .addTag(TAG)
                 .addTag(WORK_NAME_AUTO_OPPORTUNISTIC)
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, BACKOFF_DELAY_MINUTES, TimeUnit.MINUTES)
                 .build()
             wm.enqueueUniqueWork(WORK_NAME_AUTO_OPPORTUNISTIC, ExistingWorkPolicy.KEEP, request)
 

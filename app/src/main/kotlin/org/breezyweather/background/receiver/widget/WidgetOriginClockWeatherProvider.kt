@@ -41,15 +41,7 @@ class WidgetOriginClockWeatherProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        OriginWidgetProviderHelper.launchUpdate(
-            receiver = this,
-            context = context,
-            locationRepository = locationRepository,
-            weatherRepository = weatherRepository,
-            withHourly = false,
-            isEnabled = OriginClockWeatherWidgetIMP::isEnabled,
-            updateView = OriginClockWeatherWidgetIMP::updateWidgetView
-        )
+        updateWidgets(context, triggerSyncIfStale = true)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -58,6 +50,19 @@ class WidgetOriginClockWeatherProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        updateWidgets(context, triggerSyncIfStale = false)
+    }
+
+    private fun updateWidgets(context: Context, triggerSyncIfStale: Boolean) {
+        OriginWidgetProviderHelper.launchUpdate(
+            receiver = this,
+            context = context,
+            locationRepository = locationRepository,
+            weatherRepository = weatherRepository,
+            withHourly = false,
+            triggerSyncIfStale = triggerSyncIfStale,
+            isEnabled = OriginClockWeatherWidgetIMP::isEnabled,
+            updateView = OriginClockWeatherWidgetIMP::updateWidgetView
+        )
     }
 }
