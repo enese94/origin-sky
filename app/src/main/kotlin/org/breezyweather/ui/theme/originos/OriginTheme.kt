@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -85,6 +86,19 @@ val LocalOriginGlassStyle = compositionLocalOf {
 }
 
 private val StaticLiquidPhaseState: State<Float> = mutableFloatStateOf(0.25f)
+
+/**
+ * Stable [State] indirection whose identity never changes across [shouldAnimateLiquidPhase]
+ * toggles, so [LocalOriginLiquidPhase] (a `staticCompositionLocalOf`) never forces a full-tree
+ * recomposition when the user scrolls past the sky span or opens/closes sheets.
+ */
+private class DelegatingFloatState(
+    initial: State<Float>,
+) : State<Float> {
+    var delegate: State<Float> by mutableStateOf(initial)
+    override val value: Float
+        get() = delegate.value
+}
 
 val LocalOriginLiquidPhase = staticCompositionLocalOf<State<Float>> {
     StaticLiquidPhaseState
@@ -218,7 +232,7 @@ fun OriginWeatherTheme(
         glassStyle == OriginGlassStyle.LIQUID_GLASS &&
         animationsEnabled
 
-    val liquidPhaseState: State<Float> = if (shouldAnimateLiquidPhase) {
+    val rawLiquidPhaseState: State<Float> = if (shouldAnimateLiquidPhase) {
         val transition = rememberInfiniteTransition(label = "originLiquidGlassPhase")
         transition.animateFloat(
             initialValue = 0f,
@@ -231,6 +245,12 @@ fun OriginWeatherTheme(
         )
     } else {
         StaticLiquidPhaseState
+    }
+    val liquidPhaseState = remember { DelegatingFloatState(rawLiquidPhaseState) }
+    SideEffect {
+        if (liquidPhaseState.delegate !== rawLiquidPhaseState) {
+            liquidPhaseState.delegate = rawLiquidPhaseState
+        }
     }
 
     val originColors = remember(weatherCode, isDaylight, darkTheme) {

@@ -44,7 +44,21 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import org.breezyweather.common.options.appearance.OriginGlassStyle
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
+
+private val LiquidHighlightColor = Color.White.copy(alpha = 0.48f)
+private val FrostedHighlightColor = Color.White.copy(alpha = 0.36f)
+private val FloatingGlassShadow = Shadow(
+    radius = 14.dp,
+    color = Color(0x28071122)
+)
+private val FloatingGlassShadowProvider: () -> Shadow = { FloatingGlassShadow }
+private val PressedGlassInnerShadow = InnerShadow(
+    radius = 10.dp,
+    color = Color(0x24FFFFFF)
+)
+private val PressedGlassInnerShadowProvider: () -> InnerShadow = { PressedGlassInnerShadow }
 
 enum class OriginGlassSurfaceRole {
     CARD,
@@ -95,11 +109,13 @@ data class OriginGlassSpec(
     val bottomFillColor: Color
         get() = fallbackFillBottom
 
-    val fillBrush: Brush
-        get() = Brush.verticalGradient(listOf(fallbackFillTop, fallbackFillBottom))
+    val fillBrush: Brush by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Brush.verticalGradient(listOf(fallbackFillTop, fallbackFillBottom))
+    }
 
-    val borderBrush: Brush
-        get() = Brush.verticalGradient(listOf(borderTopColor, borderMidColor, borderBottomColor))
+    val borderBrush: Brush by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Brush.verticalGradient(listOf(borderTopColor, borderMidColor, borderBottomColor))
+    }
 }
 
 object OriginGlassSpecs {
@@ -767,49 +783,58 @@ fun Modifier.originGlassSurface(
                 }
                 // Read phaseState.value and tiltState.value strictly inside the draw-phase highlight
                 // lambda so animated liquid sheen & tilt never trigger recomposition or RenderEffect rebuilds.
-                val liquidHighlight: () -> Highlight = remember(spec, phaseState, tiltState) {
-                    {
-                        val dynamicAngle = if (spec.usesDynamicAngleHighlight &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                        ) {
-                            45f + 22f * sin(phaseState.value * 2.0 * PI).toFloat() + tiltState.value
-                        } else {
-                            45f
+                // Cache the Highlight instance when angle is static or unchanged across multi-pass draws.
+                val usesDynamicAngle = spec.usesDynamicAngleHighlight &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                val liquidHighlight: () -> Highlight = if (usesDynamicAngle) {
+                    remember(spec, phaseState, tiltState) {
+                        var cachedAngle = Float.NaN
+                        var cachedHighlight: Highlight? = null
+                        {
+                            val dynamicAngle = 45f +
+                                22f * sin(phaseState.value * 2.0 * PI).toFloat() +
+                                tiltState.value
+                            val existing = cachedHighlight
+                            if (existing != null && abs(dynamicAngle - cachedAngle) < 0.01f) {
+                                existing
+                            } else {
+                                cachedAngle = dynamicAngle
+                                Highlight(
+                                    width = spec.highlightWidthDp.dp,
+                                    alpha = spec.highlightAlpha,
+                                    style = HighlightStyle.Default(
+                                        color = LiquidHighlightColor,
+                                        angle = dynamicAngle,
+                                        falloff = 2.4f
+                                    )
+                                ).also { cachedHighlight = it }
+                            }
                         }
-                        Highlight(
+                    }
+                } else {
+                    remember(spec) {
+                        val staticHighlight = Highlight(
                             width = spec.highlightWidthDp.dp,
                             alpha = spec.highlightAlpha,
                             style = HighlightStyle.Default(
-                                color = Color.White.copy(alpha = 0.48f),
-                                angle = dynamicAngle,
+                                color = LiquidHighlightColor,
+                                angle = 45f,
                                 falloff = 2.4f
                             )
                         )
+                        val provider: () -> Highlight = { staticHighlight }
+                        provider
                     }
                 }
-                val floatingShadow: (() -> Shadow)? = remember(isFloating) {
-                    if (isFloating) {
-                        {
-                            Shadow(
-                                radius = 14.dp,
-                                color = Color(0x28071122)
-                            )
-                        }
-                    } else {
-                        null
-                    }
+                val floatingShadow: (() -> Shadow)? = if (isFloating) {
+                    FloatingGlassShadowProvider
+                } else {
+                    null
                 }
-                val pressedInnerShadow: (() -> InnerShadow)? = remember(isPressed) {
-                    if (isPressed) {
-                        {
-                            InnerShadow(
-                                radius = 10.dp,
-                                color = Color(0x24FFFFFF)
-                            )
-                        }
-                    } else {
-                        null
-                    }
+                val pressedInnerShadow: (() -> InnerShadow)? = if (isPressed) {
+                    PressedGlassInnerShadowProvider
+                } else {
+                    null
                 }
                 this.drawBackdrop(
                     backdrop = backdrop,
@@ -834,15 +859,15 @@ fun Modifier.originGlassSurface(
                     }
                 }
                 val frostedHighlight: () -> Highlight = remember(spec) {
-                    {
-                        Highlight(
-                            width = spec.highlightWidthDp.dp,
-                            alpha = spec.highlightAlpha,
-                            style = HighlightStyle.Plain(
-                                color = Color.White.copy(alpha = 0.36f)
-                            )
+                    val cached = Highlight(
+                        width = spec.highlightWidthDp.dp,
+                        alpha = spec.highlightAlpha,
+                        style = HighlightStyle.Plain(
+                            color = FrostedHighlightColor
                         )
-                    }
+                    )
+                    val provider: () -> Highlight = { cached }
+                    provider
                 }
                 this.drawBackdrop(
                     backdrop = backdrop,

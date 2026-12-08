@@ -185,6 +185,43 @@ internal object OriginAtmospherePrimitives {
             bitmap
         }
     }
+
+    /**
+     * Pre-renders and caches a vertical tapered rain streak sprite shared across city switches.
+     */
+    fun createRainStreakBitmap(
+        widthPx: Int,
+        heightPx: Int,
+        strokeWidthPx: Float,
+        @ColorInt midColor: Int,
+        @ColorInt tipColor: Int,
+    ): Bitmap {
+        val w = widthPx.coerceAtLeast(3)
+        val h = heightPx.coerceAtLeast(8)
+        val strokeKey = (strokeWidthPx * 100f).toInt()
+        return getOrCreateBitmap("rain:$w:$h:$strokeKey:$midColor:$tipColor") {
+            val streakBitmap = createBitmap(w, h)
+            val streakCanvas = Canvas(streakBitmap)
+            val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeWidth = strokeWidthPx
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h.toFloat(),
+                    intArrayOf(Color.TRANSPARENT, midColor, tipColor),
+                    floatArrayOf(0f, 0.62f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            val cx = w * 0.5f
+            val pad = strokeWidthPx * 0.5f
+            streakCanvas.drawLine(cx, pad, cx, h - pad, streakPaint)
+            streakBitmap
+        }
+    }
 }
 
 /**
@@ -306,7 +343,8 @@ internal class OriginSolarLayer(
             drawCircle(0f, 0f, outerHaloRadius, paint)
 
             // Soft diagonal crepuscular rays drifting down toward lower-left
-            for (shaft in shafts) {
+            for (i in 0 until shafts.size) {
+                val shaft = shafts[i]
                 val shaftPulse = 0.72f + 0.28f * sin(elapsedSec * 0.45f + shaft.phaseOffset)
                 paint.shader = shaft.shader
                 paint.alpha = (fade * shaft.baseAlpha * shaftPulse * 255f).toInt()

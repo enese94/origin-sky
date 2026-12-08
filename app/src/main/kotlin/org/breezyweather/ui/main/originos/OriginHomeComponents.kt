@@ -17,6 +17,7 @@
 package org.breezyweather.ui.main.originos
 
 import android.text.format.DateUtils
+import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -170,6 +171,47 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val StaticZeroFloatState: State<Float> = mutableFloatStateOf(0f)
+private val HeaderMenuShape = RoundedCornerShape(22.dp)
+
+private data class OriginWeatherIconCacheKey(
+    val providerPackage: String,
+    val weatherCode: WeatherCode,
+    val isDaylight: Boolean,
+    val sizePx: Int,
+)
+
+/**
+ * Shared bounded [LruCache] of rasterized weather icon [ImageBitmap]s so the 24 hourly
+ * and 15 daily forecast slots reuse identical icons instead of rasterizing duplicates.
+ */
+private object OriginWeatherIconBitmapCache {
+    private const val MAX_CACHE_KB = 3 * 1024 // 3 MB
+
+    private val cache = object : LruCache<OriginWeatherIconCacheKey, ImageBitmap>(MAX_CACHE_KB) {
+        override fun sizeOf(key: OriginWeatherIconCacheKey, value: ImageBitmap): Int =
+            ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
+    }
+
+    fun getOrCreate(
+        provider: ResourceProvider,
+        weatherCode: WeatherCode,
+        isDaylight: Boolean,
+        sizePx: Int,
+    ): ImageBitmap {
+        val key = OriginWeatherIconCacheKey(
+            providerPackage = provider.packageName,
+            weatherCode = weatherCode,
+            isDaylight = isDaylight,
+            sizePx = sizePx
+        )
+        cache.get(key)?.let { return it }
+        val rendered = ResourceHelper.getWeatherIcon(provider, weatherCode, isDaylight)
+            .toBitmap(sizePx, sizePx)
+            .asImageBitmap()
+        cache.put(key, rendered)
+        return rendered
+    }
+}
 
 @Composable
 fun OriginWeatherIcon(
@@ -182,9 +224,12 @@ fun OriginWeatherIcon(
     val px = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(24) }
     val bitmap: ImageBitmap? = remember(provider.packageName, weatherCode, isDaylight, px) {
         weatherCode?.let {
-            ResourceHelper.getWeatherIcon(provider, it, isDaylight)
-                .toBitmap(px, px)
-                .asImageBitmap()
+            OriginWeatherIconBitmapCache.getOrCreate(
+                provider = provider,
+                weatherCode = it,
+                isDaylight = isDaylight,
+                sizePx = px
+            )
         }
     }
     if (bitmap != null) {
@@ -228,15 +273,17 @@ fun OriginTopHeaderBar(
         SettingsManager.getInstance(context).getTemperatureUnit(context)
     }
     val weather = location?.weather
-    val currentTempText = weather?.current?.temperature?.temperature?.formatMeasure(
-        context = context,
-        unit = effectiveTemperatureUnit,
-        valueWidth = UnitWidth.NARROW,
-        unitWidth = UnitWidth.NARROW
-    )
-    val conditionText = weather?.current?.weatherText?.takeIf { it.isNotBlank() }
-        ?: weather?.today?.day?.weatherText?.takeIf { it.isNotBlank() }
-    val compactTelemetry = listOfNotNull(currentTempText, conditionText).joinToString(" · ")
+    val compactTelemetry = remember(weather, effectiveTemperatureUnit, context) {
+        val currentTempText = weather?.current?.temperature?.temperature?.formatMeasure(
+            context = context,
+            unit = effectiveTemperatureUnit,
+            valueWidth = UnitWidth.NARROW,
+            unitWidth = UnitWidth.NARROW
+        )
+        val conditionText = weather?.current?.weatherText?.takeIf { it.isNotBlank() }
+            ?: weather?.today?.day?.weatherText?.takeIf { it.isNotBlank() }
+        listOfNotNull(currentTempText, conditionText).joinToString(" · ")
+    }
     val titleCenterShiftPx = remember(density) { with(density) { 7.dp.toPx() } }
     val titleShadow = remember {
         Shadow(
@@ -330,16 +377,19 @@ fun OriginTopHeaderBar(
                 contentDescription = stringResource(R.string.action_more),
                 onClick = { menuExpanded = true }
             )
-            val menuSpec = OriginGlassSpecs.resolve(
-                style = OriginTheme.glassStyle,
-                colors = colors,
-                role = OriginGlassSurfaceRole.MENU
-            )
+            val glassStyle = OriginTheme.glassStyle
+            val menuSpec = remember(glassStyle, colors) {
+                OriginGlassSpecs.resolve(
+                    style = glassStyle,
+                    colors = colors,
+                    role = OriginGlassSurfaceRole.MENU
+                )
+            }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 containerColor = menuSpec.modalContainerColor,
-                shape = RoundedCornerShape(22.dp),
+                shape = HeaderMenuShape,
                 tonalElevation = 0.dp,
                 shadowElevation = 14.dp
             ) {
@@ -1018,6 +1068,11 @@ fun OriginNowcastCard(
         minutely.last().endingDate.getFormattedTime(location, locale, is12Hour)
     }
 
+    val minutelyTitle = remember(weather, context) { weather.getMinutelyTitle(context) }
+    val minutelyDescription = remember(weather, location, context) {
+        weather.getMinutelyDescription(context, location)
+    }
+
     OriginGlassCard(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
@@ -1040,7 +1095,7 @@ fun OriginNowcastCard(
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
-                    text = weather.getMinutelyTitle(context),
+                    text = minutelyTitle,
                     style = typography.bodyCompact.copy(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium
@@ -1067,7 +1122,7 @@ fun OriginNowcastCard(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = weather.getMinutelyDescription(context, location),
+            text = minutelyDescription,
             style = typography.bodyCompact.copy(
                 fontSize = 13.5.sp,
                 lineHeight = 18.sp,
@@ -1358,7 +1413,7 @@ fun OriginFloatingBottomBar(
                 Row(
                     modifier = Modifier
                         .originGlassSurface(
-                            shape = RoundedCornerShape(percent = 50),
+                            shape = CircleShape,
                             role = OriginGlassSurfaceRole.PILL,
                             useOverlayBackdrop = true
                         )
@@ -1395,7 +1450,7 @@ fun OriginFloatingBottomBar(
                             animationSpec = if (reducedMotion) snap() else dotSizeSpec,
                             label = "bottomBarDotHeight_$i"
                         )
-                        val dotColor by animateColorAsState(
+                        val dotColorState = animateColorAsState(
                             targetValue = if (isActive) colors.onGlassPrimary else colors.onGlassMuted.copy(alpha = 0.45f),
                             animationSpec = if (reducedMotion) snap() else dotColorSpec,
                             label = "bottomBarDotColor_$i"
@@ -1404,7 +1459,7 @@ fun OriginFloatingBottomBar(
                             modifier = Modifier
                                 .size(width = dotWidth, height = dotHeight)
                                 .clip(CircleShape)
-                                .drawBehind { drawRect(dotColor) }
+                                .drawBehind { drawRect(dotColorState.value) }
                         )
                     }
                 }
@@ -1430,7 +1485,7 @@ private fun OriginFloatingCircleButton(
     val colors = OriginTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1443,8 +1498,9 @@ private fun OriginFloatingCircleButton(
         modifier = Modifier
             .size(48.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(CircleShape)
             .clickable(

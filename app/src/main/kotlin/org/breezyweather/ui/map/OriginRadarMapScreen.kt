@@ -23,7 +23,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -81,17 +81,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -148,6 +152,55 @@ private data class RadarHeatSpot(
     val center: Offset,
     val radius: Float,
     val brush: Brush,
+)
+
+private data class VisibleRadarTile(
+    val tx: Int,
+    val ty: Int,
+    val baseUrl: String,
+    val radarUrl: String?,
+)
+
+private val StaticZeroWindPhaseState: State<Float> = mutableFloatStateOf(0f)
+private val RadarGridColor = Color(0x1494A3B8)
+private val RadarGridStroke = Stroke(width = 1f)
+private val WindStreakBaseColor = Color(0xFF7DD3FC)
+private val ZoomControlsShape = RoundedCornerShape(22.dp)
+
+private val PrecipitationLegendBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF38BDF8),
+        Color(0xFF34D399),
+        Color(0xFFFBBF24),
+        Color(0xFFFB7185),
+        Color(0xFFC084FC)
+    )
+)
+private val TemperatureLegendBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF3B82F6),
+        Color(0xFF22D3EE),
+        Color(0xFFFACC15),
+        Color(0xFFF97316),
+        Color(0xFFEF4444)
+    )
+)
+private val WindLegendBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF38BDF8),
+        Color(0xFF34D399),
+        Color(0xFFFBBF24),
+        Color(0xFFF87171)
+    )
+)
+private val AirQualityLegendBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF34D399),
+        Color(0xFFFBBF24),
+        Color(0xFFFB923C),
+        Color(0xFFF87171),
+        Color(0xFFC084FC)
+    )
 )
 
 @Composable
@@ -227,26 +280,51 @@ fun OriginRadarMapScreen(
         )
     }
 
-    LaunchedEffect(tileBounds, activeFrame?.path, uiState.selectedLayer, isDark) {
-        val urlsToLoad = mutableListOf<String>()
-        for (ty in tileBounds.minTy..tileBounds.maxTy) {
-            for (tx in tileBounds.minTx..tileBounds.maxTx) {
-                val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
-                urlsToLoad.add(RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true))
-                if (uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null) {
-                    urlsToLoad.add(RadarTileRepository.radarTileUrl(activeFrame.path, tileBounds.zoom, wrappedX, ty))
+    val visibleTiles = remember(tileBounds, activeFrame?.path, uiState.selectedLayer) {
+        val includeRadar = uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null
+        val radarPath = activeFrame?.path
+        buildList {
+            for (ty in tileBounds.minTy..tileBounds.maxTy) {
+                for (tx in tileBounds.minTx..tileBounds.maxTx) {
+                    val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
+                    val baseUrl = RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true)
+                    val radarUrl = if (includeRadar && radarPath != null) {
+                        RadarTileRepository.radarTileUrl(radarPath, tileBounds.zoom, wrappedX, ty)
+                    } else {
+                        null
+                    }
+                    add(
+                        VisibleRadarTile(
+                            tx = tx,
+                            ty = ty,
+                            baseUrl = baseUrl,
+                            radarUrl = radarUrl
+                        )
+                    )
                 }
             }
         }
-        urlsToLoad.distinct().forEach { url ->
-            if (loadedTiles.containsKey(url)) {
-                tileLru.touch(url)
+    }
+
+    LaunchedEffect(visibleTiles, isDark) {
+        val seen = HashSet<String>(visibleTiles.size * 2)
+        visibleTiles.forEach { tile ->
+            val urls = if (tile.radarUrl != null) {
+                arrayOf(tile.baseUrl, tile.radarUrl)
             } else {
-                launch {
-                    viewModel.loadTile(url)?.let { bmp ->
-                        loadedTiles[url] = bmp
-                        tileLru.recordInsert(url).forEach { evictedUrl ->
-                            loadedTiles.remove(evictedUrl)
+                arrayOf(tile.baseUrl)
+            }
+            for (url in urls) {
+                if (!seen.add(url)) continue
+                if (loadedTiles.containsKey(url)) {
+                    tileLru.touch(url)
+                } else {
+                    launch {
+                        viewModel.loadTile(url)?.let { bmp ->
+                            loadedTiles[url] = bmp
+                            tileLru.recordInsert(url).forEach { evictedUrl ->
+                                loadedTiles.remove(evictedUrl)
+                            }
                         }
                     }
                 }
@@ -256,9 +334,11 @@ fun OriginRadarMapScreen(
 
     OriginWeatherTheme(location = selectedLoc, darkTheme = true) {
         val animationsEnabled = LocalOriginAnimationsEnabled.current
-        val windPhase = if (uiState.selectedLayer == WeatherMapLayer.WIND && animationsEnabled) {
+        // Keep windPhase as State<Float> so the animation ticks strictly inside the sibling
+        // WindStreamlinesOverlay draw lambda (zero screen recompositions at 60/120fps).
+        val windPhaseState: State<Float> = if (uiState.selectedLayer == WeatherMapLayer.WIND && animationsEnabled) {
             val windAnimTransition = rememberInfiniteTransition(label = "windParticles")
-            val phase by windAnimTransition.animateFloat(
+            windAnimTransition.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -267,9 +347,8 @@ fun OriginRadarMapScreen(
                 ),
                 label = "windPhase"
             )
-            phase
         } else {
-            0f
+            StaticZeroWindPhaseState
         }
 
         val colors = OriginTheme.colors
@@ -353,120 +432,102 @@ fun OriginRadarMapScreen(
                 }
         ) {
             // Map Canvas: Grid + Base Map Tiles + Active Weather Layer Overlay
-            Canvas(
+            val tileBoundsState = rememberUpdatedState(tileBounds)
+            val visibleTilesState = rememberUpdatedState(visibleTiles)
+            val heatSpotsState = rememberUpdatedState(heatSpots)
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(radarBackdrop)
-            ) {
-                val halfW = size.width / 2f
-                val halfH = size.height / 2f
-
-                // Subtle atmospheric radar grid fallback underneath tiles
-                val gridStep = 64.dp.toPx()
-                var gx = 0f
-                while (gx < size.width) {
-                    drawLine(Color(0x1494A3B8), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
-                    gx += gridStep
-                }
-                var gy = 0f
-                while (gy < size.height) {
-                    drawLine(Color(0x1494A3B8), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-                    gy += gridStep
-                }
-
-                for (ty in tileBounds.minTy..tileBounds.maxTy) {
-                    for (tx in tileBounds.minTx..tileBounds.maxTx) {
-                        val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
-                        val dstLeft = (halfW + (tx - tileBounds.centerTileX) * tileSizePx).roundToInt()
-                        val dstTop = (halfH + (ty - tileBounds.centerTileY) * tileSizePx).roundToInt()
-                        val dstSize = IntSize(ceil(tileSizePx).toInt() + 1, ceil(tileSizePx).toInt() + 1)
-
-                        val baseUrl = RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true)
-                        loadedTiles[baseUrl]?.let { bmp ->
-                            drawImage(
-                                image = bmp,
-                                dstOffset = IntOffset(dstLeft, dstTop),
-                                dstSize = dstSize,
-                                colorFilter = DARK_SLATE_MAP_COLOR_FILTER
-                            )
+                    .drawWithCache {
+                        val cachedTileSizePx = 256.dp.toPx()
+                        val dstSize = IntSize(
+                            ceil(cachedTileSizePx).toInt() + 1,
+                            ceil(cachedTileSizePx).toInt() + 1
+                        )
+                        val gridStep = 64.dp.toPx()
+                        val gridPath = Path().apply {
+                            var gx = 0f
+                            while (gx < size.width) {
+                                moveTo(gx, 0f)
+                                lineTo(gx, size.height)
+                                gx += gridStep
+                            }
+                            var gy = 0f
+                            while (gy < size.height) {
+                                moveTo(0f, gy)
+                                lineTo(size.width, gy)
+                                gy += gridStep
+                            }
                         }
+                        onDrawBehind {
+                            val halfW = size.width / 2f
+                            val halfH = size.height / 2f
+                            val bounds = tileBoundsState.value
+                            val tiles = visibleTilesState.value
+                            val spots = heatSpotsState.value
 
-                        if (uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null) {
-                            val radarUrl = RadarTileRepository.radarTileUrl(
-                                activeFrame.path,
-                                tileBounds.zoom,
-                                wrappedX,
-                                ty
+                            // Subtle atmospheric radar grid fallback underneath tiles
+                            drawPath(
+                                path = gridPath,
+                                color = RadarGridColor,
+                                style = RadarGridStroke
                             )
-                            loadedTiles[radarUrl]?.let { radarBmp ->
-                                drawImage(
-                                    image = radarBmp,
-                                    dstOffset = IntOffset(dstLeft, dstTop),
-                                    dstSize = dstSize,
-                                    alpha = 0.78f
+
+                            for (i in 0 until tiles.size) {
+                                val tile = tiles[i]
+                                val dstLeft = (halfW + (tile.tx - bounds.centerTileX) * cachedTileSizePx).roundToInt()
+                                val dstTop = (halfH + (tile.ty - bounds.centerTileY) * cachedTileSizePx).roundToInt()
+                                val dstOffset = IntOffset(dstLeft, dstTop)
+
+                                loadedTiles[tile.baseUrl]?.let { bmp ->
+                                    drawImage(
+                                        image = bmp,
+                                        dstOffset = dstOffset,
+                                        dstSize = dstSize,
+                                        colorFilter = DARK_SLATE_MAP_COLOR_FILTER
+                                    )
+                                }
+
+                                val radarUrl = tile.radarUrl
+                                if (radarUrl != null) {
+                                    loadedTiles[radarUrl]?.let { radarBmp ->
+                                        drawImage(
+                                            image = radarBmp,
+                                            dstOffset = dstOffset,
+                                            dstSize = dstSize,
+                                            alpha = 0.78f
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Spatial overlays for Temperature and Air Quality (cached brushes, inside radarBackdrop)
+                            for (i in 0 until spots.size) {
+                                val spot = spots[i]
+                                drawCircle(
+                                    brush = spot.brush,
+                                    radius = spot.radius,
+                                    center = spot.center
                                 )
                             }
                         }
                     }
-                }
+            )
 
-                // Spatial overlays for Temperature and Air Quality (cached brushes, inside radarBackdrop)
-                if (heatSpots.isNotEmpty()) {
-                    heatSpots.forEach { spot ->
-                        drawCircle(
-                            brush = spot.brush,
-                            radius = spot.radius,
-                            center = spot.center
-                        )
-                    }
-                }
-            }
-
-            // Wind streamlines rendered in a sibling overlay Canvas outside .layerBackdrop(radarBackdrop)
-            // so animated streaks never invalidate the glass backdrop every frame.
+            // Wind streamlines rendered in a sibling overlay outside .layerBackdrop(radarBackdrop)
+            // so animated streaks never invalidate the glass backdrop or recompose the screen.
             if (uiState.selectedLayer == WeatherMapLayer.WIND) {
                 val windDeg = (selectedLoc?.weather?.current?.wind?.degree?.takeIf { it >= 0.0 } ?: 240.0)
-                val flowRad = Math.toRadians(windDeg + 180.0 - 90.0)
-                val dx = cos(flowRad).toFloat()
-                val dy = sin(flowRad).toFloat()
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cols = 6
-                    val rows = 9
-                    val cellW = size.width / cols
-                    val cellH = size.height / rows
-                    val streakLen = 42.dp.toPx()
-                    val travelSpan = 80.dp.toPx()
-                    val strokeW = 2.2.dp.toPx()
-                    for (r in 0 until rows) {
-                        for (c in 0 until cols) {
-                            val phaseOffset = ((r * 0.17f + c * 0.23f + windPhase) % 1f)
-                            val baseX = (c + 0.5f) * cellW
-                            val baseY = (r + 0.5f) * cellH
-                            val travel = (phaseOffset - 0.5f) * travelSpan
-                            val start = Offset(baseX + dx * travel, baseY + dy * travel)
-                            val end = Offset(start.x + dx * streakLen, start.y + dy * streakLen)
-                            val alpha = sin(phaseOffset * PI).toFloat().coerceIn(0f, 1f) * 0.75f
-                            drawLine(
-                                color = Color(0xFF7DD3FC).copy(alpha = alpha),
-                                start = start,
-                                end = end,
-                                strokeWidth = strokeW,
-                                cap = StrokeCap.Round
-                            )
-                        }
-                    }
-                }
+                WindStreamlinesOverlay(
+                    windDeg = windDeg,
+                    windPhaseState = windPhaseState
+                )
             }
 
             // City Pin Markers overlaid at projected coordinates
-            val halfW = viewportSize.width / 2f
-            val halfH = viewportSize.height / 2f
-            uiState.locations.forEach { loc ->
-                val screenPt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
-                if (screenPt.x in -80f..(viewportSize.width + 80f) &&
-                    screenPt.y in -80f..(viewportSize.height + 80f)
-                ) {
-                    val isFocused = loc.formattedId == selectedLoc?.formattedId
+            val pinLabels = remember(uiState.locations, uiState.selectedLayer, temperatureUnit, context) {
+                uiState.locations.associate { loc ->
                     val pinText = when (uiState.selectedLayer) {
                         WeatherMapLayer.TEMPERATURE, WeatherMapLayer.PRECIPITATION ->
                             loc.weather?.current?.temperature?.temperature?.let {
@@ -481,6 +542,17 @@ fun OriginRadarMapScreen(
                         WeatherMapLayer.AIR_QUALITY ->
                             loc.weather?.validAirQuality?.getIndex()?.toString() ?: "•"
                     }
+                    loc.formattedId to "${loc.getPlace(context)} $pinText"
+                }
+            }
+            val halfW = viewportSize.width / 2f
+            val halfH = viewportSize.height / 2f
+            uiState.locations.forEach { loc ->
+                val screenPt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
+                if (screenPt.x in -80f..(viewportSize.width + 80f) &&
+                    screenPt.y in -80f..(viewportSize.height + 80f)
+                ) {
+                    val isFocused = loc.formattedId == selectedLoc?.formattedId
                     Box(
                         modifier = Modifier
                             .offset {
@@ -489,14 +561,14 @@ fun OriginRadarMapScreen(
                                     (screenPt.y - 24).roundToInt()
                                 )
                             }
-                            .clip(RoundedCornerShape(percent = 50))
+                            .clip(CircleShape)
                             .background(
                                 if (isFocused) colors.accentPrimary else Color(0xD90F172A)
                             )
                             .border(
                                 width = 1.dp,
                                 color = if (isFocused) Color.White else colors.glassBorderSpecular,
-                                shape = RoundedCornerShape(percent = 50)
+                                shape = CircleShape
                             )
                             .clickable {
                                 viewModel.selectLocation(loc)
@@ -506,7 +578,7 @@ fun OriginRadarMapScreen(
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "${loc.getPlace(context)} $pinText",
+                            text = pinLabels[loc.formattedId] ?: loc.getPlace(context),
                             style = typography.captionTabular.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -615,7 +687,7 @@ fun OriginRadarMapScreen(
                     .windowInsetsPadding(horizontalSafeInsets)
                     .padding(end = 14.dp)
                     .originGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = ZoomControlsShape,
                         role = OriginGlassSurfaceRole.PILL,
                         tintOverride = Color(0xBF0F172A)
                     ),
@@ -699,8 +771,10 @@ fun OriginRadarMapScreen(
                             }
                             else -> {
                                 val frame = uiState.radarFrames[uiState.activeFrameIndex]
-                                val timeText = Date(frame.timeSeconds * 1000L)
-                                    .getFormattedTime(selectedLoc, context, context.is12Hour)
+                                val timeText = remember(frame.timeSeconds, selectedLoc, context) {
+                                    Date(frame.timeSeconds * 1000L)
+                                        .getFormattedTime(selectedLoc, context, context.is12Hour)
+                                }
                                 val badge = stringResource(
                                     if (frame.isForecast) {
                                         R.string.origin_radar_nowcast_badge
@@ -835,37 +909,68 @@ fun OriginRadarMapScreen(
 }
 
 @Composable
+private fun WindStreamlinesOverlay(
+    windDeg: Double,
+    windPhaseState: State<Float>,
+) {
+    val windDegState = rememberUpdatedState(windDeg)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val cols = 6
+                val rows = 9
+                val flowRad = Math.toRadians(windDegState.value + 180.0 - 90.0)
+                val dx = cos(flowRad).toFloat()
+                val dy = sin(flowRad).toFloat()
+                val cellW = size.width / cols
+                val cellH = size.height / rows
+                val streakLen = 42.dp.toPx()
+                val travelSpan = 80.dp.toPx()
+                val strokeW = 2.2.dp.toPx()
+                val dxStreak = dx * streakLen
+                val dyStreak = dy * streakLen
+                val baseX = FloatArray(cols) { c -> (c + 0.5f) * cellW }
+                val baseY = FloatArray(rows) { r -> (r + 0.5f) * cellH }
+                val basePhase = FloatArray(rows * cols) { idx ->
+                    val r = idx / cols
+                    val c = idx % cols
+                    r * 0.17f + c * 0.23f
+                }
+                onDrawBehind {
+                    val windPhase = windPhaseState.value
+                    for (r in 0 until rows) {
+                        val yCenter = baseY[r]
+                        val rowOffset = r * cols
+                        for (c in 0 until cols) {
+                            val phaseOffset = (basePhase[rowOffset + c] + windPhase) % 1f
+                            val travel = (phaseOffset - 0.5f) * travelSpan
+                            val startX = baseX[c] + dx * travel
+                            val startY = yCenter + dy * travel
+                            val alpha = sin(phaseOffset * PI).toFloat().coerceIn(0f, 1f) * 0.75f
+                            drawLine(
+                                color = WindStreakBaseColor.copy(alpha = alpha),
+                                start = Offset(startX, startY),
+                                end = Offset(startX + dxStreak, startY + dyStreak),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+            }
+    )
+}
+
+@Composable
 private fun LayerLegendRow(layer: WeatherMapLayer) {
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
-    val gradientColors = when (layer) {
-        WeatherMapLayer.PRECIPITATION -> listOf(
-            Color(0xFF38BDF8),
-            Color(0xFF34D399),
-            Color(0xFFFBBF24),
-            Color(0xFFFB7185),
-            Color(0xFFC084FC)
-        )
-        WeatherMapLayer.TEMPERATURE -> listOf(
-            Color(0xFF3B82F6),
-            Color(0xFF22D3EE),
-            Color(0xFFFACC15),
-            Color(0xFFF97316),
-            Color(0xFFEF4444)
-        )
-        WeatherMapLayer.WIND -> listOf(
-            Color(0xFF38BDF8),
-            Color(0xFF34D399),
-            Color(0xFFFBBF24),
-            Color(0xFFF87171)
-        )
-        WeatherMapLayer.AIR_QUALITY -> listOf(
-            Color(0xFF34D399),
-            Color(0xFFFBBF24),
-            Color(0xFFFB923C),
-            Color(0xFFF87171),
-            Color(0xFFC084FC)
-        )
+    val legendBrush = when (layer) {
+        WeatherMapLayer.PRECIPITATION -> PrecipitationLegendBrush
+        WeatherMapLayer.TEMPERATURE -> TemperatureLegendBrush
+        WeatherMapLayer.WIND -> WindLegendBrush
+        WeatherMapLayer.AIR_QUALITY -> AirQualityLegendBrush
     }
 
     Row(
@@ -887,8 +992,8 @@ private fun LayerLegendRow(layer: WeatherMapLayer) {
             modifier = Modifier
                 .weight(1f)
                 .height(6.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(Brush.horizontalGradient(gradientColors))
+                .clip(CircleShape)
+                .background(legendBrush)
         )
         Text(
             text = when (layer) {

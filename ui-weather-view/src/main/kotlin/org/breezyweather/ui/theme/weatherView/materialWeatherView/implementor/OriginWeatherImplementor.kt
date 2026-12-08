@@ -27,7 +27,6 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.annotation.Size
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import org.breezyweather.ui.theme.weatherView.WeatherView
 import org.breezyweather.ui.theme.weatherView.WeatherView.WeatherKindRule
@@ -110,6 +109,7 @@ class OriginWeatherImplementor(
         val ampPx: Float,
         val speedPxPerMs: Float,
         val alpha: Int,
+        val path: Path,
     )
 
     private class AirMote(
@@ -158,8 +158,8 @@ class OriginWeatherImplementor(
     private val snowParticles = mutableListOf<SnowParticle>()
     private val hailParticles = mutableListOf<HailParticle>()
     private val windRibbons = mutableListOf<WindRibbon>()
-    private val windRibbonPath = Path()
     private val rainDropMatrix = Matrix()
+    private val rainMatrixValues = FloatArray(9).apply { this[8] = 1f }
     private val tmpRect = RectF()
     private val airMotes = mutableListOf<AirMote>()
 
@@ -439,25 +439,13 @@ class OriginWeatherImplementor(
             val (count, strokeW, baseSpeed) = tierSpecs[tier]
             val bmpW = ceil(strokeW + 2f).toInt().coerceAtLeast(3)
             val bmpH = ceil(len + strokeW + 2f).toInt().coerceAtLeast(8)
-            val streakBitmap = createBitmap(bmpW, bmpH)
-            val streakCanvas = Canvas(streakBitmap)
-            val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeWidth = strokeW
-                shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    bmpH.toFloat(),
-                    intArrayOf(Color.TRANSPARENT, midColor, tipColor),
-                    floatArrayOf(0f, 0.62f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            val cx = bmpW * 0.5f
-            val pad = strokeW * 0.5f
-            streakCanvas.drawLine(cx, pad, cx, bmpH - pad, streakPaint)
+            val streakBitmap = OriginAtmospherePrimitives.createRainStreakBitmap(
+                widthPx = bmpW,
+                heightPx = bmpH,
+                strokeWidthPx = strokeW,
+                midColor = midColor,
+                tipColor = tipColor
+            )
             rainStreakBitmaps += streakBitmap
             val minA = when (tier) {
                 0 -> 24
@@ -561,13 +549,21 @@ class OriginWeatherImplementor(
             Shader.TileMode.CLAMP
         )
         for (i in 0 until 14) {
+            val widthPx = viewW * (0.28f + random.nextFloat() * 0.16f)
+            val ampPx = (7f + random.nextFloat() * 9f) * densityScale
+            val ribbonPath = Path().apply {
+                moveTo(0f, 0f)
+                quadTo(widthPx * 0.25f, -ampPx, widthPx * 0.50f, 0f)
+                quadTo(widthPx * 0.75f, ampPx, widthPx, 0f)
+            }
             windRibbons += WindRibbon(
                 x = random.nextFloat() * viewW - viewW * 0.25f,
                 y = viewH * (0.08f + (i / 14f) * 0.52f),
-                widthPx = viewW * (0.28f + random.nextFloat() * 0.16f),
-                ampPx = (7f + random.nextFloat() * 9f) * densityScale,
+                widthPx = widthPx,
+                ampPx = ampPx,
                 speedPxPerMs = viewW * (0.00022f + random.nextFloat() * 0.00018f),
-                alpha = 32 + random.nextInt(46)
+                alpha = 32 + random.nextInt(46),
+                path = ribbonPath
             )
         }
     }
@@ -602,30 +598,36 @@ class OriginWeatherImplementor(
 
         if (!animate) return
 
-        for (cloud in clouds) {
-            cloud.update(dt, viewW)
+        for (i in 0 until clouds.size) {
+            clouds[i].update(dt, viewW)
         }
 
-        val slantTan = tan(RAIN_SLANT_DEG * PI / 180.0).toFloat()
-        val tiltShift = (-sin(deltaRot3D * PI / 180.0) * 1.4).toFloat()
-        for (drop in rainParticles) {
-            val dy = drop.speedPxPerMs * dt * (1f + tiltShift * 0.12f)
-            drop.y += dy
-            drop.x -= dy * slantTan
-            if (drop.y - drop.len > viewH) {
-                drop.y = -random.nextFloat() * viewH * 0.25f
-                drop.x = random.nextFloat() * viewW * 1.25f - viewW * 0.05f
+        if (rainParticles.isNotEmpty()) {
+            val tiltShift = (-sin(deltaRot3D * PI / 180.0) * 1.4).toFloat()
+            val speedScale = dt * (1f + tiltShift * 0.12f)
+            for (i in 0 until rainParticles.size) {
+                val drop = rainParticles[i]
+                val dy = drop.speedPxPerMs * speedScale
+                drop.y += dy
+                drop.x -= dy * RAIN_SLANT_TAN
+                if (drop.y - drop.len > viewH) {
+                    drop.y = -random.nextFloat() * viewH * 0.25f
+                    drop.x = random.nextFloat() * viewW * 1.25f - viewW * 0.05f
+                }
             }
         }
-        for (flake in snowParticles) {
+        val twoPi = 2f * PI.toFloat()
+        for (i in 0 until snowParticles.size) {
+            val flake = snowParticles[i]
             flake.y += flake.speedY * dt
-            flake.phase = (flake.phase + flake.swayFreq * dt) % (2f * PI.toFloat())
+            flake.phase = (flake.phase + flake.swayFreq * dt) % twoPi
             if (flake.y - flake.sizePx > viewH) {
                 flake.y = -flake.sizePx
                 flake.x = random.nextFloat() * viewW
             }
         }
-        for (hail in hailParticles) {
+        for (i in 0 until hailParticles.size) {
+            val hail = hailParticles[i]
             val dy = hail.speedPxPerMs * dt
             hail.y += dy
             hail.x -= dy * 0.22f
@@ -634,15 +636,17 @@ class OriginWeatherImplementor(
                 hail.x = random.nextFloat() * viewW * 1.15f
             }
         }
-        for (ribbon in windRibbons) {
+        for (i in 0 until windRibbons.size) {
+            val ribbon = windRibbons[i]
             ribbon.x += ribbon.speedPxPerMs * dt
             if (ribbon.x > viewW) {
                 ribbon.x = -ribbon.widthPx
             }
         }
-        for (mote in airMotes) {
+        for (i in 0 until airMotes.size) {
+            val mote = airMotes[i]
             mote.y += mote.speedY * dt
-            mote.phase = (mote.phase + 0.0012f * dt) % (2f * PI.toFloat())
+            mote.phase = (mote.phase + 0.0012f * dt) % twoPi
             if (mote.y < viewH * 0.05f) {
                 mote.y = viewH * 0.60f
                 mote.x = random.nextFloat() * viewW
@@ -698,15 +702,15 @@ class OriginWeatherImplementor(
         lightningLayer?.draw(canvas, fade)
 
         // 2. Volumetric cloud / mist deck
-        for (cloud in clouds) {
-            val px = sin(rot2Rad) * viewW * 0.06f * cloud.parallaxFactor
-            val py = -sin(rot3Rad) * viewH * 0.04f * cloud.parallaxFactor
-            cloud.dst.set(
-                cloud.x + px,
-                cloud.y + py,
-                cloud.x + px + cloud.drawW,
-                cloud.y + py + cloud.drawH
-            )
+        val parallaxBaseX = sin(rot2Rad) * viewW * 0.06f
+        val parallaxBaseY = -sin(rot3Rad) * viewH * 0.04f
+        for (i in 0 until clouds.size) {
+            val cloud = clouds[i]
+            val left = cloud.x + parallaxBaseX * cloud.parallaxFactor
+            val right = left + cloud.drawW
+            if (right < 0f || left > viewW) continue
+            val top = cloud.y + parallaxBaseY * cloud.parallaxFactor
+            cloud.dst.set(left, top, right, top + cloud.drawH)
             bitmapPaint.alpha = (fade * cloud.alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(cloud.bitmap, null, cloud.dst, bitmapPaint)
         }
@@ -714,8 +718,10 @@ class OriginWeatherImplementor(
         // 3. Subtle sunlit air motes (clear day)
         bokehFlakeBitmap?.let { moteBmp ->
             if (airMotes.isNotEmpty()) {
-                for (mote in airMotes) {
-                    val mx = mote.x + sin(mote.phase) * 10f * densityScale
+                val swayScale = 10f * densityScale
+                for (i in 0 until airMotes.size) {
+                    val mote = airMotes[i]
+                    val mx = mote.x + sin(mote.phase) * swayScale
                     bitmapPaint.alpha = (fade * mote.alpha).toInt().coerceIn(0, 255)
                     tmpRect.set(
                         mx - mote.radius,
@@ -736,14 +742,24 @@ class OriginWeatherImplementor(
 
         if (rainParticles.isNotEmpty() && rainStreakBitmaps.isNotEmpty()) {
             val slantAngle = RAIN_SLANT_DEG + (rotation2D * 0.14f).coerceIn(-6f, 6f)
-            for (drop in rainParticles) {
+            val slantRad = slantAngle * PI / 180.0
+            val cosA = cos(slantRad).toFloat()
+            val sinA = sin(slantRad).toFloat()
+            val m = rainMatrixValues
+            m[0] = cosA
+            m[3] = sinA
+            for (i in 0 until rainParticles.size) {
+                val drop = rainParticles[i]
+                if (drop.y < 0f || drop.y - drop.len > viewH) continue
                 val streakBmp = rainStreakBitmaps[drop.tier]
                 val halfBmpW = streakBmp.width * 0.5f
                 val scaleY = drop.len / streakBmp.height.toFloat()
-                rainDropMatrix.setTranslate(-halfBmpW, -streakBmp.height.toFloat())
-                rainDropMatrix.postScale(1f, scaleY)
-                rainDropMatrix.postRotate(slantAngle)
-                rainDropMatrix.postTranslate(drop.x, drop.y)
+                // Exact equivalent of T(drop.x, drop.y) * R(slantAngle) * S(1, scaleY) * T(-halfBmpW, -bmpH)
+                m[1] = -sinA * scaleY
+                m[2] = drop.x - cosA * halfBmpW + sinA * drop.len
+                m[4] = cosA * scaleY
+                m[5] = drop.y - sinA * halfBmpW - cosA * drop.len
+                rainDropMatrix.setValues(m)
                 bitmapPaint.alpha = (fade * drop.alpha).toInt().coerceIn(0, 255)
                 canvas.drawBitmap(streakBmp, rainDropMatrix, bitmapPaint)
             }
@@ -751,7 +767,8 @@ class OriginWeatherImplementor(
 
         bokehFlakeBitmap?.let { flakeBmp ->
             if (snowParticles.isNotEmpty()) {
-                for (flake in snowParticles) {
+                for (i in 0 until snowParticles.size) {
+                    val flake = snowParticles[i]
                     val sx = flake.x + sin(flake.phase) * flake.swayAmp
                     val sy = flake.y
                     val half = flake.sizePx * 0.5f
@@ -761,10 +778,11 @@ class OriginWeatherImplementor(
                 }
             }
             if (hailParticles.isNotEmpty()) {
-                for (hail in hailParticles) {
+                rainPaint.shader = null
+                rainPaint.color = if (daylight) 0x80E0F2FE.toInt() else 0x7093C5FD
+                for (i in 0 until hailParticles.size) {
+                    val hail = hailParticles[i]
                     // Subtle faint ice streak + bright hail core
-                    rainPaint.shader = null
-                    rainPaint.color = if (daylight) 0x80E0F2FE.toInt() else 0x7093C5FD
                     rainPaint.strokeWidth = hail.sizePx * 0.42f
                     rainPaint.alpha = (fade * hail.alpha * 0.55f).toInt()
                     canvas.drawLine(
@@ -783,14 +801,12 @@ class OriginWeatherImplementor(
         }
 
         if (windRibbons.isNotEmpty()) {
-            for (ribbon in windRibbons) {
+            for (i in 0 until windRibbons.size) {
+                val ribbon = windRibbons[i]
+                if (ribbon.x + ribbon.widthPx < 0f || ribbon.x > viewW) continue
                 windPaint.alpha = (fade * ribbon.alpha).toInt().coerceIn(0, 255)
-                windRibbonPath.reset()
-                windRibbonPath.moveTo(0f, 0f)
-                windRibbonPath.quadTo(ribbon.widthPx * 0.25f, -ribbon.ampPx, ribbon.widthPx * 0.50f, 0f)
-                windRibbonPath.quadTo(ribbon.widthPx * 0.75f, ribbon.ampPx, ribbon.widthPx, 0f)
                 canvas.withTranslation(ribbon.x, ribbon.y) {
-                    drawPath(windRibbonPath, windPaint)
+                    drawPath(ribbon.path, windPaint)
                 }
             }
         }
@@ -799,5 +815,6 @@ class OriginWeatherImplementor(
     companion object {
         private const val INITIAL_ROTATION_3D = 1000f
         private const val RAIN_SLANT_DEG = 9f
+        private val RAIN_SLANT_TAN = tan(RAIN_SLANT_DEG * PI / 180.0).toFloat()
     }
 }

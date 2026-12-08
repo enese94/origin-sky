@@ -30,8 +30,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -90,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -137,6 +138,7 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.breezyweather.R
 import org.breezyweather.common.bus.EventBus
 import org.breezyweather.common.extensions.isMotionReduced
@@ -204,6 +206,19 @@ private class RetainedLocationRef(
     var value: Location?,
 )
 
+/**
+ * Holds pull-to-refresh gesture bookkeeping outside Compose composition so normal touch
+ * down/up gestures perform zero snapshot writes and pull drags cause zero recompositions
+ * of [OriginHomeScreen].
+ */
+private class PullGestureState {
+    var gestureStartedAtTop: Boolean = false
+    var crossedHapticThreshold: Boolean = false
+    var consumeNextPullFling: Boolean = false
+    var isDraggingPull by mutableStateOf(false)
+    var rawPullPx by mutableFloatStateOf(0f)
+}
+
 @Composable
 fun OriginHomeScreen(
     location: Location?,
@@ -252,60 +267,66 @@ fun OriginHomeScreen(
     // Deliberate long downward pull only when gesture starts at the very top of the screen
     val pullTriggerPx = with(density) { 155.dp.toPx() }
     val maxPullPx = with(density) { 215.dp.toPx() }
+    val refreshShiftPx = with(density) { 42.dp.toPx() }
     val dragMultiplier = 0.48f
-    var gestureStartedAtTop by remember { mutableStateOf(false) }
-    var isDraggingPull by remember { mutableStateOf(false) }
-    var rawPullPx by remember { mutableFloatStateOf(0f) }
-    var crossedHapticThreshold by remember { mutableStateOf(false) }
-    var consumeNextPullFling by remember { mutableStateOf(false) }
-
-    val displayPullPxState = animateFloatAsState(
-        targetValue = if (isDraggingPull) rawPullPx else 0f,
-        animationSpec = spring(
+    val pullState = remember { PullGestureState() }
+    val pullSpringSpec = remember {
+        spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "originPullRefreshOffset"
-    )
-    val contentShiftPxState = animateFloatAsState(
-        targetValue = when {
-            isRefreshing -> with(density) { 42.dp.toPx() }
-            isDraggingPull -> (rawPullPx * 0.30f).coerceAtLeast(0f)
-            else -> 0f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "originPullContentShift"
-    )
+        )
+    }
+    val displayPullAnim = remember { Animatable(0f) }
+    val contentShiftAnim = remember { Animatable(if (isRefreshing) refreshShiftPx else 0f) }
 
-    val longPullNestedScroll = remember(pullTriggerPx, maxPullPx) {
+    LaunchedEffect(pullState, pullSpringSpec) {
+        snapshotFlow { if (pullState.isDraggingPull) pullState.rawPullPx else 0f }
+            .collectLatest { target ->
+                displayPullAnim.animateTo(target, pullSpringSpec)
+            }
+    }
+    LaunchedEffect(pullState, refreshShiftPx, pullSpringSpec) {
+        snapshotFlow {
+            when {
+                currentIsRefreshing -> refreshShiftPx
+                pullState.isDraggingPull -> (pullState.rawPullPx * 0.30f).coerceAtLeast(0f)
+                else -> 0f
+            }
+        }.collectLatest { target ->
+            contentShiftAnim.animateTo(target, pullSpringSpec)
+        }
+    }
+
+    val displayPullPxState = displayPullAnim.asState()
+    val contentShiftPxState = contentShiftAnim.asState()
+
+    val longPullNestedScroll = remember(pullTriggerPx, maxPullPx, pullState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || currentIsRefreshing) return Offset.Zero
                 val list = currentActiveListState
                 val atTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-                val isVerticalDown = available.y > 0f && (isDraggingPull || available.y > kotlin.math.abs(available.x) * 1.15f)
-                if (isVerticalDown && gestureStartedAtTop && atTop) {
-                    isDraggingPull = true
-                    val next = (rawPullPx + available.y * dragMultiplier).coerceAtMost(maxPullPx)
-                    if (!crossedHapticThreshold && next >= pullTriggerPx) {
-                        crossedHapticThreshold = true
+                val isVerticalDown = available.y > 0f &&
+                    (pullState.isDraggingPull || available.y > kotlin.math.abs(available.x) * 1.15f)
+                if (isVerticalDown && pullState.gestureStartedAtTop && atTop) {
+                    pullState.isDraggingPull = true
+                    val next = (pullState.rawPullPx + available.y * dragMultiplier).coerceAtMost(maxPullPx)
+                    if (!pullState.crossedHapticThreshold && next >= pullTriggerPx) {
+                        pullState.crossedHapticThreshold = true
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    } else if (crossedHapticThreshold && next < pullTriggerPx * 0.92f) {
-                        crossedHapticThreshold = false
+                    } else if (pullState.crossedHapticThreshold && next < pullTriggerPx * 0.92f) {
+                        pullState.crossedHapticThreshold = false
                     }
-                    rawPullPx = next
+                    pullState.rawPullPx = next
                     return Offset(x = 0f, y = available.y)
                 }
-                if (available.y < 0f && rawPullPx > 0f) {
-                    val deltaPull = minOf(rawPullPx, -available.y * dragMultiplier)
-                    rawPullPx = (rawPullPx - deltaPull).coerceAtLeast(0f)
-                    if (rawPullPx <= 0.5f) {
-                        rawPullPx = 0f
-                        isDraggingPull = false
-                        crossedHapticThreshold = false
+                if (available.y < 0f && pullState.rawPullPx > 0f) {
+                    val deltaPull = minOf(pullState.rawPullPx, -available.y * dragMultiplier)
+                    pullState.rawPullPx = (pullState.rawPullPx - deltaPull).coerceAtLeast(0f)
+                    if (pullState.rawPullPx <= 0.5f) {
+                        pullState.rawPullPx = 0f
+                        pullState.isDraggingPull = false
+                        pullState.crossedHapticThreshold = false
                     }
                     return Offset(x = 0f, y = -(deltaPull / dragMultiplier))
                 }
@@ -313,8 +334,8 @@ fun OriginHomeScreen(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (consumeNextPullFling || (isDraggingPull && rawPullPx > 0f)) {
-                    consumeNextPullFling = false
+                if (pullState.consumeNextPullFling || (pullState.isDraggingPull && pullState.rawPullPx > 0f)) {
+                    pullState.consumeNextPullFling = false
                     return Velocity(x = 0f, y = available.y)
                 }
                 return Velocity.Zero
@@ -577,10 +598,10 @@ fun OriginHomeScreen(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             val list = currentActiveListState
-                            gestureStartedAtTop = list.firstVisibleItemIndex == 0 &&
+                            pullState.gestureStartedAtTop = list.firstVisibleItemIndex == 0 &&
                                 list.firstVisibleItemScrollOffset == 0
-                            crossedHapticThreshold = false
-                            consumeNextPullFling = false
+                            pullState.crossedHapticThreshold = false
+                            pullState.consumeNextPullFling = false
                             var releasedNormally = false
                             try {
                                 while (true) {
@@ -597,16 +618,16 @@ fun OriginHomeScreen(
                                     }
                                 }
                             } finally {
-                                val hadActivePull = isDraggingPull && rawPullPx > 0f
+                                val hadActivePull = pullState.isDraggingPull && pullState.rawPullPx > 0f
                                 val shouldTrigger = releasedNormally &&
                                     hadActivePull &&
-                                    rawPullPx >= pullTriggerPx &&
+                                    pullState.rawPullPx >= pullTriggerPx &&
                                     !currentIsRefreshing
-                                consumeNextPullFling = releasedNormally && hadActivePull
-                                isDraggingPull = false
-                                rawPullPx = 0f
-                                crossedHapticThreshold = false
-                                gestureStartedAtTop = false
+                                pullState.consumeNextPullFling = releasedNormally && hadActivePull
+                                pullState.isDraggingPull = false
+                                pullState.rawPullPx = 0f
+                                pullState.crossedHapticThreshold = false
+                                pullState.gestureStartedAtTop = false
                                 if (shouldTrigger) {
                                     currentOnForceRefresh()
                                 }
@@ -704,6 +725,19 @@ fun OriginHomeScreen(
                             }
                         }
 
+                        val contentShiftPxProvider = remember(contentShiftPxState) {
+                            { contentShiftPxState.value }
+                        }
+                        val onOpenDetailCallback = remember {
+                            { screen: DetailScreen, dayIdx: Int ->
+                                activeDetailRequest = screen to dayIdx
+                            }
+                        }
+                        val onLifestyleClickCallback = remember {
+                            { item: LifestyleIndex ->
+                                activeLifestyleType = item.type.name
+                            }
+                        }
                         OriginCityWeatherFeed(
                             location = pageLocation,
                             listState = pageListState,
@@ -716,7 +750,7 @@ fun OriginHomeScreen(
                             navBottom = navBottom,
                             collapseSpanPx = collapseSpanPx,
                             motionReduced = motionReduced,
-                            contentShiftPxProvider = { contentShiftPxState.value },
+                            contentShiftPxProvider = contentShiftPxProvider,
                             longPullNestedScroll = longPullNestedScroll,
                             nestedScrollInterop = nestedScrollInterop,
                             onHeroHeightChanged = { heightPx ->
@@ -724,18 +758,21 @@ fun OriginHomeScreen(
                                     activeHeroHeightPx = heightPx
                                 }
                             },
-                            onOpenDetail = { screen, dayIdx ->
-                                activeDetailRequest = screen to dayIdx
-                            },
+                            onOpenDetail = onOpenDetailCallback,
                             onOpenAlert = onOpenAlert,
-                            onLifestyleClick = { activeLifestyleType = it.type.name }
+                            onLifestyleClick = onLifestyleClickCallback
                         )
                     }
                 } // end contentBackdrop Box
 
-                val adaptiveChromeModifier = layoutSpec.contentMaxWidthDp?.let { maxDp ->
-                    Modifier.widthIn(max = maxDp.dp)
-                } ?: Modifier
+                val adaptiveChromeModifier = remember(layoutSpec.contentMaxWidthDp) {
+                    layoutSpec.contentMaxWidthDp?.let { maxDp ->
+                        Modifier.widthIn(max = maxDp.dp)
+                    } ?: Modifier
+                }
+                val isHeaderBackdropVisible by remember(activeCollapseProgressState) {
+                    derivedStateOf { activeCollapseProgressState.value > 0.001f }
+                }
                 val headerSurfaceTint = remember(colors.skyTop, colors.isLightSky) {
                     if (colors.isLightSky) {
                         lerp(colors.skyTop, Color(0xFF0F1E36), 0.35f).copy(alpha = 0.36f)
@@ -764,27 +801,31 @@ fun OriginHomeScreen(
                         .clipToBounds(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                alpha = activeCollapseProgressState.value
-                            }
-                            .then(
-                                if (supportsRenderEffect) {
-                                    Modifier.drawPlainBackdrop(
-                                        backdrop = overlayBackdrop,
-                                        shape = headerShapeProvider,
-                                        effects = headerBlurEffects,
-                                        onDrawSurface = headerDrawSurface
-                                    )
-                                } else {
-                                    Modifier.drawBehind {
-                                        drawRect(headerFallbackColor)
-                                    }
+                    // Only attach the 22dp GPU blur scrim once scrolled past alpha > 0.001f
+                    // so the idle top-of-page home screen pays zero header blur bandwidth.
+                    if (isHeaderBackdropVisible) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    alpha = activeCollapseProgressState.value
                                 }
-                            )
-                    )
+                                .then(
+                                    if (supportsRenderEffect) {
+                                        Modifier.drawPlainBackdrop(
+                                            backdrop = overlayBackdrop,
+                                            shape = headerShapeProvider,
+                                            effects = headerBlurEffects,
+                                            onDrawSurface = headerDrawSurface
+                                        )
+                                    } else {
+                                        Modifier.drawBehind {
+                                            drawRect(headerFallbackColor)
+                                        }
+                                    }
+                                )
+                        )
+                    }
 
                     OriginTopHeaderBar(
                         location = location,
@@ -809,18 +850,20 @@ fun OriginHomeScreen(
                         modifier = adaptiveChromeModifier
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .graphicsLayer {
-                                alpha = activeCollapseProgressState.value
-                            }
-                            .drawBehind {
-                                drawRect(headerHairlineColor)
-                            }
-                    )
+                    if (isHeaderBackdropVisible) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .graphicsLayer {
+                                    alpha = activeCollapseProgressState.value
+                                }
+                                .drawBehind {
+                                    drawRect(headerHairlineColor)
+                                }
+                        )
+                    }
                 }
 
             // Sleek OriginOS long-pull refresh pill right beneath the top header bar
@@ -995,7 +1038,7 @@ private fun OriginCityWeatherFeed(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (location == null || weather == null) {
-            item(key = "empty_state") {
+            item(key = "empty_state", contentType = "empty_state") {
                 Box(
                     modifier = adaptiveCardWidthModifier
                         .padding(top = 120.dp, start = 24.dp, end = 24.dp),
@@ -1010,7 +1053,7 @@ private fun OriginCityWeatherFeed(
                 }
             }
         } else {
-            item(key = "hero") {
+            item(key = "hero", contentType = "hero") {
                 Box(
                     modifier = adaptiveCardWidthModifier.onSizeChanged { size ->
                         onHeroHeightChanged(size.height)
@@ -1033,7 +1076,7 @@ private fun OriginCityWeatherFeed(
 
             val activeAlerts = weather.currentAlertList
             if (activeAlerts.isNotEmpty()) {
-                item(key = "alert_banner") {
+                item(key = "alert_banner", contentType = "alert_banner") {
                     Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
                         OriginAlertBannerCard(
                             alerts = activeAlerts,
@@ -1047,7 +1090,10 @@ private fun OriginCityWeatherFeed(
             homeBlocks.forEachIndexed { index, block ->
                 when (block) {
                     is OriginHomeBlock.FullWidth -> {
-                        item(key = "full_${block.card.id}_$index") {
+                        item(
+                            key = "full_${block.card.id}_$index",
+                            contentType = block.card
+                        ) {
                             Box(modifier = adaptiveCardWidthModifier.padding(horizontal = 16.dp)) {
                                 RenderFullWidthCard(
                                     card = block.card,
@@ -1064,7 +1110,10 @@ private fun OriginCityWeatherFeed(
                     }
                     is OriginHomeBlock.BentoRow -> {
                         val rowKey = block.cards.joinToString("_") { it.id }
-                        item(key = "row_${rowKey}_$index") {
+                        item(
+                            key = "row_${rowKey}_$index",
+                            contentType = "bento_row_${block.cards.size}"
+                        ) {
                             Row(
                                 modifier = adaptiveCardWidthModifier
                                     .height(IntrinsicSize.Max)
@@ -1095,7 +1144,7 @@ private fun OriginCityWeatherFeed(
                 }
             }
 
-            item(key = "attribution_footer") {
+            item(key = "attribution_footer", contentType = "attribution_footer") {
                 val forecastSource = remember(location.forecastSource) {
                     sourceManager.getWeatherSource(location.forecastSource)
                 }
@@ -1360,24 +1409,30 @@ private fun OriginPullRefreshIndicatorPill(
         } else {
             val arcColor = if (isReady) colors.accentPrimary else colors.onGlassSecondary
             val trackColor = colors.glassDivider
-            Canvas(modifier = Modifier.size(14.dp)) {
-                val progress = progressProvider().coerceIn(0f, 1f)
-                val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                drawArc(
-                    color = trackColor,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = stroke
-                )
-                drawArc(
-                    color = arcColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress,
-                    useCenter = false,
-                    style = stroke
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .drawWithCache {
+                        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                        onDrawBehind {
+                            val progress = progressProvider().coerceIn(0f, 1f)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = stroke
+                            )
+                            drawArc(
+                                color = arcColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                    }
+            )
         }
         Text(
             text = label,
