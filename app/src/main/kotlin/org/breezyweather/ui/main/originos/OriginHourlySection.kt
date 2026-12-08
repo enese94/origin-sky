@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +73,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -83,7 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -138,6 +140,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val HOURS_PER_PAGE = 6
+private val HourlyPillShape = RoundedCornerShape(percent = 50)
+private val HourlyPrecipBarShape = RoundedCornerShape(99.dp)
 
 enum class OriginHourlyMode(val detailScreen: DetailScreen) {
     CONDITIONS(DetailScreen.TAG_CONDITIONS),
@@ -150,9 +154,11 @@ enum class OriginHourlyViewStyle {
     LIST,
 }
 
+@Immutable
 private sealed interface HourlyTimelineItem {
     val stableKey: String
 
+    @Immutable
     data class HourDisplay(
         override val stableKey: String,
         val isNow: Boolean,
@@ -162,14 +168,18 @@ private sealed interface HourlyTimelineItem {
         val tempLabel: String,
         val weatherText: String,
         val precipProb: Int,
+        val precipProbLabel: String,
         val precipMm: Double,
         val precipAmountLabel: String,
+        val precipListLabel: String,
         val windSpeedLabel: String,
         val windSpeedShortLabel: String,
+        val windListLabel: String,
         val windDegree: Float?,
         val windDirectionShort: String,
     ) : HourlyTimelineItem
 
+    @Immutable
     data class SunDisplay(
         override val stableKey: String,
         val timeLabel: String,
@@ -331,6 +341,13 @@ fun OriginHourlySection(
         )
     )
 
+    val onOpenModeDetail = remember(onOpenDetail, mode) {
+        { onOpenDetail(mode.detailScreen) }
+    }
+    val onOpenSunDetail = remember(onOpenDetail) {
+        { onOpenDetail(DetailScreen.TAG_SUN_MOON) }
+    }
+
     OriginGlassCard(
         modifier = modifier,
         contentPadding = PaddingValues(top = 13.dp, bottom = 11.dp)
@@ -342,7 +359,7 @@ fun OriginHourlySection(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { onOpenDetail(mode.detailScreen) }
+                    onClick = onOpenModeDetail
                 )
                 .padding(horizontal = 20.dp)
         ) {
@@ -439,14 +456,14 @@ fun OriginHourlySection(
                                                 maxPrecipMm = maxPrecipMm,
                                                 animationsEnabled = animationsEnabled,
                                                 resourceProvider = resourceProvider,
-                                                onClick = { onOpenDetail(mode.detailScreen) }
+                                                onClick = onOpenModeDetail
                                             )
                                         }
 
                                         is HourlyTimelineItem.SunDisplay -> {
                                             SunEventPagedColumn(
                                                 entry = entry,
-                                                onClick = { onOpenDetail(DetailScreen.TAG_SUN_MOON) }
+                                                onClick = onOpenSunDetail
                                             )
                                         }
                                     }
@@ -474,7 +491,7 @@ fun OriginHourlySection(
                                 mode = mode,
                                 animationsEnabled = animationsEnabled,
                                 resourceProvider = resourceProvider,
-                                onClick = { onOpenDetail(mode.detailScreen) }
+                                onClick = onOpenModeDetail
                             )
                             if (idx < listHours.lastIndex) {
                                 HorizontalDivider(
@@ -504,7 +521,7 @@ fun OriginHourlySection(
                 Row(
                     modifier = Modifier
                         .heightIn(min = 34.dp)
-                        .clip(RoundedCornerShape(percent = 50))
+                        .clip(HourlyPillShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .padding(3.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -534,72 +551,20 @@ fun OriginHourlySection(
             }
 
             if (viewStyle == OriginHourlyViewStyle.PAGED && pages.size > 1) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(pages.size) { pageIdx ->
-                        val isActive = pagerState.currentPage == pageIdx
-                        val pageDescription = stringResource(
-                            R.string.origin_hourly_page_indicator,
-                            pageIdx + 1,
-                            pages.size
-                        )
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (isActive) 14.dp else 4.5.dp,
-                            animationSpec = if (animationsEnabled) {
-                                spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
+                HourlyPageIndicators(
+                    pagerState = pagerState,
+                    pageCount = pages.size,
+                    animationsEnabled = animationsEnabled,
+                    onSelectPage = { pageIdx ->
+                        coroutineScope.launch {
+                            if (animationsEnabled) {
+                                pagerState.animateScrollToPage(pageIdx)
                             } else {
-                                snap()
-                            },
-                            label = "hourlyPageDotWidth"
-                        )
-                        val dotColor by animateColorAsState(
-                            targetValue = if (isActive) {
-                                colors.onGlassPrimary.copy(alpha = 0.88f)
-                            } else {
-                                colors.onGlassMuted.copy(alpha = 0.36f)
-                            },
-                            animationSpec = if (animationsEnabled) tween(180) else snap(),
-                            label = "hourlyPageDotColor"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = pageDescription
-                                }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            if (animationsEnabled) {
-                                                pagerState.animateScrollToPage(pageIdx)
-                                            } else {
-                                                pagerState.scrollToPage(pageIdx)
-                                            }
-                                        }
-                                    }
-                                )
-                                .padding(horizontal = 2.5.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(dotWidth)
-                                    .height(4.5.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                            )
+                                pagerState.scrollToPage(pageIdx)
+                            }
                         }
                     }
-                }
+                )
             }
 
             Box(
@@ -609,7 +574,7 @@ fun OriginHourlySection(
                 Row(
                     modifier = Modifier
                         .heightIn(min = 34.dp)
-                        .clip(RoundedCornerShape(percent = 50))
+                        .clip(HourlyPillShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -699,6 +664,75 @@ private fun Modifier.disallowParentHorizontalIntercept(
 }
 
 @Composable
+private fun HourlyPageIndicators(
+    pagerState: PagerState,
+    pageCount: Int,
+    animationsEnabled: Boolean,
+    onSelectPage: (Int) -> Unit,
+) {
+    val colors = OriginTheme.colors
+    val currentPage = pagerState.currentPage
+    Row(
+        modifier = Modifier.padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(pageCount) { pageIdx ->
+            val isActive = currentPage == pageIdx
+            val pageDescription = stringResource(
+                R.string.origin_hourly_page_indicator,
+                pageIdx + 1,
+                pageCount
+            )
+            val dotWidth by animateDpAsState(
+                targetValue = if (isActive) 14.dp else 4.5.dp,
+                animationSpec = if (animationsEnabled) {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                } else {
+                    snap()
+                },
+                label = "hourlyPageDotWidth"
+            )
+            val dotColor by animateColorAsState(
+                targetValue = if (isActive) {
+                    colors.onGlassPrimary.copy(alpha = 0.88f)
+                } else {
+                    colors.onGlassMuted.copy(alpha = 0.36f)
+                },
+                animationSpec = if (animationsEnabled) tween(180) else snap(),
+                label = "hourlyPageDotColor"
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = pageDescription
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelectPage(pageIdx) }
+                    )
+                    .padding(horizontal = 2.5.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(dotWidth)
+                        .height(4.5.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HourlyModeChip(
     icon: ImageVector,
     selected: Boolean,
@@ -714,7 +748,7 @@ private fun HourlyModeChip(
     )
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(HourlyPillShape)
             .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -802,7 +836,7 @@ private fun HourlyPagedColumn(
                             if (entry.precipProb >= 15) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${entry.precipProb}%",
+                                    text = entry.precipProbLabel,
                                     style = typography.bodyCompact.copy(
                                         fontSize = 10.5.sp,
                                         lineHeight = 13.sp,
@@ -845,27 +879,29 @@ private fun HourlyPagedColumn(
                                 modifier = Modifier
                                     .width(3.dp)
                                     .height(20.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .drawBehind {
+                                    .clip(HourlyPrecipBarShape)
+                                    .drawWithCache {
                                         val corner = CornerRadius(size.width * 0.5f, size.width * 0.5f)
-                                        drawRoundRect(color = trackColor, cornerRadius = corner)
-                                        if (hasPrecip) {
-                                            val frac = fillFracState.value.coerceIn(0f, 1f)
-                                            val barH = size.height * frac
-                                            if (barH > 0.5f) {
-                                                drawRoundRect(
-                                                    color = fillColor,
-                                                    topLeft = Offset(0f, size.height - barH),
-                                                    size = Size(size.width, barH),
-                                                    cornerRadius = corner
-                                                )
+                                        onDrawBehind {
+                                            drawRoundRect(color = trackColor, cornerRadius = corner)
+                                            if (hasPrecip) {
+                                                val frac = fillFracState.value.coerceIn(0f, 1f)
+                                                val barH = size.height * frac
+                                                if (barH > 0.5f) {
+                                                    drawRoundRect(
+                                                        color = fillColor,
+                                                        topLeft = Offset(0f, size.height - barH),
+                                                        size = Size(size.width, barH),
+                                                        cornerRadius = corner
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${entry.precipProb}%",
+                                text = entry.precipProbLabel,
                                 style = typography.bodyCompact.copy(
                                     fontSize = 10.5.sp,
                                     lineHeight = 13.sp,
@@ -1083,13 +1119,10 @@ private fun HourlyListRow(
             ) {
                 val middleText = when (activeMode) {
                     OriginHourlyMode.CONDITIONS -> item.weatherText.ifBlank {
-                        if (item.precipProb >= 15) "${item.precipProb}%" else ""
+                        if (item.precipProb >= 15) item.precipProbLabel else ""
                     }
-                    OriginHourlyMode.PRECIPITATION -> "${item.precipProb}% · ${item.precipAmountLabel}"
-                    OriginHourlyMode.WIND -> listOfNotNull(
-                        item.windDirectionShort.ifBlank { null },
-                        item.windSpeedLabel.takeIf { it != "--" }
-                    ).joinToString(" · ")
+                    OriginHourlyMode.PRECIPITATION -> item.precipListLabel
+                    OriginHourlyMode.WIND -> item.windListLabel
                 }
                 Text(
                     text = middleText,
@@ -1112,7 +1145,7 @@ private fun HourlyListRow(
                 Text(
                     text = when (activeMode) {
                         OriginHourlyMode.CONDITIONS -> item.tempLabel
-                        OriginHourlyMode.PRECIPITATION -> "${item.precipProb}%"
+                        OriginHourlyMode.PRECIPITATION -> item.precipProbLabel
                         OriginHourlyMode.WIND -> item.windSpeedLabel
                     },
                     style = typography.bodyCompact.copy(
@@ -1187,28 +1220,36 @@ private fun buildTimelineItems(
     speedUnit: SpeedUnit,
     precipitationUnit: PrecipitationUnit,
 ): List<HourlyTimelineItem> {
-    val sunEvents = location.weather?.dailyForecast
-        ?.flatMap { daily ->
-            listOfNotNull(
-                daily.sun?.riseDate?.let { it to true },
-                daily.sun?.setDate?.let { it to false }
-            )
+    val windowStart = hourlyList.firstOrNull()?.date?.time ?: Long.MAX_VALUE
+    val windowEnd = hourlyList.lastOrNull()?.date?.time ?: Long.MIN_VALUE
+    val sunEvents = ArrayList<Pair<java.util.Date, Boolean>>(4).apply {
+        location.weather?.dailyForecast?.forEach { daily ->
+            daily.sun?.riseDate?.let { rise ->
+                if (rise.time in (windowStart + 1) until windowEnd) add(rise to true)
+            }
+            daily.sun?.setDate?.let { set ->
+                if (set.time in (windowStart + 1) until windowEnd) add(set to false)
+            }
         }
-        ?.sortedBy { it.first.time }
-        ?: emptyList()
+        sortBy { it.first.time }
+    }
 
     val settings = SettingsManager.getInstance(context)
-    val result = ArrayList<HourlyTimelineItem>(hourlyList.size + 2)
+    val useNumberFormatter = settings.useNumberFormatter
+    val useMeasureFormat = settings.useMeasureFormat
+    val result = ArrayList<HourlyTimelineItem>(hourlyList.size + sunEvents.size)
+    var nextSunIdx = 0
     hourlyList.forEachIndexed { index, hourly ->
         val isNow = index == 0
         val tempLabel = hourly.temperature?.temperature?.formatValue(
             unit = temperatureUnit,
             width = UnitWidth.NARROW,
             locale = locale,
-            useNumberFormatter = settings.useNumberFormatter,
-            useMeasureFormat = settings.useMeasureFormat
+            useNumberFormatter = useNumberFormatter,
+            useMeasureFormat = useMeasureFormat
         )?.let { "$it°" } ?: "--"
         val precipProb = hourly.precipitationProbability?.total?.inPercent?.roundToInt() ?: 0
+        val precipProbLabel = "$precipProb%"
         val precipTotal = hourly.precipitation?.total
         val precipMm = precipTotal?.inMillimeters ?: 0.0
         val precipAmountLabel = if (precipTotal != null && precipMm > 0.05) {
@@ -1228,21 +1269,27 @@ private fun buildTimelineItems(
             valueWidth = UnitWidth.NARROW,
             unitWidth = UnitWidth.SHORT,
             locale = locale,
-            useNumberFormatter = settings.useNumberFormatter,
-            useMeasureFormat = settings.useMeasureFormat
+            useNumberFormatter = useNumberFormatter,
+            useMeasureFormat = useMeasureFormat
         ) ?: "--"
         val windSpeedShortLabel = windSpeed?.formatValue(
             unit = speedUnit,
             width = UnitWidth.NARROW,
             locale = locale,
-            useNumberFormatter = settings.useNumberFormatter,
-            useMeasureFormat = settings.useMeasureFormat
+            useNumberFormatter = useNumberFormatter,
+            useMeasureFormat = useMeasureFormat
         )?.let { value ->
             val unitSuffix = windSpeedLabel.removePrefix(value).trim()
             if (unitSuffix.length <= 4) "$value $unitSuffix" else value
         } ?: "--"
         val windDegree = hourly.wind?.degree?.takeIf { it >= 0.0 }?.toFloat()
         val windDirectionShort = hourly.wind?.getDirection(context, short = true).orEmpty()
+        val windListLabel = when {
+            windDirectionShort.isNotBlank() && windSpeedLabel != "--" -> "$windDirectionShort · $windSpeedLabel"
+            windDirectionShort.isNotBlank() -> windDirectionShort
+            windSpeedLabel != "--" -> windSpeedLabel
+            else -> ""
+        }
 
         result.add(
             HourlyTimelineItem.HourDisplay(
@@ -1254,10 +1301,13 @@ private fun buildTimelineItems(
                 tempLabel = tempLabel,
                 weatherText = hourly.weatherText.orEmpty(),
                 precipProb = precipProb,
+                precipProbLabel = precipProbLabel,
                 precipMm = precipMm,
                 precipAmountLabel = precipAmountLabel,
+                precipListLabel = "$precipProbLabel · $precipAmountLabel",
                 windSpeedLabel = windSpeedLabel,
                 windSpeedShortLabel = windSpeedShortLabel,
+                windListLabel = windListLabel,
                 windDegree = windDegree,
                 windDirectionShort = windDirectionShort
             )
@@ -1265,16 +1315,21 @@ private fun buildTimelineItems(
 
         val nextHourTime = hourlyList.getOrNull(index + 1)?.date?.time
         if (nextHourTime != null) {
-            sunEvents.firstOrNull { (eventDate, _) ->
-                eventDate.time > hourly.date.time && eventDate.time < nextHourTime
-            }?.let { (eventDate, isSunrise) ->
-                result.add(
-                    HourlyTimelineItem.SunDisplay(
-                        stableKey = "sun_${eventDate.time}_$isSunrise",
-                        timeLabel = eventDate.getFormattedTime(location, locale, is12Hour),
-                        isSunrise = isSunrise
+            while (nextSunIdx < sunEvents.size && sunEvents[nextSunIdx].first.time <= hourly.date.time) {
+                nextSunIdx++
+            }
+            if (nextSunIdx < sunEvents.size) {
+                val (eventDate, isSunrise) = sunEvents[nextSunIdx]
+                if (eventDate.time > hourly.date.time && eventDate.time < nextHourTime) {
+                    result.add(
+                        HourlyTimelineItem.SunDisplay(
+                            stableKey = "sun_${eventDate.time}_$isSunrise",
+                            timeLabel = eventDate.getFormattedTime(location, locale, is12Hour),
+                            isSunrise = isSunrise
+                        )
                     )
-                )
+                    nextSunIdx++
+                }
             }
         }
     }

@@ -85,6 +85,8 @@ import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.temperature.TemperatureUnit
 import kotlin.math.roundToInt
 
+private val DailyPillShape = RoundedCornerShape(percent = 50)
+
 @Immutable
 private data class DailyRowUiModel(
     val dateLabel: String,
@@ -92,6 +94,7 @@ private data class DailyRowUiModel(
     val isToday: Boolean,
     val weatherCode: WeatherCode?,
     val precipProb: Int,
+    val precipProbLabel: String,
     val lowTempText: String,
     val highTempText: String,
     val lowTempC: Double?,
@@ -109,6 +112,12 @@ private data class DailyRowLayoutSpec(
     val thermalLeadingSpacer: Dp,
     val lowTempSlotWidth: Dp,
     val highTempSlotWidth: Dp,
+    val dateStyle: TextStyle,
+    val dayTodayStyle: TextStyle,
+    val dayRegularStyle: TextStyle,
+    val precipStyle: TextStyle,
+    val lowTempStyle: TextStyle,
+    val highTempStyle: TextStyle,
 )
 
 @Composable
@@ -155,12 +164,8 @@ fun OriginDailySection(
     val currentTempC = weather.current?.temperature?.temperature?.inCelsius
 
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val visibleDays = remember(days, expanded) {
-        if (expanded || days.size <= 8) days else days.take(8)
-    }
 
-    val rowModels = remember(
-        visibleDays,
+    val allRowModels = remember(
         days,
         location,
         context,
@@ -170,7 +175,7 @@ fun OriginDailySection(
         tomorrowLabel
     ) {
         val firstIsToday = days.firstOrNull()?.isToday(location) == true
-        visibleDays.mapIndexed { offset, daily ->
+        days.mapIndexed { offset, daily ->
             val isToday = daily.isToday(location)
             val dayLabel = when {
                 isToday -> todayLabel
@@ -189,12 +194,17 @@ fun OriginDailySection(
                 isToday = isToday,
                 weatherCode = daily.day?.weatherCode ?: daily.night?.weatherCode,
                 precipProb = precipProb,
+                precipProbLabel = if (precipProb >= 15) "$precipProb%" else "",
                 lowTempText = lowTemp?.formatValue(context, temperatureUnit, UnitWidth.NARROW) ?: "--",
                 highTempText = highTemp?.formatValue(context, temperatureUnit, UnitWidth.NARROW) ?: "--",
                 lowTempC = lowTemp?.inCelsius,
                 highTempC = highTemp?.inCelsius
             )
         }
+    }
+
+    val rowModels = remember(allRowModels, expanded) {
+        if (expanded || allRowModels.size <= 8) allRowModels else allRowModels.take(8)
     }
 
     val showPrecipColumn = remember(rowModels) {
@@ -253,26 +263,18 @@ fun OriginDailySection(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
         rowModels.forEachIndexed { offset, row ->
-            val rowRevealModifier = if (offset >= 8 && animationsEnabled) {
-                Modifier.graphicsLayer {
-                    val idx = offset - 8
-                    val p = ((extraRevealState.value - idx * 0.06f) / 0.58f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 10f
-                }
-            } else {
-                Modifier
-            }
-
             DailyForecastRow(
                 row = row,
                 layoutSpec = layoutSpec,
                 showPrecipColumn = showPrecipColumn,
-                globalRangeC = globalRangeC,
+                globalMinC = globalRangeC?.first,
+                globalMaxC = globalRangeC?.second,
                 currentTempC = currentTempC,
                 resourceProvider = resourceProvider,
-                onClick = { onDayClick(startingIndex + offset) },
-                modifier = rowRevealModifier
+                dayIndex = startingIndex + offset,
+                onDayClick = onDayClick,
+                extraRevealIndex = if (offset >= 8 && animationsEnabled) offset - 8 else -1,
+                extraRevealState = extraRevealState
             )
         }
 
@@ -282,7 +284,7 @@ fun OriginDailySection(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .widthIn(min = 190.dp)
-                    .clip(RoundedCornerShape(percent = 50))
+                    .clip(DailyPillShape)
                     .background(Color(0x20FFFFFF))
                     .clickable { expanded = !expanded }
                     .padding(vertical = 11.dp),
@@ -304,20 +306,36 @@ private fun DailyForecastRow(
     row: DailyRowUiModel,
     layoutSpec: DailyRowLayoutSpec,
     showPrecipColumn: Boolean,
-    globalRangeC: Pair<Double, Double>?,
+    globalMinC: Double?,
+    globalMaxC: Double?,
     currentTempC: Double?,
     resourceProvider: ResourceProvider,
-    onClick: () -> Unit,
+    dayIndex: Int,
+    onDayClick: (Int) -> Unit,
+    extraRevealIndex: Int,
+    extraRevealState: State<Float>,
     modifier: Modifier = Modifier,
 ) {
     val colors = OriginTheme.colors
-    val typography = OriginTheme.typography
+    val onRowClick = remember(onDayClick, dayIndex) {
+        { onDayClick(dayIndex) }
+    }
+    val revealModifier = if (extraRevealIndex >= 0) {
+        Modifier.graphicsLayer {
+            val p = ((extraRevealState.value - extraRevealIndex * 0.06f) / 0.58f).coerceIn(0f, 1f)
+            alpha = p
+            translationY = (1f - p) * 10f
+        }
+    } else {
+        Modifier
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(modifier)
-            .clickable(onClick = onClick)
+            .then(revealModifier)
+            .clickable(onClick = onRowClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -328,11 +346,7 @@ private fun DailyForecastRow(
         ) {
             Text(
                 text = row.dateLabel,
-                style = typography.bodyCompact.copy(
-                    fontSize = layoutSpec.rowFontSize,
-                    fontWeight = FontWeight.Normal,
-                    fontFeatureSettings = "tnum"
-                ),
+                style = layoutSpec.dateStyle,
                 color = colors.onGlassPrimary,
                 modifier = Modifier.width(layoutSpec.dateSlotWidth),
                 maxLines = 1,
@@ -343,10 +357,7 @@ private fun DailyForecastRow(
 
             Text(
                 text = row.dayLabel,
-                style = typography.bodyCompact.copy(
-                    fontSize = layoutSpec.rowFontSize,
-                    fontWeight = if (row.isToday) FontWeight.Medium else FontWeight.Normal
-                ),
+                style = if (row.isToday) layoutSpec.dayTodayStyle else layoutSpec.dayRegularStyle,
                 color = if (row.isToday) colors.onGlassPrimary else colors.onGlassMuted,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -375,13 +386,10 @@ private fun DailyForecastRow(
                 modifier = Modifier.width(layoutSpec.precipSlotWidth),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (row.precipProb >= 15) {
+                if (row.precipProbLabel.isNotEmpty()) {
                     Text(
-                        text = "${row.precipProb}%",
-                        style = typography.captionTabular.copy(
-                            fontSize = 10.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                        text = row.precipProbLabel,
+                        style = layoutSpec.precipStyle,
                         color = colors.onGlassSecondary,
                         maxLines = 1,
                         softWrap = false
@@ -394,11 +402,7 @@ private fun DailyForecastRow(
 
         Text(
             text = row.lowTempText,
-            style = typography.bodyCompact.copy(
-                fontSize = layoutSpec.rowFontSize,
-                fontWeight = FontWeight.Normal,
-                fontFeatureSettings = "tnum"
-            ),
+            style = layoutSpec.lowTempStyle,
             color = colors.onGlassMuted,
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -409,8 +413,8 @@ private fun DailyForecastRow(
         Spacer(modifier = Modifier.width(6.dp))
 
         DailyThermalRangeBar(
-            globalMinC = globalRangeC?.first,
-            globalMaxC = globalRangeC?.second,
+            globalMinC = globalMinC,
+            globalMaxC = globalMaxC,
             dayMinC = row.lowTempC,
             dayMaxC = row.highTempC,
             currentTempC = if (row.isToday) currentTempC else null,
@@ -421,11 +425,7 @@ private fun DailyForecastRow(
 
         Text(
             text = row.highTempText,
-            style = typography.bodyCompact.copy(
-                fontSize = layoutSpec.rowFontSize,
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum"
-            ),
+            style = layoutSpec.highTempStyle,
             color = colors.onGlassPrimary,
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -457,6 +457,14 @@ private fun computeDailyRowLayoutSpec(
         fontSize = rowFontSize,
         fontWeight = FontWeight.Normal,
         fontFeatureSettings = "tnum"
+    )
+    val dayRegularStyle = bodyCompact.copy(
+        fontSize = rowFontSize,
+        fontWeight = FontWeight.Normal
+    )
+    val dayTodayStyle = bodyCompact.copy(
+        fontSize = rowFontSize,
+        fontWeight = FontWeight.Medium
     )
     val lowTempStyle = dateStyle
     val highTempStyle = bodyCompact.copy(
@@ -497,7 +505,7 @@ private fun computeDailyRowLayoutSpec(
 
     val precipSlotWidthDp = if (showPrecipColumn) {
         measureMaxWidthDp(
-            texts = rows.mapNotNull { row -> row.precipProb.takeIf { it >= 15 }?.let { "$it%" } },
+            texts = rows.mapNotNull { row -> row.precipProbLabel.takeIf { it.isNotEmpty() } },
             textMeasurer = textMeasurer,
             style = precipStyle,
             density = density,
@@ -544,7 +552,13 @@ private fun computeDailyRowLayoutSpec(
         precipSlotWidth = precipSlotWidthDp.dp,
         thermalLeadingSpacer = thermalLeadingSpacerDp.dp,
         lowTempSlotWidth = lowTempSlotWidthDp.dp,
-        highTempSlotWidth = highTempSlotWidthDp.dp
+        highTempSlotWidth = highTempSlotWidthDp.dp,
+        dateStyle = dateStyle,
+        dayTodayStyle = dayTodayStyle,
+        dayRegularStyle = dayRegularStyle,
+        precipStyle = precipStyle,
+        lowTempStyle = lowTempStyle,
+        highTempStyle = highTempStyle
     )
 }
 

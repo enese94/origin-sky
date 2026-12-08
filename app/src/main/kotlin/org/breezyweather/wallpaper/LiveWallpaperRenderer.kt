@@ -260,9 +260,8 @@ internal class LiveWallpaperRenderer(
             oldScene.backgroundId != newScene.backgroundId ||
             oldScene.darkMode != newScene.darkMode
         ) {
-            background = ResourcesCompat.getDrawable(context.resources, newScene.backgroundId, null)?.apply {
-                setBounds(0, 0, canvasSize[0], canvasSize[1])
-            }
+            // Avoid eagerly inflating unused XML background drawables when opaque originSkyPaint covers the screen
+            background = null
         }
         if (shouldUpdateOriginSkyPaints(oldScene, newScene)) {
             updateOriginBackgroundPaints()
@@ -289,7 +288,9 @@ internal class LiveWallpaperRenderer(
 
     private fun drawStillFrameIfNeeded() {
         if (visible && !animating && needsRedraw) {
-            drawFrame(0L, System.nanoTime())
+            if (drawFrame(0L, System.nanoTime())) {
+                needsRedraw = false
+            }
         }
     }
 
@@ -337,6 +338,17 @@ internal class LiveWallpaperRenderer(
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
+        }
+        background = null
+    }
+
+    private fun ensureFallbackBackground(): Drawable? {
+        val existing = background
+        if (existing != null) return existing
+        val currentScene = scene ?: return null
+        return ResourcesCompat.getDrawable(context.resources, currentScene.backgroundId, null)?.apply {
+            setBounds(0, 0, canvasSize[0], canvasSize[1])
+            background = this
         }
     }
 
@@ -443,18 +455,19 @@ internal class LiveWallpaperRenderer(
         }
     }
 
-    private fun drawFrame(intervalMillis: Long, frameTimeNanos: Long) {
+    private fun drawFrame(intervalMillis: Long, frameTimeNanos: Long): Boolean {
         synchronized(surfaceLock) {
-            if (!surfaceAvailable || canvasSize[0] <= 0 || canvasSize[1] <= 0) return
+            if (!surfaceAvailable || canvasSize[0] <= 0 || canvasSize[1] <= 0) return false
             try {
                 val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     // Rasterized by the GPU. A software canvas makes the CPU fill every pixel of every frame
                     surfaceHolder.lockHardwareCanvas()
                 } else {
                     surfaceHolder.lockCanvas()
-                } ?: return
+                } ?: return false
                 try {
                     drawScene(canvas, intervalMillis, frameTimeNanos)
+                    return true
                 } finally {
                     surfaceHolder.unlockCanvasAndPost(canvas)
                 }
@@ -463,21 +476,23 @@ internal class LiveWallpaperRenderer(
                 if (BreezyWeather.instance.debugMode) {
                     e.printStackTrace()
                 }
+                return false
             }
         }
     }
 
     private fun drawScene(canvas: Canvas, intervalMillis: Long, frameTimeNanos: Long) {
-        // Hardware canvases are not cleared between frames
-        canvas.drawColor(0xFF0F172A.toInt())
         val skyPaint = originSkyPaint
         if (skyPaint != null) {
+            // Opaque full-screen sky gradient already overwrites every pixel; skip redundant drawColor overdraw
             val w = canvasSize[0].toFloat()
             val h = canvasSize[1].toFloat()
             canvas.drawRect(0f, 0f, w, h, skyPaint)
             originGlowPaint?.let { canvas.drawRect(0f, 0f, w, h, it) }
         } else {
-            background?.draw(canvas)
+            // Hardware canvases are not cleared between frames
+            canvas.drawColor(0xFF0F172A.toInt())
+            ensureFallbackBackground()?.draw(canvas)
         }
 
         val implementor = implementor ?: return
@@ -516,9 +531,9 @@ internal class LiveWallpaperRenderer(
             oldScene.daytime != newScene.daytime ||
             oldScene.weatherKind != newScene.weatherKind
 
-        // Degrees per millisecond. Above it, the parallax effect moves elements by about a pixel per frame or more at
-        // low frame rate
-        private const val FAST_ROTATION_SPEED = 0.001
+        // Degrees per millisecond (5 deg/s). Above it, intentional tilt/parallax needs 60fps while resting-hand
+        // micro-jitter stays at the scene's preferred low frame rate.
+        internal const val FAST_ROTATION_SPEED = 0.005
         private const val FAST_FRAMES_AFTER_ROTATION_NANOS = 300 * FramePacing.NANOS_PER_MILLI
     }
 }

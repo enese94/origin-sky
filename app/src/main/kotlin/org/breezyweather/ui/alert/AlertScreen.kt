@@ -103,6 +103,8 @@ import org.breezyweather.ui.theme.originos.components.OriginGlassCard
 import org.breezyweather.ui.theme.originos.components.OriginGlassPill
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 
+private val AlertInstructionBoxShape = RoundedCornerShape(16.dp)
+
 @Composable
 internal fun AlertScreen(
     onBackPressed: () -> Unit,
@@ -208,7 +210,11 @@ private fun OriginAlertSpaceScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    itemsIndexed(alerts) { _, alert ->
+                    itemsIndexed(
+                        items = alerts,
+                        key = { index, alert -> "${alert.alertId}_$index" },
+                        contentType = { _, _ -> "alert_card" }
+                    ) { _, alert ->
                         val alertColor = Color(alert.color)
                         val severityLabel = when (alert.severity) {
                             AlertSeverity.EXTREME -> stringResource(R.string.origin_alert_severity_extreme)
@@ -216,6 +222,14 @@ private fun OriginAlertSpaceScreen(
                             AlertSeverity.MODERATE -> stringResource(R.string.origin_alert_severity_moderate)
                             AlertSeverity.MINOR -> stringResource(R.string.origin_alert_severity_minor)
                             else -> stringResource(R.string.alert)
+                        }
+                        val formattedDescription = remember(alert.description) {
+                            alert.description?.takeIf { it.isNotBlank() }?.let { raw ->
+                                AnnotatedString.fromHtml(raw.replace("\n", "<br />"))
+                            }
+                        }
+                        val formattedDates = remember(alert.startDate, alert.endDate, location, context) {
+                            location?.let { loc -> alert.getFormattedDates(loc, context) }.orEmpty()
                         }
 
                         OriginGlassCard(
@@ -233,16 +247,13 @@ private fun OriginAlertSpaceScreen(
                                     accentColor = alertColor,
                                     containerColor = alertColor.copy(alpha = 0.22f)
                                 )
-                                location?.let { loc ->
-                                    val dates = alert.getFormattedDates(loc, context)
-                                    if (dates.isNotEmpty()) {
-                                        Text(
-                                            text = dates,
-                                            style = typography.captionTabular,
-                                            color = colors.onGlassSecondary,
-                                            modifier = Modifier.padding(start = 8.dp)
-                                        )
-                                    }
+                                if (formattedDates.isNotEmpty()) {
+                                    Text(
+                                        text = formattedDates,
+                                        style = typography.captionTabular,
+                                        color = colors.onGlassSecondary,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
                                 }
                             }
 
@@ -258,12 +269,10 @@ private fun OriginAlertSpaceScreen(
                                         color = colors.onGlassPrimary
                                     )
 
-                                    if (!alert.description.isNullOrBlank()) {
+                                    if (formattedDescription != null) {
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = AnnotatedString.fromHtml(
-                                                alert.description!!.replace("\n", "<br />")
-                                            ),
+                                            text = formattedDescription,
                                             style = typography.bodyCompact.copy(fontSize = 15.sp, lineHeight = 22.sp),
                                             color = colors.onGlassSecondary
                                         )
@@ -276,9 +285,9 @@ private fun OriginAlertSpaceScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(AlertInstructionBoxShape)
                                         .background(alertColor.copy(alpha = 0.14f))
-                                        .border(0.8.dp, alertColor.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                        .border(0.8.dp, alertColor.copy(alpha = 0.45f), AlertInstructionBoxShape)
                                         .padding(14.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

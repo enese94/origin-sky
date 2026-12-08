@@ -28,7 +28,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -160,6 +159,10 @@ private val UV_SCALE_COLORS = listOf(
     Color(0xFFC084FC)
 )
 
+private val PollutantChipShape = RoundedCornerShape(12.dp)
+private val BentoPillShape = RoundedCornerShape(999.dp)
+private val PressureArrowBadgeShape = RoundedCornerShape(9.dp)
+
 /**
  * Reads the hoisted OriginOS animations-enabled state provided by [org.breezyweather.ui.theme.originos.OriginWeatherTheme]
  * so scrolling cards share a single observer instead of registering per-card receivers.
@@ -242,11 +245,12 @@ fun OriginAirQualityCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val weather = location.weather ?: return
     val aqi = weather.validAirQuality ?: return
     val score = aqi.getIndex() ?: return
-    val level = aqi.getName(context) ?: ""
-    val desc = aqi.getDescription(context) ?: ""
+    val level = remember(aqi, locale, context) { aqi.getName(context) ?: "" }
+    val desc = remember(aqi, locale, context) { aqi.getDescription(context) ?: "" }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val animationsEnabled = rememberOriginAnimationsEnabled()
@@ -310,7 +314,7 @@ fun OriginAirQualityCard(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(PollutantChipShape)
                             .background(colors.glassSurfaceElevated.copy(alpha = 0.5f))
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
@@ -340,16 +344,18 @@ fun OriginWindCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val wind = location.weather?.current?.wind ?: return
     if (!wind.isValid) return
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val animationsEnabled = rememberOriginAnimationsEnabled()
-    val speedValueOnly = wind.speed?.formatValue(context, UnitWidth.NARROW) ?: "--"
-    val beaufortText = wind.speed?.inBeaufort?.toString() ?: speedValueOnly
-    val dirLabel = wind.getDirection(context, short = true) ?: ""
+    val beaufortText = remember(wind.speed, locale, context) {
+        wind.speed?.inBeaufort?.toString() ?: wind.speed?.formatValue(context, UnitWidth.NARROW) ?: "--"
+    }
+    val dirLabel = remember(wind, locale, context) { wind.getDirection(context, short = true) ?: "" }
 
-    val animatedDegree by animateFloatAsState(
+    val animatedDegreeState = animateFloatAsState(
         targetValue = (wind.degree?.takeIf { it >= 0.0 } ?: 0.0).toFloat(),
         animationSpec = if (animationsEnabled) {
             spring(
@@ -456,7 +462,7 @@ fun OriginWindCard(
                                 }
 
                                 if (hasWindDegree) {
-                                    rotate(degrees = animatedDegree, pivot = center) {
+                                    rotate(degrees = animatedDegreeState.value, pivot = center) {
                                         drawLine(
                                             color = arrowLineColor,
                                             start = arrowStart,
@@ -503,8 +509,11 @@ fun OriginUvCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val uv = location.weather?.current?.uV ?: location.weather?.today?.uV ?: return
     val score = uv.index ?: return
+    val uvColor = remember(uv, context) { Color(uv.getUVColor(context)) }
+    val uvLevel = remember(uv, locale, context) { uv.getLevel(context) ?: "" }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val animationsEnabled = rememberOriginAnimationsEnabled()
@@ -518,7 +527,7 @@ fun OriginUvCard(
         OriginSectionHeader(
             title = stringResource(R.string.uv_index),
             imageVector = Icons.Outlined.WbSunny,
-            iconTint = Color(uv.getUVColor(context))
+            iconTint = uvColor
         )
         Spacer(modifier = Modifier.height(14.dp))
         OriginChromaticScaleBar(
@@ -544,7 +553,7 @@ fun OriginUvCard(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = uv.getLevel(context) ?: "",
+            text = uvLevel,
             style = typography.bodyCompact.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
             color = colors.onGlassPrimary,
             maxLines = 1,
@@ -561,6 +570,7 @@ fun OriginFeelsLikeCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val tempObj = location.weather?.current?.temperature ?: return
     val feelsLike = tempObj.feelsLikeTemperature ?: return
     val actual = tempObj.temperature
@@ -575,10 +585,13 @@ fun OriginFeelsLikeCard(
         0L
     }
 
-    val valueOnly = feelsLike.formatValue(context, temperatureUnit, UnitWidth.NARROW)
-    val unitSuffix = feelsLike.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
-        .removePrefix(valueOnly)
-        .trim()
+    val (valueOnly, unitSuffix) = remember(feelsLike, temperatureUnit, locale, context) {
+        val v = feelsLike.formatValue(context, temperatureUnit, UnitWidth.NARROW)
+        val u = feelsLike.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+            .removePrefix(v)
+            .trim()
+        v to u
+    }
     val thermalStops = remember {
         OriginThermalPalette.temperatureRangeStops(
             minC = OriginThermalPalette.FIXED_SCALE_MIN_C,
@@ -650,11 +663,15 @@ fun OriginPrecipitationCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val is12Hour = is12Hour()
     val weather = location.weather ?: return
     val todayPrecip = weather.today?.day?.precipitation?.total
         ?: weather.today?.night?.precipitation?.total
         ?: return
+    val todayPrecipText = remember(todayPrecip, locale, context) {
+        todayPrecip.formatMeasure(context, valueWidth = UnitWidth.SHORT, unitWidth = UnitWidth.SHORT)
+    }
     val prob = maxOf(
         weather.today?.day?.precipitationProbability?.total?.inPercent?.roundToInt() ?: 0,
         weather.today?.night?.precipitationProbability?.total?.inPercent?.roundToInt() ?: 0
@@ -730,7 +747,7 @@ fun OriginPrecipitationCard(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = todayPrecip.formatMeasure(context, valueWidth = UnitWidth.SHORT, unitWidth = UnitWidth.SHORT),
+            text = todayPrecipText,
             style = typography.metricValue,
             color = colors.onGlassPrimary,
             maxLines = 1
@@ -752,6 +769,7 @@ fun OriginPrecipitationCard(
                 .drawWithCache {
                     val blockCount = blocks.size
                     val gapPx = 4.dp.toPx()
+                    val minBarH = 3.dp.toPx()
                     val slotW = (size.width - gapPx * (blockCount - 1)) / blockCount
                     val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                     val trackColor = Color.White.copy(alpha = 0.11f)
@@ -776,7 +794,7 @@ fun OriginPrecipitationCard(
                                 cornerRadius = corner
                             )
                             val staggered = ((p - i * 0.08f) / 0.76f).coerceIn(0f, 1f)
-                            val barH = (size.height * fractions[i] * staggered).coerceAtLeast(3.dp.toPx())
+                            val barH = (size.height * fractions[i] * staggered).coerceAtLeast(minBarH)
                             val top = size.height - barH
                             if (hasRain[i]) {
                                 drawRoundRect(
@@ -825,6 +843,7 @@ fun OriginHumidityCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val current = location.weather?.current ?: return
     val humidity = current.relativeHumidity ?: return
     val colors = OriginTheme.colors
@@ -832,7 +851,10 @@ fun OriginHumidityCard(
     val animationsEnabled = rememberOriginAnimationsEnabled()
     val entryState = rememberOriginEntryProgressState(location.formattedId, animationsEnabled)
 
-    val humidityValue = humidity.formatValue(context, UnitWidth.NARROW)
+    val humidityValue = remember(humidity, locale, context) { humidity.formatValue(context, UnitWidth.NARROW) }
+    val dewPointFormatted = remember(current.dewPoint, temperatureUnit, locale, context) {
+        current.dewPoint?.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+    }
     val humidityPct = humidity.inPercent.toFloat().coerceIn(0f, 100f)
     val humidityFraction = (humidityPct / 100f).coerceIn(0f, 1f)
 
@@ -856,11 +878,13 @@ fun OriginHumidityCard(
                     val barTop = (size.height - barH) * 0.5f
                     val r = barH * 0.5f
                     val corner = CornerRadius(r, r)
+                    val comfortCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                     val trackColor = Color.White.copy(alpha = 0.14f)
                     val comfortBandColor = Color(0x422DD4BF)
                     val comfortTickColor = Color.White.copy(alpha = 0.52f)
                     val comfortStartX = size.width * 0.30f
                     val comfortEndX = size.width * 0.60f
+                    val comfortBandSize = Size((comfortEndX - comfortStartX).coerceAtLeast(1f), barH)
                     val fillColors = when {
                         humidityPct < 30f -> listOf(Color(0xFFFBBF24), Color(0xFF38BDF8))
                         humidityPct <= 70f -> listOf(Color(0xFF38BDF8), Color(0xFF2DD4BF))
@@ -869,8 +893,14 @@ fun OriginHumidityCard(
                     val fillBrush = Brush.horizontalGradient(colors = fillColors)
                     val haloColor = Color(0x660F172A)
                     val dotColor = Color(0xFFF8FAFC)
+                    val haloRadius = r * 1.55f
+                    val dotRadius = r * 1.15f
                     val tickStroke = 1.1.dp.toPx()
                     val tickExtra = 2.5.dp.toPx()
+                    val tickStartStart = Offset(comfortStartX, barTop - tickExtra)
+                    val tickStartEnd = Offset(comfortStartX, barTop + barH + tickExtra)
+                    val tickEndStart = Offset(comfortEndX, barTop - tickExtra)
+                    val tickEndEnd = Offset(comfortEndX, barTop + barH + tickExtra)
 
                     onDrawBehind {
                         drawRoundRect(
@@ -882,8 +912,8 @@ fun OriginHumidityCard(
                         drawRoundRect(
                             color = comfortBandColor,
                             topLeft = Offset(comfortStartX, barTop),
-                            size = Size((comfortEndX - comfortStartX).coerceAtLeast(1f), barH),
-                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                            size = comfortBandSize,
+                            cornerRadius = comfortCorner
                         )
 
                         val animatedFrac = (humidityFraction * entryState.value).coerceIn(0f, 1f)
@@ -898,23 +928,23 @@ fun OriginHumidityCard(
                         // Comfort-zone ticks at 30% and 60%
                         drawLine(
                             color = comfortTickColor,
-                            start = Offset(comfortStartX, barTop - tickExtra),
-                            end = Offset(comfortStartX, barTop + barH + tickExtra),
+                            start = tickStartStart,
+                            end = tickStartEnd,
                             strokeWidth = tickStroke,
                             cap = StrokeCap.Round
                         )
                         drawLine(
                             color = comfortTickColor,
-                            start = Offset(comfortEndX, barTop - tickExtra),
-                            end = Offset(comfortEndX, barTop + barH + tickExtra),
+                            start = tickEndStart,
+                            end = tickEndEnd,
                             strokeWidth = tickStroke,
                             cap = StrokeCap.Round
                         )
 
                         val markerX = (size.width * animatedFrac).coerceIn(r, (size.width - r).coerceAtLeast(r))
                         val center = Offset(markerX, size.height * 0.5f)
-                        drawCircle(color = haloColor, radius = r * 1.55f, center = center)
-                        drawCircle(color = dotColor, radius = r * 1.15f, center = center)
+                        drawCircle(color = haloColor, radius = haloRadius, center = center)
+                        drawCircle(color = dotColor, radius = dotRadius, center = center)
                     }
                 }
         )
@@ -932,9 +962,9 @@ fun OriginHumidityCard(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(BentoPillShape)
                     .background(Color(0x222DD4BF))
-                    .border(0.6.dp, Color(0x552DD4BF), RoundedCornerShape(999.dp))
+                    .border(0.6.dp, Color(0x552DD4BF), BentoPillShape)
                     .padding(horizontal = 7.dp, vertical = 1.5.dp)
             ) {
                 Text(
@@ -967,11 +997,11 @@ fun OriginHumidityCard(
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
-        current.dewPoint?.let { dewPoint ->
+        dewPointFormatted?.let { formattedDewPoint ->
             Text(
                 text = stringResource(
                     R.string.origin_humidity_dew_point_desc,
-                    dewPoint.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+                    formattedDewPoint
                 ),
                 style = typography.bodyCompact.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                 color = colors.onGlassPrimary,
@@ -989,15 +1019,19 @@ fun OriginPressureCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val weather = location.weather ?: return
     val pressure = weather.current?.pressure ?: return
     val hpa = pressure.inHectopascals.toFloat()
     val trend = remember(weather) { YesterdayComparisonHelper.getPressureTrend(weather) }
     val trendLabel = stringResource(trend.labelRes)
-    val pressureValue = pressure.formatValue(context, UnitWidth.NARROW)
-    val pressureUnit = pressure.formatMeasure(context, UnitWidth.NARROW, UnitWidth.SHORT)
-        .removePrefix(pressureValue)
-        .trim()
+    val (pressureValue, pressureUnit) = remember(pressure, locale, context) {
+        val v = pressure.formatValue(context, UnitWidth.NARROW)
+        val u = pressure.formatMeasure(context, UnitWidth.NARROW, UnitWidth.SHORT)
+            .removePrefix(v)
+            .trim()
+        v to u
+    }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
     val animationsEnabled = rememberOriginAnimationsEnabled()
@@ -1030,17 +1064,23 @@ fun OriginPressureCard(
                         val totalTicks = 28
                         val startDeg = -195f
                         val sweepDeg = 210f
-                        val tickCos = FloatArray(totalTicks)
-                        val tickSin = FloatArray(totalTicks)
+                        val tickInner = radius - 6.dp.toPx()
+                        val tickOuter = radius
+                        val tickStartX = FloatArray(totalTicks)
+                        val tickStartY = FloatArray(totalTicks)
+                        val tickEndX = FloatArray(totalTicks)
+                        val tickEndY = FloatArray(totalTicks)
                         for (i in 0 until totalTicks) {
                             val deg = startDeg + (i.toFloat() / (totalTicks - 1)) * sweepDeg
                             val rad = deg * PI / 180.0
-                            tickCos[i] = cos(rad).toFloat()
-                            tickSin[i] = sin(rad).toFloat()
+                            val c = cos(rad).toFloat()
+                            val s = sin(rad).toFloat()
+                            tickStartX[i] = center.x + tickInner * c
+                            tickStartY[i] = center.y + tickInner * s
+                            tickEndX[i] = center.x + tickOuter * c
+                            tickEndY[i] = center.y + tickOuter * s
                         }
 
-                        val tickInner = radius - 6.dp.toPx()
-                        val tickOuter = radius
                         val needleInner = radius - 11.dp.toPx()
                         val needleOuter = radius + 3.dp.toPx()
                         val tickStroke = 1.8.dp.toPx()
@@ -1083,12 +1123,10 @@ fun OriginPressureCard(
                             )
 
                             for (i in 0 until totalTicks) {
-                                val c = tickCos[i]
-                                val s = tickSin[i]
                                 drawLine(
                                     color = if (i <= activeIndex) litTickColor else dimTickColor,
-                                    start = Offset(center.x + tickInner * c, center.y + tickInner * s),
-                                    end = Offset(center.x + tickOuter * c, center.y + tickOuter * s),
+                                    start = Offset(tickStartX[i], tickStartY[i]),
+                                    end = Offset(tickEndX[i], tickEndY[i]),
                                     strokeWidth = tickStroke,
                                     cap = StrokeCap.Round
                                 )
@@ -1122,7 +1160,7 @@ fun OriginPressureCard(
                 Box(
                     modifier = Modifier
                         .size(18.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(PressureArrowBadgeShape)
                         .background(Color.White.copy(alpha = 0.20f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1170,11 +1208,16 @@ fun OriginVisibilityCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val visibility = location.weather?.current?.visibility ?: return
-    val visValue = visibility.formatValue(context, UnitWidth.NARROW)
-    val visUnit = visibility.formatMeasure(context, UnitWidth.NARROW, UnitWidth.SHORT)
-        .removePrefix(visValue)
-        .trim()
+    val (visValue, visUnit) = remember(visibility, locale, context) {
+        val v = visibility.formatValue(context, UnitWidth.NARROW)
+        val u = visibility.formatMeasure(context, UnitWidth.NARROW, UnitWidth.SHORT)
+            .removePrefix(v)
+            .trim()
+        v to u
+    }
+    val visDesc = remember(visibility, locale, context) { visibility.getVisibilityDescription(context) }
     val visibilityKm = visibility.inKilometers.toFloat().coerceAtLeast(0f)
     val clarity = (visibilityKm / 24f).coerceIn(0f, 1f)
     val colors = OriginTheme.colors
@@ -1239,6 +1282,8 @@ fun OriginVisibilityCard(
                     val rayHaloColor = Color(0xFFF8FAFC).copy(alpha = 0.22f)
                     val rayStroke = 2.6.dp.toPx()
                     val markerRadius = 3.4.dp.toPx()
+                    val markerHaloRadius = markerRadius * 1.7f
+                    val originDotRadius = 3.2.dp.toPx()
 
                     onDrawBehind {
                         val p = entryState.value
@@ -1256,26 +1301,27 @@ fun OriginVisibilityCard(
                         }
 
                         val currentTipY = rayOrigin.y - rayLength * p
+                        val tipCenter = Offset(rayOrigin.x, currentTipY)
                         drawLine(
                             color = rayColor,
                             start = rayOrigin,
-                            end = Offset(rayOrigin.x, currentTipY),
+                            end = tipCenter,
                             strokeWidth = rayStroke,
                             cap = StrokeCap.Round
                         )
                         drawCircle(
                             color = rayHaloColor,
-                            radius = markerRadius * 1.7f,
-                            center = Offset(rayOrigin.x, currentTipY)
+                            radius = markerHaloRadius,
+                            center = tipCenter
                         )
                         drawCircle(
                             color = rayColor,
                             radius = markerRadius,
-                            center = Offset(rayOrigin.x, currentTipY)
+                            center = tipCenter
                         )
                         drawCircle(
                             color = Color(0xFFF8FAFC),
-                            radius = 3.2.dp.toPx(),
+                            radius = originDotRadius,
                             center = rayOrigin
                         )
                     }
@@ -1299,7 +1345,7 @@ fun OriginVisibilityCard(
                 )
             }
         }
-        visibility.getVisibilityDescription(context)?.let { desc ->
+        visDesc?.let { desc ->
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = desc,
@@ -1334,6 +1380,18 @@ fun OriginSunCard(
     val typography = OriginTheme.typography
     val animationsEnabled = rememberOriginAnimationsEnabled()
     val entryState = rememberOriginEntryProgressState(location.formattedId, animationsEnabled, durationMillis = 740)
+    val sunriseText = remember(sun.riseDate, location, locale, is12Hour) {
+        sun.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
+    val sunsetText = remember(sun.setDate, location, locale, is12Hour) {
+        sun.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
+    val moonriseText = remember(moon?.riseDate, location, locale, is12Hour) {
+        moon?.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
+    val moonsetText = remember(moon?.setDate, location, locale, is12Hour) {
+        moon?.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
 
     OriginGlassCard(
         modifier = modifier,
@@ -1352,7 +1410,7 @@ fun OriginSunCard(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(BentoPillShape)
                     .background(Color.White.copy(alpha = 0.08f))
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
@@ -1468,7 +1526,7 @@ fun OriginSunCard(
                     color = colors.onGlassMuted
                 )
                 Text(
-                    text = sun.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                    text = sunriseText,
                     style = typography.captionTabular.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                     color = colors.onGlassPrimary
                 )
@@ -1480,7 +1538,7 @@ fun OriginSunCard(
                         color = colors.onGlassMuted
                     )
                     Text(
-                        text = moon.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                        text = moonriseText,
                         style = typography.captionTabular.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.onGlassPrimary
                     )
@@ -1496,7 +1554,7 @@ fun OriginSunCard(
                     color = colors.onGlassMuted
                 )
                 Text(
-                    text = sun.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                    text = sunsetText,
                     style = typography.captionTabular.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                     color = colors.onGlassPrimary
                 )
@@ -1508,7 +1566,7 @@ fun OriginSunCard(
                         color = colors.onGlassMuted
                     )
                     Text(
-                        text = moon.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                        text = moonsetText,
                         style = typography.captionTabular.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.onGlassPrimary
                     )
@@ -1534,6 +1592,12 @@ fun OriginMoonCard(
     val illuminationPct = (0.5 * (1.0 - cos(angle * PI / 180.0)) * 100.0).roundToInt().coerceIn(0, 100)
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val moonRiseText = remember(moonAstro?.riseDate, location, locale, is12Hour) {
+        moonAstro?.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
+    val moonSetText = remember(moonAstro?.setDate, location, locale, is12Hour) {
+        moonAstro?.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--"
+    }
 
     OriginGlassCard(
         modifier = modifier,
@@ -1562,26 +1626,34 @@ fun OriginMoonCard(
                     color = colors.onGlassSecondary
                 )
             }
-            Canvas(modifier = Modifier.size(40.dp)) {
-                val r = size.minDimension * 0.45f
-                val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                drawCircle(color = Color(0xFF1E293B), radius = r, center = center)
-                val litFrac = (illuminationPct / 100f).coerceIn(0.05f, 1f)
-                drawCircle(
-                    color = Color(0xFFE2E8F0).copy(alpha = 0.25f + 0.75f * litFrac),
-                    radius = r * (0.4f + 0.6f * litFrac),
-                    center = Offset(
-                        center.x + (if (angle <= 180.0) r * (1f - litFrac) * 0.35f else -r * (1f - litFrac) * 0.35f),
-                        center.y
-                    )
-                )
-                drawCircle(
-                    color = colors.glassBorderSpecular,
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx())
-                )
-            }
+            val borderColor = colors.glassBorderSpecular
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .drawWithCache {
+                        val r = size.minDimension * 0.45f
+                        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val litFrac = (illuminationPct / 100f).coerceIn(0.05f, 1f)
+                        val baseColor = Color(0xFF1E293B)
+                        val litColor = Color(0xFFE2E8F0).copy(alpha = 0.25f + 0.75f * litFrac)
+                        val litRadius = r * (0.4f + 0.6f * litFrac)
+                        val litCenter = Offset(
+                            center.x + (if (angle <= 180.0) r * (1f - litFrac) * 0.35f else -r * (1f - litFrac) * 0.35f),
+                            center.y
+                        )
+                        val borderStroke = Stroke(width = 1.dp.toPx())
+                        onDrawBehind {
+                            drawCircle(color = baseColor, radius = r, center = center)
+                            drawCircle(color = litColor, radius = litRadius, center = litCenter)
+                            drawCircle(
+                                color = borderColor,
+                                radius = r,
+                                center = center,
+                                style = borderStroke
+                            )
+                        }
+                    }
+            )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -1589,12 +1661,12 @@ fun OriginMoonCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = moonAstro?.riseDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                text = moonRiseText,
                 style = typography.captionTabular,
                 color = colors.onGlassSecondary
             )
             Text(
-                text = moonAstro?.setDate?.getFormattedTime(location, locale, is12Hour) ?: "--",
+                text = moonSetText,
                 style = typography.captionTabular,
                 color = colors.onGlassSecondary
             )
@@ -1610,9 +1682,11 @@ fun OriginAveragesCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val weather = location.weather ?: return
     val todayHigh = weather.today?.day?.temperature?.temperature ?: return
-    val month = (weather.today?.date ?: Date()).getCalendarMonth(location)
+    val todayDate = weather.today?.date
+    val month = remember(todayDate, location) { (todayDate ?: Date()).getCalendarMonth(location) }
     val normals = weather.normals[month]
     val comp = remember(location, temperatureUnit) {
         YesterdayComparisonHelper.getYesterdayComparison(context, location, temperatureUnit)
@@ -1622,6 +1696,12 @@ fun OriginAveragesCard(
     }
 
     val referenceTemp = normals?.daytimeTemperature ?: comp?.yesterdayHigh ?: return
+    val todayHighText = remember(todayHigh, temperatureUnit, locale, context) {
+        todayHigh.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+    }
+    val referenceTempText = remember(referenceTemp, temperatureUnit, locale, context) {
+        referenceTemp.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+    }
     val referenceTitle = if (normals?.daytimeTemperature != null) {
         stringResource(R.string.origin_averages_normal_high)
     } else {
@@ -1663,7 +1743,7 @@ fun OriginAveragesCard(
         ) {
             Column {
                 Text(
-                    text = todayHigh.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW),
+                    text = todayHighText,
                     style = typography.metricValue.copy(fontSize = 23.sp),
                     color = colors.onGlassPrimary
                 )
@@ -1675,7 +1755,7 @@ fun OriginAveragesCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = referenceTemp.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW),
+                    text = referenceTempText,
                     style = typography.metricValue.copy(fontSize = 23.sp),
                     color = colors.onGlassSecondary
                 )
@@ -1711,11 +1791,12 @@ fun OriginAveragesCard(
                         endX = (size.width * todayFrac).coerceAtLeast(barH)
                     )
                     val refFillColor = refColor.copy(alpha = 0.65f)
+                    val dotRadius = r * 1.15f
+                    val topY = 0f
+                    val bottomY = barH + gap
 
                     onDrawBehind {
                         val p = entryState.value
-                        val topY = 0f
-                        val bottomY = barH + gap
 
                         drawRoundRect(
                             color = trackColor,
@@ -1731,7 +1812,7 @@ fun OriginAveragesCard(
                         )
                         drawCircle(
                             color = todayColor,
-                            radius = r * 1.15f,
+                            radius = dotRadius,
                             center = Offset(
                                 (size.width * todayFrac * p).coerceIn(r, (size.width - r).coerceAtLeast(r)),
                                 topY + r
@@ -1762,9 +1843,9 @@ fun OriginAveragesCard(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(BentoPillShape)
                     .background(anomalyColor.copy(alpha = 0.20f))
-                    .border(0.75.dp, anomalyColor.copy(alpha = 0.68f), RoundedCornerShape(999.dp))
+                    .border(0.75.dp, anomalyColor.copy(alpha = 0.68f), BentoPillShape)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1803,14 +1884,21 @@ fun OriginPollenCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = currentLocale()
     val pollen = location.weather?.today?.pollen ?: return
-    val globalIndex = pollen.getIndex() ?: return
-    val dominant = pollen.getPollenWithMaxIndex()
+    val globalIndex = remember(pollen) { pollen.getIndex() } ?: return
+    val dominant = remember(pollen) { pollen.getPollenWithMaxIndex() }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
 
+    val pollenColor = remember(globalIndex, context) { Color(PollenIndex.getPollenIndexToColor(context, globalIndex)) }
+    val indexName = remember(pollen, globalIndex, locale, context) {
+        pollen.getIndexName(context) ?: globalIndex.toString()
+    }
     val dominantName = dominant?.pollenName?.let { stringResource(it) } ?: ""
-    val dominantIndexName = dominant?.let { pollen.getIndexName(context, it) } ?: ""
+    val dominantIndexName = remember(pollen, dominant, locale, context) {
+        dominant?.let { pollen.getIndexName(context, it) } ?: ""
+    }
 
     OriginGlassCard(
         modifier = modifier,
@@ -1820,11 +1908,11 @@ fun OriginPollenCard(
         OriginSectionHeader(
             title = stringResource(R.string.pollen),
             imageVector = Icons.Outlined.Eco,
-            iconTint = Color(PollenIndex.getPollenIndexToColor(context, globalIndex))
+            iconTint = pollenColor
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = pollen.getIndexName(context) ?: globalIndex.toString(),
+            text = indexName,
             style = typography.metricValue.copy(fontSize = 22.sp),
             color = colors.onGlassPrimary,
             maxLines = 1,
@@ -1865,6 +1953,12 @@ fun OriginClockCard(
     }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val formattedTime = remember(now, location, locale, is12Hour) {
+        now.getFormattedTime(location, locale, is12Hour)
+    }
+    val timeZoneDisplayName = remember(location.timeZone, locale) {
+        location.timeZone.getDisplayName(false, java.util.TimeZone.SHORT, locale)
+    }
 
     OriginGlassCard(
         modifier = modifier,
@@ -1877,13 +1971,13 @@ fun OriginClockCard(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = now.getFormattedTime(location, locale, is12Hour),
+            text = formattedTime,
             style = typography.metricValue,
             color = colors.onGlassPrimary
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = location.timeZone.getDisplayName(false, java.util.TimeZone.SHORT, locale),
+            text = timeZoneDisplayName,
             style = typography.captionTabular,
             color = colors.onGlassSecondary,
             maxLines = 1,

@@ -106,51 +106,57 @@ internal fun AboutScreen(
 
     val language = locale.language
     val languageWithCountry = locale.language + (if (!locale.country.isNullOrEmpty()) "_r" + locale.country else "")
-    var filteredTranslators = appTranslators.filter {
-        it.lang.contains(language) || it.lang.contains(languageWithCountry)
-    }
-    if (filteredTranslators.isEmpty()) {
-        // No translators found? Language doesn’t exist, so defaulting to English
-        filteredTranslators = appTranslators.filter { it.lang.contains("en") }
+    val filteredTranslators = remember(language, languageWithCountry) {
+        appTranslators.filter {
+            it.lang.contains(language) || it.lang.contains(languageWithCountry)
+        }.ifEmpty {
+            // No translators found? Language doesn’t exist, so defaulting to English
+            appTranslators.filter { it.lang.contains("en") }
+        }
     }
 
-    val contactLinks = buildList {
-        BuildConfig.SOURCE_CODE_LINK.takeIf {
-            it.startsWith("https://") &&
-                (
-                    !BuildConfig.SOURCE_CODE_LINK.contains("breezy", ignoreCase = true) ||
-                        BreezyWeather.instance.isSignedByBreezy ||
-                        BreezyWeather.instance.debugMode
-                    )
-        }?.let {
-            add(
-                AboutAppLinkItem(
-                    iconId = R.drawable.ic_code,
-                    titleId = R.string.about_source_code
-                ) {
-                    linkToOpen.value = it
-                    dialogLinkOpenState.value = true
-                }
-            )
+    val contactLinks = remember {
+        buildList {
+            BuildConfig.SOURCE_CODE_LINK.takeIf {
+                it.startsWith("https://") &&
+                    (
+                        !BuildConfig.SOURCE_CODE_LINK.contains("breezy", ignoreCase = true) ||
+                            BreezyWeather.instance.isSignedByBreezy ||
+                            BreezyWeather.instance.debugMode
+                        )
+            }?.let {
+                add(
+                    AboutAppLinkItem(
+                        iconId = R.drawable.ic_code,
+                        titleId = R.string.about_source_code
+                    ) {
+                        linkToOpen.value = it
+                        dialogLinkOpenState.value = true
+                    }
+                )
+            }
+            BuildConfig.CONTACT_MATRIX.takeIf {
+                it.startsWith("https://") &&
+                    (
+                        !BuildConfig.CONTACT_MATRIX.contains("breezy", ignoreCase = true) ||
+                            BreezyWeather.instance.isSignedByBreezy ||
+                            BreezyWeather.instance.debugMode
+                        )
+            }?.let {
+                add(
+                    AboutAppLinkItem(
+                        iconId = R.drawable.ic_forum,
+                        titleId = R.string.about_matrix
+                    ) {
+                        linkToOpen.value = it
+                        dialogLinkOpenState.value = true
+                    }
+                )
+            }
         }
-        BuildConfig.CONTACT_MATRIX.takeIf {
-            it.startsWith("https://") &&
-                (
-                    !BuildConfig.CONTACT_MATRIX.contains("breezy", ignoreCase = true) ||
-                        BreezyWeather.instance.isSignedByBreezy ||
-                        BreezyWeather.instance.debugMode
-                    )
-        }?.let {
-            add(
-                AboutAppLinkItem(
-                    iconId = R.drawable.ic_forum,
-                    titleId = R.string.about_matrix
-                ) {
-                    linkToOpen.value = it
-                    dialogLinkOpenState.value = true
-                }
-            )
-        }
+    }
+    val aboutAppLinks = remember(aboutViewModel, activity) {
+        activity?.let { aboutViewModel.getAboutAppLinks(it) }.orEmpty()
     }
 
     val isUpdateCheckerEnabled = remember {
@@ -188,12 +194,12 @@ internal fun AboutScreen(
                 PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))
             )
         ) {
-            item {
+            item(key = "about_header", contentType = "header") {
                 Header()
             }
 
             if (isUpdateCheckerEnabled) {
-                item {
+                item(key = "about_update_checker", contentType = "app_link") {
                     AboutAppLink(
                         isFirst = true,
                         isLast = true,
@@ -287,10 +293,14 @@ internal fun AboutScreen(
             largeSeparatorItem()
 
             if (contactLinks.isNotEmpty()) {
-                item {
+                item(key = "section_contact", contentType = "section_title") {
                     SectionTitle(stringResource(R.string.about_contact))
                 }
-                itemsIndexed(contactLinks) { index, item ->
+                itemsIndexed(
+                    items = contactLinks,
+                    key = { _, item -> "contact_${item.titleId}" },
+                    contentType = { _, _ -> "app_link" }
+                ) { index, item ->
                     AboutAppLink(
                         iconId = item.iconId,
                         title = stringResource(item.titleId),
@@ -305,25 +315,35 @@ internal fun AboutScreen(
                 largeSeparatorItem()
             }
 
-            item { SectionTitle(stringResource(R.string.about_app)) }
-            if (activity != null) {
-                itemsIndexed(aboutViewModel.getAboutAppLinks(activity)) { index, item ->
+            item(key = "section_app", contentType = "section_title") { SectionTitle(stringResource(R.string.about_app)) }
+            if (aboutAppLinks.isNotEmpty()) {
+                itemsIndexed(
+                    items = aboutAppLinks,
+                    key = { _, item -> "app_${item.titleId}" },
+                    contentType = { _, _ -> "app_link" }
+                ) { index, item ->
                     AboutAppLink(
                         iconId = item.iconId,
                         title = stringResource(item.titleId),
                         isFirst = index == 0,
-                        isLast = index == aboutViewModel.getAboutAppLinks(activity).lastIndex,
+                        isLast = index == aboutAppLinks.lastIndex,
                         onClick = item.onClick
                     )
-                    if (index != aboutViewModel.getAboutAppLinks(activity).lastIndex) {
+                    if (index != aboutAppLinks.lastIndex) {
                         SmallSeparatorItem()
                     }
                 }
             }
 
             largeSeparatorItem()
-            item { SectionTitle(stringResource(R.string.about_contributors)) }
-            itemsIndexed(appContributors) { index, item ->
+            item(key = "section_contributors", contentType = "section_title") {
+                SectionTitle(stringResource(R.string.about_contributors))
+            }
+            itemsIndexed(
+                items = appContributors,
+                key = { index, item -> "contributor_${item.name}_$index" },
+                contentType = { _, _ -> "contributor" }
+            ) { index, item ->
                 ContributorView(
                     name = item.name,
                     contribution = item.contribution,
@@ -341,8 +361,14 @@ internal fun AboutScreen(
             }
 
             largeSeparatorItem()
-            item { SectionTitle(stringResource(R.string.about_translators)) }
-            itemsIndexed(filteredTranslators) { index, item ->
+            item(key = "section_translators", contentType = "section_title") {
+                SectionTitle(stringResource(R.string.about_translators))
+            }
+            itemsIndexed(
+                items = filteredTranslators,
+                key = { index, item -> "translator_${item.name}_$index" },
+                contentType = { _, _ -> "translator" }
+            ) { index, item ->
                 ContributorView(
                     name = item.name,
                     isFirst = index == 0,

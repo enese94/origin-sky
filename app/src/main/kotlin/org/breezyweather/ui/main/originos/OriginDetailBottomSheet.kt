@@ -16,7 +16,6 @@
 
 package org.breezyweather.ui.main.originos
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -97,6 +97,9 @@ import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.components.OriginGlassPill
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.originos.originGlassSurface
+
+private val DetailSheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val DetailSheetHandleShape = RoundedCornerShape(999.dp)
 
 @Composable
 fun OriginDetailBottomSheet(
@@ -163,6 +166,13 @@ fun OriginDetailBottomSheet(
         YesterdayComparisonHelper.getNormalsDeltaLabel(context, location, temperatureUnit)
     }
 
+    val comparisonText = remember(yesterdayComp, normalsLabel) {
+        listOfNotNull(
+            yesterdayComp?.label?.takeIf { it.isNotBlank() },
+            normalsLabel?.takeIf { it.isNotBlank() }
+        ).joinToString(" · ")
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -170,7 +180,7 @@ fun OriginDetailBottomSheet(
         scrimColor = Color(0xA60F172A),
         contentColor = colors.onGlassPrimary,
         contentWindowInsets = { WindowInsets(0) },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = DetailSheetTopShape,
         dragHandle = null
     ) {
         DisableSheetNavigationBarContrast()
@@ -181,41 +191,49 @@ fun OriginDetailBottomSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f)
         ) {
-            Canvas(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(sheetBackdrop)
-            ) {
-                drawRect(
-                    Brush.verticalGradient(
-                        colors = listOf(colors.skyTop, colors.skyMid, colors.skyBottom)
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.accentPrimary.copy(alpha = 0.24f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.82f, size.height * 0.16f),
-                        radius = size.width * 0.72f
-                    ),
-                    center = Offset(size.width * 0.82f, size.height * 0.16f),
-                    radius = size.width * 0.72f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.skyHorizonGlow.copy(alpha = 0.22f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.20f, size.height * 0.72f),
-                        radius = size.width * 0.70f
-                    ),
-                    center = Offset(size.width * 0.20f, size.height * 0.72f),
-                    radius = size.width * 0.70f
-                )
-            }
+                    .drawWithCache {
+                        val skyBrush = Brush.verticalGradient(
+                            colors = listOf(colors.skyTop, colors.skyMid, colors.skyBottom)
+                        )
+                        val topGlowCenter = Offset(size.width * 0.82f, size.height * 0.16f)
+                        val topGlowRadius = (size.width * 0.72f).coerceAtLeast(1f)
+                        val topGlowBrush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.accentPrimary.copy(alpha = 0.24f),
+                                Color.Transparent
+                            ),
+                            center = topGlowCenter,
+                            radius = topGlowRadius
+                        )
+                        val bottomGlowCenter = Offset(size.width * 0.20f, size.height * 0.72f)
+                        val bottomGlowRadius = (size.width * 0.70f).coerceAtLeast(1f)
+                        val bottomGlowBrush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.skyHorizonGlow.copy(alpha = 0.22f),
+                                Color.Transparent
+                            ),
+                            center = bottomGlowCenter,
+                            radius = bottomGlowRadius
+                        )
+                        onDrawBehind {
+                            drawRect(skyBrush)
+                            drawCircle(
+                                brush = topGlowBrush,
+                                center = topGlowCenter,
+                                radius = topGlowRadius
+                            )
+                            drawCircle(
+                                brush = bottomGlowBrush,
+                                center = bottomGlowCenter,
+                                radius = bottomGlowRadius
+                            )
+                        }
+                    }
+            )
             CompositionLocalProvider(
                 LocalOriginBackdrop provides sheetBackdrop,
                 LocalOriginOverlayBackdrop provides sheetBackdrop
@@ -228,7 +246,7 @@ fun OriginDetailBottomSheet(
                     .align(Alignment.CenterHorizontally)
                     .padding(top = 10.dp, bottom = 4.dp)
                     .size(width = 34.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(DetailSheetHandleShape)
                     .background(Color(0x45FFFFFF))
             )
             // Modal Top Header aligned to OriginTopHeaderBar scale
@@ -331,11 +349,6 @@ fun OriginDetailBottomSheet(
 
             // Yesterday & Historical Normals contextual pill on Conditions / Feels Like
             if (selectedChart == DetailScreen.TAG_CONDITIONS || selectedChart == DetailScreen.TAG_FEELS_LIKE) {
-                val comparisonText = listOfNotNull(
-                    yesterdayComp?.label?.takeIf { it.isNotBlank() },
-                    normalsLabel?.takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
-
                 if (comparisonText.isNotBlank()) {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
                         OriginGlassPill(
@@ -363,6 +376,7 @@ fun OriginDetailBottomSheet(
 
             HorizontalPager(
                 state = pagerState,
+                key = { page -> pages.getOrNull(page)?.time ?: page },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

@@ -38,45 +38,160 @@ import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private const val MAX_PATTERN_CACHE_SIZE = 256
+private const val MAX_FORMATTER_CACHE_SIZE = 32
+private const val MAX_DATE_TIME_FORMATTER_CACHE_SIZE = 64
+
+private val DEFAULT_LOCALE: Locale = Locale.Builder().setLanguage("en").setRegion("001").build()
+
+private data class BestPatternCacheKey(
+    val localeKey: String,
+    val skeleton: String,
+)
+
+private data class DateFormatCacheKey(
+    val pattern: String,
+    val localeKey: String,
+    val timeZoneId: String,
+)
+
+private data class DateTimeFormatterCacheKey(
+    val pattern: String,
+    val localeTag: String,
+)
+
+private val bestPatternCache = ConcurrentHashMap<BestPatternCacheKey, String>()
+private val dateTimeFormatterCache = ConcurrentHashMap<DateTimeFormatterCacheKey, DateTimeFormatter>()
+
+private val threadLocalDateFormats = object : ThreadLocal<LinkedHashMap<DateFormatCacheKey, SimpleDateFormat>>() {
+    override fun initialValue(): LinkedHashMap<DateFormatCacheKey, SimpleDateFormat> {
+        return object : LinkedHashMap<DateFormatCacheKey, SimpleDateFormat>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<DateFormatCacheKey, SimpleDateFormat>?,
+            ): Boolean = size > MAX_FORMATTER_CACHE_SIZE
+        }
+    }
+}
+
+private val threadLocalCalendar = object : ThreadLocal<Calendar>() {
+    override fun initialValue(): Calendar = Calendar.getInstance()
+}
+
+@SuppressLint("PrivateApi")
+private fun resolveRelativeTimeSpanStringMethod(): Method? = try {
+    RestrictionBypass.getMethod(
+        Class.forName("android.text.format.RelativeDateTimeFormatter"),
+        "getRelativeTimeSpanString",
+        Locale::class.java,
+        java.util.TimeZone::class.java,
+        Long::class.javaPrimitiveType,
+        Long::class.javaPrimitiveType,
+        Long::class.javaPrimitiveType,
+        Int::class.javaPrimitiveType
+    )
+} catch (_: Exception) {
+    null
+}
+
+private val relativeTimeSpanStringMethod: Method? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    resolveRelativeTimeSpanStringMethod()
+}
+
+internal fun clearDateFormattingCachesForTest() {
+    bestPatternCache.clear()
+    dateTimeFormatterCache.clear()
+    threadLocalDateFormats.get()?.clear()
+}
+
+internal fun getCachedBestPattern(locale: Locale, skeleton: String): String {
+    val key = BestPatternCacheKey(locale.toLanguageTag(), skeleton)
+    bestPatternCache[key]?.let { return it }
+    val resolved = DateTimePatternGenerator.getInstance(locale).getBestPattern(skeleton)
+    if (bestPatternCache.size >= MAX_PATTERN_CACHE_SIZE) {
+        bestPatternCache.clear()
+    }
+    return bestPatternCache.putIfAbsent(key, resolved) ?: resolved
+}
+
+private fun getCachedBestPattern(uLocale: ULocale, skeleton: String): String {
+    val key = BestPatternCacheKey("u:${uLocale.name}", skeleton)
+    bestPatternCache[key]?.let { return it }
+    val resolved = DateTimePatternGenerator.getInstance(uLocale).getBestPattern(skeleton)
+    if (bestPatternCache.size >= MAX_PATTERN_CACHE_SIZE) {
+        bestPatternCache.clear()
+    }
+    return bestPatternCache.putIfAbsent(key, resolved) ?: resolved
+}
+
+private fun getCachedSimpleDateFormat(
+    pattern: String,
+    locale: Locale,
+    timeZoneId: String,
+): SimpleDateFormat {
+    val cache = threadLocalDateFormats.get()!!
+    val key = DateFormatCacheKey(pattern, locale.toLanguageTag(), timeZoneId)
+    return cache[key] ?: SimpleDateFormat(pattern, locale).apply {
+        timeZone = TimeZone.getTimeZone(timeZoneId)
+    }.also { cache[key] = it }
+}
+
+private fun getCachedSimpleDateFormat(
+    pattern: String,
+    uLocale: ULocale,
+    timeZoneId: String,
+): SimpleDateFormat {
+    val cache = threadLocalDateFormats.get()!!
+    val key = DateFormatCacheKey(pattern, "u:${uLocale.name}", timeZoneId)
+    return cache[key] ?: SimpleDateFormat(pattern, uLocale).apply {
+        timeZone = TimeZone.getTimeZone(timeZoneId)
+    }.also { cache[key] = it }
+}
+
+@RequiresApi(Build.VERSION_CODES.O)
+private fun getCachedDateTimeFormatter(pattern: String, locale: Locale): DateTimeFormatter {
+    val key = DateTimeFormatterCacheKey(pattern, locale.toLanguageTag())
+    dateTimeFormatterCache[key]?.let { return it }
+    val formatter = DateTimeFormatter.ofPattern(pattern).withLocale(locale)
+    if (dateTimeFormatterCache.size >= MAX_DATE_TIME_FORMATTER_CACHE_SIZE) {
+        dateTimeFormatterCache.clear()
+    }
+    return dateTimeFormatterCache.putIfAbsent(key, formatter) ?: formatter
+}
 
 val Context.is12Hour: Boolean
     get() = !DateFormat.is24HourFormat(this)
 
 @SuppressLint("PrivateApi")
 fun Date.getRelativeTime(context: Context): String {
+    val nowMillis = System.currentTimeMillis()
     try {
         // Reflection allows us to specify the locale
         // If we don't, we always have system locale instead of per-app language preference
-        val getRelativeTimeSpanStringMethod: Method = RestrictionBypass.getMethod(
-            Class.forName("android.text.format.RelativeDateTimeFormatter"),
-            "getRelativeTimeSpanString",
-            Locale::class.java,
-            java.util.TimeZone::class.java,
-            Long::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType,
-            Long::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType
-        )
-        return getRelativeTimeSpanStringMethod.invoke(
-            null,
-            context.currentLocale,
-            java.util.TimeZone.getDefault(),
-            time,
-            Date().time,
-            DateUtils.MINUTE_IN_MILLIS,
-            DateUtils.FORMAT_ABBREV_RELATIVE
-        ) as String
+        val method = relativeTimeSpanStringMethod
+        if (method != null) {
+            return method.invoke(
+                null,
+                context.currentLocale,
+                java.util.TimeZone.getDefault(),
+                time,
+                nowMillis,
+                DateUtils.MINUTE_IN_MILLIS,
+                DateUtils.FORMAT_ABBREV_RELATIVE
+            ) as String
+        }
     } catch (_: Exception) {
         if (BreezyWeather.instance.debugMode) {
             LogHelper.log(msg = "Reflection of relative time failed")
         }
-        return DateUtils.getRelativeTimeSpanString(
-            time,
-            Date().time,
-            DateUtils.MINUTE_IN_MILLIS,
-            DateUtils.FORMAT_ABBREV_RELATIVE
-        ) as String
     }
+    return DateUtils.getRelativeTimeSpanString(
+        time,
+        nowMillis,
+        DateUtils.MINUTE_IN_MILLIS,
+        DateUtils.FORMAT_ABBREV_RELATIVE
+    ) as String
 }
 
 // Makes the code more readable by not having to do a null check condition
@@ -90,7 +205,7 @@ fun Date.getFormattedDate(
     context: Context? = null,
     withBestPattern: Boolean = false,
 ): String {
-    val locale = context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
+    val locale = context?.currentLocale ?: DEFAULT_LOCALE
     return getFormattedDate(pattern, location, locale, withBestPattern)
 }
 
@@ -100,16 +215,13 @@ fun Date.getFormattedDate(
     locale: Locale,
     withBestPattern: Boolean = false,
 ): String {
-    return SimpleDateFormat(
-        if (withBestPattern) {
-            DateTimePatternGenerator.getInstance(locale).getBestPattern(pattern)
-        } else {
-            pattern
-        },
-        locale
-    ).apply {
-        timeZone = location?.timeZone?.let { TimeZone.getTimeZone(it.id) } ?: TimeZone.getDefault()
-    }.format(this)
+    val resolvedPattern = if (withBestPattern) {
+        getCachedBestPattern(locale, pattern)
+    } else {
+        pattern
+    }
+    val timeZoneId = location?.timeZone?.id ?: TimeZone.getDefault().id
+    return getCachedSimpleDateFormat(resolvedPattern, locale, timeZoneId).format(this)
 }
 
 fun Date.getFormattedTime(
@@ -138,18 +250,15 @@ fun Date.getFormattedTime(
 
 @RequiresApi(Build.VERSION_CODES.O)
 fun LocalTime.getFormattedTime(
-    locale: Locale = Locale.Builder().setLanguage("en").setRegion("001").build(),
+    locale: Locale = DEFAULT_LOCALE,
     twelveHour: Boolean,
 ): String {
-    return if (twelveHour) {
-        format(
-            DateTimeFormatter.ofPattern(
-                DateTimePatternGenerator.getInstance(locale).getBestPattern("h:mm a")
-            ).withLocale(locale)
-        )
+    val pattern = if (twelveHour) {
+        getCachedBestPattern(locale, "h:mm a")
     } else {
-        format(DateTimeFormatter.ofPattern("HH:mm").withLocale(locale))
+        "HH:mm"
     }
+    return format(getCachedDateTimeFormatter(pattern, locale))
 }
 
 fun Date.getFormattedShortDayAndMonth(
@@ -170,45 +279,48 @@ fun Date.getFormattedMediumDayAndMonth(
     location: Location,
     context: Context?,
 ): String {
-    val locale = context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
-    return getFormattedDate("d MMM", location, context, withBestPattern = true).capitalize(locale)
+    val locale = context?.currentLocale ?: DEFAULT_LOCALE
+    return getFormattedDate("d MMM", location, locale, withBestPattern = true).capitalize(locale)
 }
 
 fun Date.getFormattedFullDayAndMonth(
     location: Location,
     context: Context?,
 ): String {
-    val locale = context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
-    return getFormattedDate("d MMMM", location, context, withBestPattern = true).capitalize(locale)
+    val locale = context?.currentLocale ?: DEFAULT_LOCALE
+    return getFormattedDate("d MMMM", location, locale, withBestPattern = true).capitalize(locale)
 }
 
 fun getShortWeekdayDayMonth(
     context: Context?,
 ): String {
-    return DateTimePatternGenerator.getInstance(
-        context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
-    ).getBestPattern("EEE d MMM")
+    return getCachedBestPattern(
+        context?.currentLocale ?: DEFAULT_LOCALE,
+        "EEE d MMM"
+    )
 }
 
 fun getLongWeekdayDayMonth(
     context: Context?,
 ): String {
-    return DateTimePatternGenerator.getInstance(
-        context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
-    ).getBestPattern("EEEE d MMMM")
+    return getCachedBestPattern(
+        context?.currentLocale ?: DEFAULT_LOCALE,
+        "EEEE d MMMM"
+    )
 }
 
 fun Date.getWeek(location: Location, context: Context?, full: Boolean = false): String {
-    val locale = context?.currentLocale ?: Locale.Builder().setLanguage("en").setRegion("001").build()
-    return getFormattedDate(if (full) "EEEE" else "E", location, context).capitalize(locale)
+    val locale = context?.currentLocale ?: DEFAULT_LOCALE
+    return getFormattedDate(if (full) "EEEE" else "E", location, locale).capitalize(locale)
 }
 
 fun Date.getHour(location: Location, context: Context): String {
+    val twelveHour = context.is12Hour
     return getFormattedDate(
-        if (context.is12Hour) "h a" else "H:mm",
+        if (twelveHour) "h a" else "H:mm",
         location,
         context,
-        withBestPattern = context.is12Hour
+        withBestPattern = twelveHour
     )
 }
 
@@ -235,16 +347,13 @@ fun Date.getFormattedMediumDayAndMonthInAdditionalCalendar(
                     setUnicodeLocaleKeyword(it.key, it.value)
                 }
             }.build()
-            SimpleDateFormat(
-                if (!alternateCalendar.specificPattern.isNullOrEmpty()) {
-                    alternateCalendar.specificPattern
-                } else {
-                    DateTimePatternGenerator.getInstance(uLocale).getBestPattern("d MMM")
-                },
-                uLocale
-            ).apply {
-                timeZone = location?.timeZone?.let { TimeZone.getTimeZone(it.id) } ?: TimeZone.getDefault()
-            }.format(this)
+            val resolvedPattern = if (!alternateCalendar.specificPattern.isNullOrEmpty()) {
+                alternateCalendar.specificPattern
+            } else {
+                getCachedBestPattern(uLocale, "d MMM")
+            }
+            val timeZoneId = location?.timeZone?.id ?: TimeZone.getDefault().id
+            getCachedSimpleDateFormat(resolvedPattern, uLocale, timeZoneId).format(this)
         } else {
             null
         }
@@ -270,21 +379,25 @@ fun Calendar.getIsoFormattedDate(): String {
 }
 
 fun Calendar.getMonth(twoDigits: Boolean = false): String {
-    return "${(this[Calendar.MONTH] + 1).let { month ->
-        if (twoDigits && month.toString().length < 2) "0$month" else month
-    }}"
+    val month = this[Calendar.MONTH] + 1
+    return if (twoDigits && month < 10) "0$month" else month.toString()
 }
 
 fun Calendar.getDayOfMonth(twoDigits: Boolean = false): String {
-    return "${this[Calendar.DAY_OF_MONTH].let { day ->
-        if (twoDigits && day.toString().length < 2) "0$day" else day
-    }}"
+    val day = this[Calendar.DAY_OF_MONTH]
+    return if (twoDigits && day < 10) "0$day" else day.toString()
 }
 
 fun Date.getIsoFormattedDate(location: Location): String {
-    return toCalendar(location).getIsoFormattedDate()
+    val cal = threadLocalCalendar.get()!!
+    cal.timeZone = location.timeZone
+    cal.timeInMillis = time
+    return cal.getIsoFormattedDate()
 }
 
 fun Date.getCalendarMonth(location: Location): Month {
-    return Month.fromCalendarMonth(toCalendarWithTimeZone(location.timeZone)[Calendar.MONTH])
+    val cal = threadLocalCalendar.get()!!
+    cal.timeZone = location.timeZone
+    cal.timeInMillis = time
+    return Month.fromCalendarMonth(cal[Calendar.MONTH])
 }

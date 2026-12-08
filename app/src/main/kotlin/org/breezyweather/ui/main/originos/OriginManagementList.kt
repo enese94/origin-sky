@@ -113,6 +113,11 @@ import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import java.util.Date
 
+private val ManagementSearchBarShape = RoundedCornerShape(18.dp)
+private val ManagementGpsCardShape = RoundedCornerShape(22.dp)
+private val ManagementGpsIconShape = RoundedCornerShape(12.dp)
+private val ManagementCityCardShape = RoundedCornerShape(24.dp)
+
 @Composable
 fun OriginManagementLocationList(
     locations: List<Location>,
@@ -186,7 +191,7 @@ fun OriginManagementLocationList(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(ManagementSearchBarShape)
                     .background(Color(0x1F64748B))
                     .clickable(onClick = onSearchClick)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -209,7 +214,7 @@ fun OriginManagementLocationList(
             if (onDebugLocationClick != null) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(ManagementSearchBarShape)
                         .background(Color(0x1F64748B))
                         .clickable(onClick = onDebugLocationClick)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -226,7 +231,7 @@ fun OriginManagementLocationList(
             if (locations.size > 1) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(ManagementSearchBarShape)
                         .background(if (isEditMode) Color(0x3338BDF8) else Color(0x1F64748B))
                         .clickable { isEditMode = !isEditMode }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -251,11 +256,14 @@ fun OriginManagementLocationList(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (locations.none { it.isCurrentPosition }) {
-                item(key = "enable_current_location_card") {
+                item(
+                    key = "enable_current_location_card",
+                    contentType = "enable_current_location"
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(ManagementGpsCardShape)
                             .background(Color(0x2438BDF8))
                             .clickable(onClick = onAddCurrentLocationClick)
                             .padding(horizontal = 18.dp, vertical = 15.dp),
@@ -264,7 +272,7 @@ fun OriginManagementLocationList(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(ManagementGpsIconShape)
                                 .background(Color(0x3338BDF8)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -296,10 +304,12 @@ fun OriginManagementLocationList(
 
             itemsIndexed(
                 items = locations,
-                key = { _, item -> item.formattedId }
+                key = { _, item -> item.formattedId },
+                contentType = { _, _ -> "city_card" }
             ) { index, location ->
                 OriginLiveCityCard(
                     location = location,
+                    index = index,
                     isSelected = location.formattedId == selectedLocationId,
                     isEditMode = isEditMode,
                     canMoveUp = index > 0,
@@ -307,11 +317,10 @@ fun OriginManagementLocationList(
                     canDelete = locations.size > 1,
                     driftPhaseProvider = driftPhaseProvider,
                     temperatureUnit = temperatureUnit,
-                    onClick = { onLocationClick(location) },
-                    onMoveUp = { onSwapLocations(index, index - 1) },
-                    onMoveDown = { onSwapLocations(index, index + 1) },
-                    onEditSources = { onEditSourcesClick(location) },
-                    onDelete = { onDeleteLocationClick(location) },
+                    onLocationClick = onLocationClick,
+                    onSwapLocations = onSwapLocations,
+                    onEditSourcesClick = onEditSourcesClick,
+                    onDeleteLocationClick = onDeleteLocationClick,
                     modifier = if (motionReduced) Modifier else Modifier.animateItem()
                 )
             }
@@ -322,6 +331,7 @@ fun OriginManagementLocationList(
 @Composable
 private fun OriginLiveCityCard(
     location: Location,
+    index: Int,
     isSelected: Boolean,
     isEditMode: Boolean,
     canMoveUp: Boolean,
@@ -329,11 +339,10 @@ private fun OriginLiveCityCard(
     canDelete: Boolean,
     driftPhaseProvider: () -> Float,
     temperatureUnit: org.breezyweather.unit.temperature.TemperatureUnit,
-    onClick: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onEditSources: () -> Unit,
-    onDelete: () -> Unit,
+    onLocationClick: (Location) -> Unit,
+    onSwapLocations: (from: Int, to: Int) -> Unit,
+    onEditSourcesClick: (Location) -> Unit,
+    onDeleteLocationClick: (Location) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -350,7 +359,7 @@ private fun OriginLiveCityCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.975f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -359,23 +368,20 @@ private fun OriginLiveCityCard(
         label = "cityCardScale"
     )
 
-    val shape = RoundedCornerShape(24.dp)
-    val tempText = weather?.current?.temperature?.temperature?.let {
-        "${it.formatValue(context, temperatureUnit, UnitWidth.NARROW)}°"
-    } ?: "--°"
-    val high = weather?.today?.day?.temperature?.temperature?.formatMeasure(
-        context,
-        temperatureUnit,
-        UnitWidth.NARROW,
-        UnitWidth.NARROW
-    )
-    val low = weather?.today?.night?.temperature?.temperature?.formatMeasure(
-        context,
-        temperatureUnit,
-        UnitWidth.NARROW,
-        UnitWidth.NARROW
-    )
-    val localTime = remember(location.formattedId, weather?.base?.refreshTime) {
+    val placeName = remember(location, locale, context) { location.getPlace(context) }
+    val currentTemp = weather?.current?.temperature?.temperature
+    val todayHigh = weather?.today?.day?.temperature?.temperature
+    val todayLow = weather?.today?.night?.temperature?.temperature
+    val tempText = remember(currentTemp, temperatureUnit, locale, context) {
+        currentTemp?.let { "${it.formatValue(context, temperatureUnit, UnitWidth.NARROW)}°" } ?: "--°"
+    }
+    val high = remember(todayHigh, temperatureUnit, locale, context) {
+        todayHigh?.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+    }
+    val low = remember(todayLow, temperatureUnit, locale, context) {
+        todayLow?.formatMeasure(context, temperatureUnit, UnitWidth.NARROW, UnitWidth.NARROW)
+    }
+    val localTime = remember(location.formattedId, location.timeZone, weather?.base?.refreshTime, locale, is12Hour) {
         Date().getFormattedTime(location, locale, is12Hour)
     }
     val activeAlerts = weather?.currentAlertList?.size ?: 0
@@ -383,21 +389,27 @@ private fun OriginLiveCityCard(
     val selectedBorderBrush = remember(scheme.accentPrimary, scheme.accentSecondary) {
         Brush.horizontalGradient(listOf(scheme.accentPrimary, scheme.accentSecondary))
     }
+    val onCardClick = remember(onLocationClick, location) { { onLocationClick(location) } }
+    val onMoveUp = remember(onSwapLocations, index) { { onSwapLocations(index, index - 1) } }
+    val onMoveDown = remember(onSwapLocations, index) { { onSwapLocations(index, index + 1) } }
+    val onEditSources = remember(onEditSourcesClick, location) { { onEditSourcesClick(location) } }
+    val onDelete = remember(onDeleteLocationClick, location) { { onDeleteLocationClick(location) } }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
-            .clip(shape)
+            .clip(ManagementCityCardShape)
             .then(
                 if (isSelected) {
                     Modifier.border(
                         width = 1.2.dp,
                         brush = selectedBorderBrush,
-                        shape = shape
+                        shape = ManagementCityCardShape
                     )
                 } else {
                     Modifier
@@ -406,7 +418,7 @@ private fun OriginLiveCityCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = onCardClick
             )
     ) {
         // Live mini-sky atmospheric canvas (gradient brushes cached, phase read only in draw pass)
@@ -466,7 +478,7 @@ private fun OriginLiveCityCard(
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         Text(
-                            text = location.getPlace(context),
+                            text = placeName,
                             style = OriginTypography.cityTitle.copy(
                                 fontSize = 21.sp,
                                 lineHeight = 25.sp

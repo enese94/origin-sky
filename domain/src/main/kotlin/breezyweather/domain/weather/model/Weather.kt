@@ -41,32 +41,53 @@ data class Weather(
 ) : Serializable {
 
     // Only hourly in the future, starting from current hour until the next 24 hours
-    val nextHourlyForecast = hourlyForecast.filter {
-        // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
-        it.date.time >= System.currentTimeMillis() - 1.hours.inWholeMilliseconds &&
-            it.date.time < System.currentTimeMillis() + 24.hours.inWholeMilliseconds
+    val nextHourlyForecast: List<Hourly> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hourlyForecast.isEmpty()) {
+            emptyList()
+        } else {
+            // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
+            val nowMillis = System.currentTimeMillis()
+            val startMillis = nowMillis - 1.hours.inWholeMilliseconds
+            val endMillis = nowMillis + 24.hours.inWholeMilliseconds
+            hourlyForecast.filter {
+                val time = it.date.time
+                time >= startMillis && time < endMillis
+            }
+        }
     }
 
     // Only hourly in the future, starting from current hour until the end
-    val fullNextHourlyForecast = hourlyForecast.filter {
-        // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
-        it.date.time >= System.currentTimeMillis() - 1.hours.inWholeMilliseconds
+    val fullNextHourlyForecast: List<Hourly> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hourlyForecast.isEmpty()) {
+            emptyList()
+        } else {
+            // Example: 15:01 -> starts at 15:00, 15:59 -> starts at 15:00
+            val startMillis = System.currentTimeMillis() - 1.hours.inWholeMilliseconds
+            hourlyForecast.filter { it.date.time >= startMillis }
+        }
     }
 
-    val todayIndex = dailyForecast.indexOfFirst {
-        it.date.time > Date().time - 1.days.inWholeMilliseconds
-    }.let { if (it == -1) null else it }
+    val todayIndex: Int? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (dailyForecast.isEmpty()) {
+            null
+        } else {
+            val cutoffMillis = System.currentTimeMillis() - 1.days.inWholeMilliseconds
+            dailyForecast.indexOfFirst { it.date.time > cutoffMillis }.let { if (it == -1) null else it }
+        }
+    }
     val today
         get() = todayIndex?.let { dailyForecast.getOrNull(it) }
     val tomorrow
-        get() = dailyForecast.firstOrNull {
-            it.date.time > Date().time
+        get() = if (dailyForecast.isEmpty()) {
+            null
+        } else {
+            val nowMillis = System.currentTimeMillis()
+            dailyForecast.firstOrNull { it.date.time > nowMillis }
         }
 
-    val dailyForecastStartingToday = if (todayIndex != null) {
-        dailyForecast.subList(todayIndex, dailyForecast.size)
-    } else {
-        emptyList()
+    val dailyForecastStartingToday: List<Daily> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val start = todayIndex ?: return@lazy emptyList()
+        if (start == 0) dailyForecast else ArrayList(dailyForecast.subList(start, dailyForecast.size))
     }
 
     fun isValid(pollingIntervalHours: Duration?): Boolean {
@@ -76,59 +97,67 @@ data class Weather(
             (currentTime >= updateTime && currentTime - updateTime < pollingIntervalHours.inWholeMilliseconds)
     }
 
-    val currentAlertList: List<Alert> = alertList
-        .filter {
-            (it.startDate == null && it.endDate == null) ||
-                (it.startDate != null && it.endDate != null && Date() in it.startDate..it.endDate) ||
-                (it.startDate == null && it.endDate != null && Date() < it.endDate) ||
-                (it.startDate != null && it.endDate == null && Date() > it.startDate)
+    val currentAlertList: List<Alert> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (alertList.isEmpty()) {
+            emptyList()
+        } else {
+            val nowMillis = System.currentTimeMillis()
+            alertList.filter {
+                val startMillis = it.startDate?.time
+                val endMillis = it.endDate?.time
+                (startMillis == null && endMillis == null) ||
+                    (startMillis != null && endMillis != null && nowMillis in startMillis..endMillis) ||
+                    (startMillis == null && endMillis != null && nowMillis < endMillis) ||
+                    (startMillis != null && endMillis == null && nowMillis > startMillis)
+            }
         }
+    }
 
-    val minutelyForecastBy5Minutes: List<Minutely>
-        get() {
-            return if (minutelyForecast.any { it.minuteInterval != 5 }) {
-                val newMinutelyList = mutableListOf<Minutely>()
+    val minutelyForecastBy5Minutes: List<Minutely> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (minutelyForecast.any { it.minuteInterval != 5 }) {
+            val newMinutelyList = mutableListOf<Minutely>()
 
-                if (minutelyForecast.any { it.minuteInterval == 1 }) {
-                    // Let’s assume 1-minute by 1-minute forecast are always 1-minute all along
-                    for (i in minutelyForecast.indices step 5) {
-                        newMinutelyList.add(
-                            minutelyForecast[i].copy(
-                                precipitationIntensity = doubleArrayOf(
-                                    minutelyForecast[i].precipitationIntensity?.inMicrometers ?: 0.0,
-                                    minutelyForecast.getOrNull(i + 1)?.precipitationIntensity?.inMicrometers ?: 0.0,
-                                    minutelyForecast.getOrNull(i + 2)?.precipitationIntensity?.inMicrometers ?: 0.0,
-                                    minutelyForecast.getOrNull(i + 3)?.precipitationIntensity?.inMicrometers ?: 0.0,
-                                    minutelyForecast.getOrNull(i + 4)?.precipitationIntensity?.inMicrometers ?: 0.0
-                                ).average().micrometers,
-                                minuteInterval = 5
-                            )
+            if (minutelyForecast.any { it.minuteInterval == 1 }) {
+                // Let’s assume 1-minute by 1-minute forecast are always 1-minute all along
+                for (i in minutelyForecast.indices step 5) {
+                    val avgMicrometers = (
+                        (minutelyForecast[i].precipitationIntensity?.inMicrometers ?: 0.0) +
+                            (minutelyForecast.getOrNull(i + 1)?.precipitationIntensity?.inMicrometers ?: 0.0) +
+                            (minutelyForecast.getOrNull(i + 2)?.precipitationIntensity?.inMicrometers ?: 0.0) +
+                            (minutelyForecast.getOrNull(i + 3)?.precipitationIntensity?.inMicrometers ?: 0.0) +
+                            (minutelyForecast.getOrNull(i + 4)?.precipitationIntensity?.inMicrometers ?: 0.0)
+                        ) / 5.0
+                    newMinutelyList.add(
+                        minutelyForecast[i].copy(
+                            precipitationIntensity = avgMicrometers.micrometers,
+                            minuteInterval = 5
                         )
-                    }
-                } else {
-                    // Let’s assume the other cases are divisible by 5
-                    for (i in minutelyForecast.indices) {
-                        if (minutelyForecast[i].minuteInterval == 5) {
-                            newMinutelyList.add(minutelyForecast[i])
-                        } else {
-                            for (j in 0..<minutelyForecast[i].minuteInterval.div(5)) {
-                                newMinutelyList.add(
-                                    minutelyForecast[i].copy(
-                                        date = Date(
-                                            minutelyForecast[i].date.time + (j.times(5)).minutes.inWholeMilliseconds
-                                        ),
-                                        minuteInterval = 5
-                                    )
+                    )
+                }
+            } else {
+                // Let’s assume the other cases are divisible by 5
+                for (i in minutelyForecast.indices) {
+                    if (minutelyForecast[i].minuteInterval == 5) {
+                        newMinutelyList.add(minutelyForecast[i])
+                    } else {
+                        for (j in 0..<minutelyForecast[i].minuteInterval.div(5)) {
+                            newMinutelyList.add(
+                                minutelyForecast[i].copy(
+                                    date = Date(
+                                        minutelyForecast[i].date.time + (j.times(5)).minutes.inWholeMilliseconds
+                                    ),
+                                    minuteInterval = 5
                                 )
-                            }
+                            )
                         }
                     }
                 }
-                return newMinutelyList
-            } else {
-                minutelyForecast
             }
+            newMinutelyList
+        } else {
+            minutelyForecast
         }
+    }
 
     fun toWeatherWrapper() = WeatherWrapper(
         current = this.current?.toCurrentWrapper(),
@@ -181,9 +210,9 @@ data class Weather(
     }
 
     fun toAlertsWrapper(): List<Alert> {
-        val now = Date()
+        val nowMillis = System.currentTimeMillis()
         return alertList.filter {
-            it.endDate == null || it.endDate.time > now.time
+            it.endDate == null || it.endDate.time > nowMillis
         }
     }
 }

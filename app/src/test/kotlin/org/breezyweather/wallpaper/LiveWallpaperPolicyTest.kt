@@ -54,4 +54,12 @@ class LiveWallpaperPolicyTest {
         LiveWallpaperRenderer.shouldUpdateOriginSkyPaints(cloudyNight, rainyNight) shouldBe true
         LiveWallpaperRenderer.shouldUpdateOriginSkyPaints(cloudyDay, cloudyDayLowRate) shouldBe false
     }
+
+    @Test
+    fun `fast rotation threshold ignores tiny resting-hand micro-jitter`() {
+        // Resting hand micro-jitter (~1-3 deg/s = 0.001-0.003 deg/ms) must not boost 30fps scenes to 60fps
+        (LiveWallpaperRenderer.FAST_ROTATION_SPEED > 0.003) shouldBe true
+        // Intentional phone tilt (>= 10 deg/s = 0.01 deg/ms) should still boost to 60fps
+        (LiveWallpaperRenderer.FAST_ROTATION_SPEED < 0.01) shouldBe true
+    }
 }

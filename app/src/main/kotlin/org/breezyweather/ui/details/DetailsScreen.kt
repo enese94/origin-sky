@@ -69,6 +69,7 @@ import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.ui.text.style.TextOverflow
 import org.breezyweather.domain.location.model.getPlace
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -81,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -143,7 +145,6 @@ import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import org.breezyweather.ui.theme.originos.OriginWeatherTheme
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -151,6 +152,18 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Calendar
 import java.util.Date
+
+private val DetailsMetricPillShape = RoundedCornerShape(percent = 50)
+private val DetailsDayTabShape = RoundedCornerShape(16.dp)
+
+@Immutable
+private data class DailyPagerTabModel(
+    val timeMs: Long,
+    val weekLabel: String,
+    val dayOfMonth: String,
+    val monthLabel: String,
+    val a11yText: String,
+)
 
 @Composable
 internal fun DailyWeatherScreen(
@@ -178,37 +191,47 @@ internal fun DailyWeatherScreen(
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val detailsBackdrop = rememberLayerBackdrop()
         Box(modifier = Modifier.fillMaxSize()) {
-                Canvas(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .layerBackdrop(detailsBackdrop)
-                ) {
-                    drawRect(colors.skyBackdropBrush)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colors.accentPrimary.copy(alpha = 0.24f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.84f, size.height * 0.14f),
-                            radius = size.width * 0.72f
-                        ),
-                        center = Offset(size.width * 0.84f, size.height * 0.14f),
-                        radius = size.width * 0.72f
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colors.skyHorizonGlow.copy(alpha = 0.22f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.18f, size.height * 0.72f),
-                            radius = size.width * 0.70f
-                        ),
-                        center = Offset(size.width * 0.18f, size.height * 0.72f),
-                        radius = size.width * 0.70f
-                    )
-                }
+                        .drawWithCache {
+                            val skyBrush = colors.skyBackdropBrush
+                            val topGlowCenter = Offset(size.width * 0.84f, size.height * 0.14f)
+                            val topGlowRadius = (size.width * 0.72f).coerceAtLeast(1f)
+                            val topGlowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    colors.accentPrimary.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                ),
+                                center = topGlowCenter,
+                                radius = topGlowRadius
+                            )
+                            val bottomGlowCenter = Offset(size.width * 0.18f, size.height * 0.72f)
+                            val bottomGlowRadius = (size.width * 0.70f).coerceAtLeast(1f)
+                            val bottomGlowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    colors.skyHorizonGlow.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                center = bottomGlowCenter,
+                                radius = bottomGlowRadius
+                            )
+                            onDrawBehind {
+                                drawRect(skyBrush)
+                                drawCircle(
+                                    brush = topGlowBrush,
+                                    center = topGlowCenter,
+                                    radius = topGlowRadius
+                                )
+                                drawCircle(
+                                    brush = bottomGlowBrush,
+                                    center = bottomGlowCenter,
+                                    radius = bottomGlowRadius
+                                )
+                            }
+                        }
+                )
                 CompositionLocalProvider(
                     LocalOriginBackdrop provides detailsBackdrop,
                     LocalOriginOverlayBackdrop provides detailsBackdrop
@@ -334,8 +357,13 @@ internal fun DailyWeatherScreen(
 
                         HorizontalDivider(thickness = 0.5.dp, color = colors.glassDivider)
 
+                        val pollenIndexSource = remember(loc) {
+                            detailsViewModel.getPollenIndexSource(loc)
+                        }
+
                         HorizontalPager(
                             state = pagerState,
+                            key = { page -> pages.getOrNull(page)?.time ?: page },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
@@ -348,7 +376,7 @@ internal fun DailyWeatherScreen(
                                 setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) },
                                 selectedPollutant = detailsUiState.selectedPollutant,
                                 setSelectedPollutant = { pollutant -> detailsViewModel.setSelectedPollutant(pollutant) },
-                                pollenIndexSource = detailsViewModel.getPollenIndexSource(loc),
+                                pollenIndexSource = pollenIndexSource,
                                 bottomContentPadding = navBottom
                             )
                         }
@@ -382,7 +410,6 @@ fun OriginDetailMetricSelectorBar(
         availableScreens.forEach { screen ->
             val isSelected = selectedChart == screen ||
                 (selectedChart == DetailScreen.TAG_FEELS_LIKE && screen == DetailScreen.TAG_CONDITIONS)
-            val pillShape = RoundedCornerShape(percent = 50)
             val fillColor = when {
                 isSelected -> colors.accentPrimary.copy(alpha = 0.24f)
                 colors.isLightSky -> Color(0x180F1E36)
@@ -390,14 +417,14 @@ fun OriginDetailMetricSelectorBar(
             }
             Row(
                 modifier = Modifier
-                    .clip(pillShape)
-                    .background(fillColor, pillShape)
+                    .clip(DetailsMetricPillShape)
+                    .background(fillColor, DetailsMetricPillShape)
                     .then(
                         if (isSelected) {
                             Modifier.border(
                                 width = 0.6.dp,
                                 color = colors.accentPrimary.copy(alpha = 0.42f),
-                                shape = pillShape
+                                shape = DetailsMetricPillShape
                             )
                         } else {
                             Modifier
@@ -443,8 +470,54 @@ fun DailyPagerIndicator(
     todayIndex: Int? = null,
 ) {
     val context = LocalContext.current
-    val alternateCalendar = remember {
+    val alternateCalendar = remember(context) {
         CalendarHelper.getAlternateCalendarSetting(context)
+    }
+    val yesterdayShort = stringResource(R.string.daily_yesterday_short)
+    val todayShort = stringResource(R.string.daily_today_short)
+    val tomorrowShort = stringResource(R.string.daily_tomorrow_short)
+    val yesterdayFull = stringResource(R.string.daily_yesterday)
+    val todayFull = stringResource(R.string.daily_today)
+    val tomorrowFull = stringResource(R.string.daily_tomorrow)
+    val tabs = remember(
+        pages,
+        location,
+        todayIndex,
+        alternateCalendar,
+        yesterdayShort,
+        todayShort,
+        tomorrowShort,
+        yesterdayFull,
+        todayFull,
+        tomorrowFull,
+        context
+    ) {
+        pages.mapIndexed { i, date ->
+            val weekLabel = when {
+                todayIndex == null -> date.getWeek(location, context)
+                i == todayIndex - 1 -> yesterdayShort
+                i == todayIndex -> todayShort
+                i == todayIndex + 1 -> tomorrowShort
+                else -> date.getWeek(location, context)
+            }
+            val a11yText = when {
+                todayIndex == null -> date.getWeek(location, context, full = true)
+                i == todayIndex - 1 -> yesterdayFull
+                i == todayIndex -> todayFull
+                i == todayIndex + 1 -> tomorrowFull
+                else -> date.getWeek(location, context, full = true)
+            } + " " + date.getFormattedFullDayAndMonth(location, context)
+            val monthLabel = alternateCalendar?.let {
+                date.getFormattedMediumDayAndMonthInAdditionalCalendar(location, context)
+            } ?: date.getFormattedDate("MMM", location, context, withBestPattern = true)
+            DailyPagerTabModel(
+                timeMs = date.time,
+                weekLabel = weekLabel,
+                dayOfMonth = date.getFormattedDayOfTheMonth(location, context),
+                monthLabel = monthLabel,
+                a11yText = a11yText
+            )
+        }
     }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
@@ -460,37 +533,25 @@ fun DailyPagerIndicator(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-            itemsIndexed(pages) { i, date ->
+            itemsIndexed(
+                items = tabs,
+                key = { i, tab -> "${tab.timeMs}_$i" },
+                contentType = { _, _ -> "daily_pager_tab" }
+            ) { i, tab ->
                 val isSelected = selected == i
-                val weekLabel = when {
-                    todayIndex == null -> date.getWeek(location, context)
-                    i == todayIndex - 1 -> stringResource(R.string.daily_yesterday_short)
-                    i == todayIndex -> stringResource(R.string.daily_today_short)
-                    i == todayIndex + 1 -> stringResource(R.string.daily_tomorrow_short)
-                    else -> date.getWeek(location, context)
-                }
-                val a11yText = when {
-                    todayIndex == null -> date.getWeek(location, context, full = true)
-                    i == todayIndex - 1 -> context.getString(R.string.daily_yesterday)
-                    i == todayIndex -> context.getString(R.string.daily_today)
-                    i == todayIndex + 1 -> context.getString(R.string.daily_tomorrow)
-                    else -> date.getWeek(location, context, full = true)
-                } + " " + date.getFormattedFullDayAndMonth(location, context)
-
-                val dayShape = RoundedCornerShape(16.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .widthIn(min = 58.dp)
-                        .clip(dayShape)
+                        .clip(DetailsDayTabShape)
                         .then(
                             if (isSelected) {
                                 Modifier
-                                    .background(colors.accentPrimary.copy(alpha = 0.24f), dayShape)
+                                    .background(colors.accentPrimary.copy(alpha = 0.24f), DetailsDayTabShape)
                                     .border(
                                         width = 0.6.dp,
                                         color = colors.accentPrimary.copy(alpha = 0.42f),
-                                        shape = dayShape
+                                        shape = DetailsDayTabShape
                                     )
                             } else {
                                 Modifier
@@ -502,10 +563,10 @@ fun DailyPagerIndicator(
                             onClick = { onClick(i) }
                         )
                         .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .clearAndSetSemantics { contentDescription = a11yText }
+                        .clearAndSetSemantics { contentDescription = tab.a11yText }
                 ) {
                     Text(
-                        text = weekLabel,
+                        text = tab.weekLabel,
                         style = typography.bodyCompact.copy(
                             fontSize = 11.sp,
                             lineHeight = 14.sp,
@@ -516,7 +577,7 @@ fun DailyPagerIndicator(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = date.getFormattedDayOfTheMonth(location, context),
+                        text = tab.dayOfMonth,
                         style = typography.bodyCompact.copy(
                             fontSize = 18.sp,
                             lineHeight = 22.sp,
@@ -525,9 +586,7 @@ fun DailyPagerIndicator(
                         color = if (isSelected) colors.onGlassPrimary else colors.onGlassSecondary
                     )
                     Text(
-                        text = alternateCalendar?.let {
-                            date.getFormattedMediumDayAndMonthInAdditionalCalendar(location, context)
-                        } ?: date.getFormattedDate("MMM", location, context, withBestPattern = true),
+                        text = tab.monthLabel,
                         style = typography.bodyCompact.copy(
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp,
@@ -602,11 +661,14 @@ fun DailyPagerContent(
     ) {
         when (selectedChart) {
             DetailScreen.TAG_CONDITIONS, DetailScreen.TAG_FEELS_LIKE -> {
+                val monthNormals = remember(weather.normals, daily.date, location) {
+                    weather.normals[daily.date.getCalendarMonth(location)]
+                }
                 DetailsConditions(
                     location,
                     hourlyList,
                     daily,
-                    weather.normals.getOrElse(daily.date.getCalendarMonth(location)) { null },
+                    monthNormals,
                     selectedChart,
                     { setSelectedChart(if (it) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE) },
                     bottomContentPadding = bottomContentPadding

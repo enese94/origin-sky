@@ -80,6 +80,9 @@ import org.breezyweather.ui.theme.originos.components.OriginSectionHeader
 import org.breezyweather.ui.theme.originos.components.originNestedCornerRadius
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 
+private val LifestyleSheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val LifestyleDragHandleShape = RoundedCornerShape(999.dp)
+
 @Composable
 fun OriginLifestyleSection(
     location: Location,
@@ -116,7 +119,7 @@ fun OriginLifestyleSection(
                             item = item,
                             innerRadius = innerRadius,
                             animationsEnabled = animationsEnabled,
-                            onClick = { onIndexClick(item) },
+                            onIndexClick = onIndexClick,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -134,7 +137,7 @@ private fun OriginLifestyleTile(
     item: LifestyleIndex,
     innerRadius: Dp,
     animationsEnabled: Boolean,
-    onClick: () -> Unit,
+    onIndexClick: (LifestyleIndex) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = OriginTheme.colors
@@ -153,7 +156,8 @@ private fun OriginLifestyleTile(
         },
         label = "lifestyleTileScale"
     )
-    val tileShape = RoundedCornerShape(innerRadius)
+    val tileShape = remember(innerRadius) { RoundedCornerShape(innerRadius) }
+    val onTileClick = remember(onIndexClick, item) { { onIndexClick(item) } }
 
     Column(
         modifier = modifier
@@ -169,7 +173,7 @@ private fun OriginLifestyleTile(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
-                onClick = onClick
+                onClick = onTileClick
             )
             .padding(14.dp)
     ) {
@@ -237,6 +241,10 @@ fun OriginLifestyleDetailSheet(
         colors.skyBottom
     }
 
+    val sheetBackgroundBrush = remember(colors.skyTop, sheetBottom) {
+        Brush.verticalGradient(colors = listOf(colors.skyTop, sheetBottom))
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -244,7 +252,7 @@ fun OriginLifestyleDetailSheet(
         scrimColor = Color(0xA60F172A),
         contentColor = colors.onGlassPrimary,
         contentWindowInsets = { WindowInsets(0) },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = LifestyleSheetTopShape,
         dragHandle = null
     ) {
         DisableSheetNavigationBarContrast()
@@ -252,7 +260,7 @@ fun OriginLifestyleDetailSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(colors = listOf(colors.skyTop, sheetBottom)))
+                .background(sheetBackgroundBrush)
         ) {
             Column(
                 modifier = Modifier
@@ -267,7 +275,7 @@ fun OriginLifestyleDetailSheet(
                         .align(Alignment.CenterHorizontally)
                         .padding(bottom = 12.dp)
                         .size(width = 34.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(LifestyleDragHandleShape)
                         .background(Color(0x45FFFFFF))
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {

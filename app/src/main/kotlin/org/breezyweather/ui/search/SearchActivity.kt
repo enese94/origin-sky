@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -247,7 +248,11 @@ class SearchActivity : BreezyActivity() {
                             ),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(listResourceState.value.first) { location ->
+                            itemsIndexed(
+                                items = listResourceState.value.first,
+                                key = { index, location -> "${location.formattedId}_$index" },
+                                contentType = { _, _ -> "search_location" }
+                            ) { _, location ->
                                 Material3ExpressiveCardListItem(
                                     isFirst = true,
                                     isLast = true
@@ -341,11 +346,14 @@ class SearchActivity : BreezyActivity() {
                     )
                 },
                 text = {
+                    val locationSearchSources = remember(sourceManager) {
+                        sourceManager.getLocationSearchSources()
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (BuildConfig.FLAVOR == "freenet") {
-                            item {
+                            item(key = "freenet_disclaimer", contentType = "disclaimer") {
                                 Material3ExpressiveCardListItem(
                                     surface = MaterialTheme.colorScheme.secondaryContainer,
                                     onSurface = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -389,11 +397,15 @@ class SearchActivity : BreezyActivity() {
                                     }
                                 }
                             }
-                            item {
+                            item(key = "freenet_separator", contentType = "separator") {
                                 LargeSeparatorItem()
                             }
                         }
-                        items(sourceManager.getLocationSearchSources()) {
+                        items(
+                            items = locationSearchSources,
+                            key = { it.id },
+                            contentType = { "search_source" }
+                        ) {
                             val enabled = it !is RemovedSource &&
                                 (it !is ConfigurableSource || it.isConfigured) &&
                                 (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
