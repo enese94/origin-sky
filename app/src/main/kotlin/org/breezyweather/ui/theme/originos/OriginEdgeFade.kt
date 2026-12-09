@@ -32,11 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -44,27 +41,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.floor
 
-// RGB is unused by BlendMode.DstIn; avoid #000000 while keeping full 1f->0.10f alpha mask.
-private val FadeOpaqueMask = Color(0xFF0F1E36)
-private val FadeColorStops = arrayOf(
-    0f to FadeOpaqueMask,
-    0.45f to FadeOpaqueMask.copy(alpha = 0.72f),
-    0.80f to FadeOpaqueMask.copy(alpha = 0.24f),
-    1f to FadeOpaqueMask.copy(alpha = 0.10f)
+// Zero-FBO SrcOver bottom gesture scrim stops (avoids full-viewport CompositingStrategy.Offscreen + StencilAttachment).
+private fun buildBottomScrimStops(baseColor: Color): Array<Pair<Float, Color>> = arrayOf(
+    0f to baseColor.copy(alpha = 0f),
+    0.45f to baseColor.copy(alpha = 0.28f),
+    0.80f to baseColor.copy(alpha = 0.76f),
+    1f to baseColor.copy(alpha = 0.90f)
 )
 
 /**
  * Progressive bottom edge fade for scrollable containers whose content flows
  * edge-to-edge behind the system navigation gesture pill.
  *
- * Uses [CompositingStrategy.Offscreen] + [BlendMode.DstIn] only when
- * [fadeHeight] > 0.dp (and, if [scrollableState] is supplied, while it can still scroll forward)
- * and shades only the bottom fade strip instead of the full viewport.
+ * Draws a lightweight SrcOver gradient scrim strictly over the bottom fade strip
+ * (without [CompositingStrategy.Offscreen] or [BlendMode.DstIn] offscreen FBOs),
+ * eliminating Vulkan stencil/offscreen render-pass overhead during scrolling.
  */
 @Composable
 fun Modifier.originBottomGestureEdgeFade(
     fadeHeight: Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
     scrollableState: ScrollableState? = null,
+    fadeColor: Color = OriginTheme.colors.skyBottom,
 ): Modifier {
     if (fadeHeight <= 0.dp) return this
 
@@ -72,50 +69,41 @@ fun Modifier.originBottomGestureEdgeFade(
     if (fadePx <= 0f) return this
 
     val fadePxState = rememberUpdatedState(fadePx)
+    val fadeColorState = rememberUpdatedState(fadeColor)
     val shouldApplyFadeState = scrollableState?.let { state ->
         remember(state) {
             derivedStateOf { state.canScrollForward }
         }
     }
-    return this
-        .graphicsLayer {
-            val active = shouldApplyFadeState?.value ?: true
-            compositingStrategy = if (active) {
-                CompositingStrategy.Offscreen
-            } else {
-                CompositingStrategy.Auto
-            }
+    return this.drawWithCache {
+        val totalFadePx = fadePxState.value
+        val scrimBaseColor = fadeColorState.value
+        val endY = size.height
+        val startY = (endY - totalFadePx).coerceAtLeast(0f)
+        val rectTop = floor(startY)
+        val rectHeight = (endY - rectTop).coerceAtLeast(0f)
+        val rectTopLeft = Offset(0f, rectTop)
+        val rectSize = Size(size.width, rectHeight)
+        val fadeBrush = if (totalFadePx > 0f && endY > startY) {
+            Brush.verticalGradient(
+                colorStops = buildBottomScrimStops(scrimBaseColor),
+                startY = startY,
+                endY = endY
+            )
+        } else {
+            null
         }
-        .drawWithCache {
-            val totalFadePx = fadePxState.value
-            val endY = size.height
-            val startY = (endY - totalFadePx).coerceAtLeast(0f)
-            val rectTop = floor(startY)
-            val rectHeight = (endY - rectTop).coerceAtLeast(0f)
-            val rectTopLeft = Offset(0f, rectTop)
-            val rectSize = Size(size.width, rectHeight)
-            val fadeBrush = if (totalFadePx > 0f && endY > startY) {
-                Brush.verticalGradient(
-                    colorStops = FadeColorStops,
-                    startY = startY,
-                    endY = endY
+        onDrawWithContent {
+            drawContent()
+            if (fadeBrush != null && (shouldApplyFadeState?.value != false)) {
+                drawRect(
+                    brush = fadeBrush,
+                    topLeft = rectTopLeft,
+                    size = rectSize
                 )
-            } else {
-                null
-            }
-            onDrawWithContent {
-                drawContent()
-                if (fadeBrush != null && (shouldApplyFadeState?.value != false)) {
-                    // Only blend the bottom fade strip; above startY the clamped alpha is 1.0 (no-op).
-                    drawRect(
-                        brush = fadeBrush,
-                        topLeft = rectTopLeft,
-                        size = rectSize,
-                        blendMode = BlendMode.DstIn
-                    )
-                }
             }
         }
+    }
 }
 
 /**
