@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,10 +31,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -277,141 +275,93 @@ fun DetailsAirQuality(
         }
     }
 
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "aqi_header", contentType = "header") {
-            AirQualityHeader(location, daily, selectedPollutant, activeItem, defaultValue)
-        }
-        item(key = "aqi_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        AirQualityHeader(location, daily, selectedPollutant, activeItem, defaultValue)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "aqi_chart", contentType = "chart") {
-                AirQualityChart(
-                    location = location,
-                    modelProducer = modelProducer,
-                    selectedPollutant = selectedPollutant,
-                    mappedValues = mappedValues,
-                    daily = daily,
-                    markerVisibilityListener = markerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(chartAnimTracker)
-                )
-            }
+            AirQualityChart(
+                location = location,
+                modelProducer = modelProducer,
+                selectedPollutant = selectedPollutant,
+                mappedValues = mappedValues,
+                daily = daily,
+                markerVisibilityListener = markerVisibilityListener,
+                animateIn = consumeChartAnimateIn(chartAnimTracker)
+            )
         } else {
-            item(key = "aqi_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedValues.size)
-            }
+            UnavailableChart(mappedValues.size)
         }
         if (supportedPollutants.isNotEmpty()) {
-            item(key = "aqi_switcher_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-            }
-            item(key = "aqi_switcher", contentType = "switcher") {
-                AirQualitySwitcher(
-                    supportedPollutants,
-                    setSelectedPollutant,
-                    selectedPollutant
-                )
-            }
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+            AirQualitySwitcher(
+                supportedPollutants,
+                setSelectedPollutant,
+                selectedPollutant
+            )
         }
         selectedPollutant?.let { pollutant ->
-            item(key = "pollutant_about_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-            }
-            item(key = "pollutant_about_header", contentType = "section_header") {
-                DetailsSectionHeader(
-                    UnitUtils.formatPollutantName(
-                        stringResource(pollutant.aboutPollutant, stringResource(pollutant.shortName))
-                    )
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+            DetailsSectionHeader(
+                UnitUtils.formatPollutantName(
+                    stringResource(pollutant.aboutPollutant, stringResource(pollutant.shortName))
                 )
-            }
-            item(key = "pollutant_about_card", contentType = "card_text") {
-                DetailsCardText(stringResource(pollutant.sources))
-            }
+            )
+            DetailsCardText(stringResource(pollutant.sources))
         } ?: run {
             selectedAirQuality?.let { airQuality ->
-                item(key = "aqi_health_spacer", contentType = "spacer") {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-                }
-                item(key = "aqi_health_header", contentType = "section_header") {
-                    DetailsSectionHeader(stringResource(R.string.air_quality_health_information))
-                }
-                item(key = "aqi_health_card", contentType = "card_text") {
-                    DetailsCardText(airQuality.getDescription(context) ?: "")
-                }
+                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+                DetailsSectionHeader(stringResource(R.string.air_quality_health_information))
+                DetailsCardText(airQuality.getDescription(context) ?: "")
                 primaryPollutant?.let {
-                    item(key = "aqi_primary_spacer", contentType = "spacer") {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-                    }
-                    item(key = "aqi_primary_header", contentType = "section_header") {
-                        DetailsSectionHeader(
-                            buildAnnotatedString { append(stringResource(R.string.air_quality_pollutant_primary)) },
-                            if (it.pollutantType != PollutantIndex.PM10 && it.pollutantType != PollutantIndex.PM25) {
-                                UnitUtils.formatPollutantName(it.pollutantType.getFullName(context))
-                            } else {
-                                buildAnnotatedString {
-                                    append(it.pollutantType.getFullName(context))
-                                }
-                            }
-                        )
-                    }
-                    item(key = "aqi_primary_card", contentType = "card_text") {
-                        DetailsCardText(stringResource(it.pollutantType.sources))
-                    }
-                }
-                item(key = "aqi_details_spacer", contentType = "spacer") {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+                    DetailsSectionHeader(
+                        buildAnnotatedString { append(stringResource(R.string.air_quality_pollutant_primary)) },
+                        if (it.pollutantType != PollutantIndex.PM10 && it.pollutantType != PollutantIndex.PM25) {
+                            UnitUtils.formatPollutantName(it.pollutantType.getFullName(context))
+                        } else {
+                            buildAnnotatedString {
+                                append(it.pollutantType.getFullName(context))
+                            }
+                        }
+                    )
+                    DetailsCardText(stringResource(it.pollutantType.sources))
                 }
-                item(key = "aqi_details_header", contentType = "section_header") {
-                    DetailsSectionHeader(stringResource(R.string.air_quality_pollutant_details))
-                }
-                item(key = "aqi_details_grid", contentType = "details") {
-                    AirQualityDetails(detailedPollutants)
-                }
+                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+                DetailsSectionHeader(stringResource(R.string.air_quality_pollutant_details))
+                AirQualityDetails(detailedPollutants)
             }
         }
-        item(key = "aqi_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "aqi_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.air_quality_index_about))
-        }
-        item(key = "aqi_about_card", contentType = "card_text") {
-            DetailsCardText(
-                stringResource(R.string.air_quality_index_about_description_1),
-                stringResource(R.string.air_quality_index_about_description_2)
-            )
-        }
-        item(key = "aqi_scale_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "aqi_scale_header", contentType = "section_header") {
-            selectedPollutant?.aboutIndex?.let {
-                DetailsSectionHeader(
-                    UnitUtils.formatPollutantName(
-                        stringResource(it, stringResource(selectedPollutant.shortName))
-                    )
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.air_quality_index_about))
+        DetailsCardText(
+            stringResource(R.string.air_quality_index_about_description_1),
+            stringResource(R.string.air_quality_index_about_description_2)
+        )
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        selectedPollutant?.aboutIndex?.let {
+            DetailsSectionHeader(
+                UnitUtils.formatPollutantName(
+                    stringResource(it, stringResource(selectedPollutant.shortName))
                 )
-            } ?: DetailsSectionHeader(
-                stringResource(R.string.air_quality_index_scale)
             )
-        }
-        item(key = "aqi_scale", contentType = "scale") {
-            AirQualityScale(selectedPollutant)
-        }
-        bottomDetailsInset()
+        } ?: DetailsSectionHeader(
+            stringResource(R.string.air_quality_index_scale)
+        )
+        AirQualityScale(selectedPollutant)
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

@@ -19,7 +19,6 @@ package org.breezyweather.ui.details.components
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -175,62 +174,42 @@ fun DetailsWind(
             }
         }
     }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "wind_header", contentType = "header") {
-            WindHeader(location, daily, activeItem, defaultValue)
-        }
-        item(key = "wind_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        WindHeader(location, daily, activeItem, defaultValue)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "wind_chart", contentType = "chart") {
-                WindChart(
-                    location = location,
-                    modelProducer = modelProducer,
-                    mappedValues = mappedValues,
-                    daily = daily,
-                    markerVisibilityListener = markerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(chartAnimTracker)
-                )
-            }
+            WindChart(
+                location = location,
+                modelProducer = modelProducer,
+                mappedValues = mappedValues,
+                daily = daily,
+                markerVisibilityListener = markerVisibilityListener,
+                animateIn = consumeChartAnimateIn(chartAnimTracker)
+            )
         } else {
-            item(key = "wind_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedValues.size)
-            }
+            UnavailableChart(mappedValues.size)
         }
-        item(key = "wind_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         // TODO: Daily summary
-        item(key = "wind_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.wind_speed_about))
-        }
-        item(key = "wind_about_card", contentType = "card_text") {
-            DetailsCardText(stringResource(R.string.wind_speed_about_description))
-        }
-        item(key = "wind_scale_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "wind_scale_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.wind_strength_scale))
-        }
-        item(key = "wind_scale", contentType = "scale") {
-            WindScale()
-        }
-        bottomDetailsInset()
+        DetailsSectionHeader(stringResource(R.string.wind_speed_about))
+        DetailsCardText(stringResource(R.string.wind_speed_about_description))
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.wind_strength_scale))
+        WindScale()
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

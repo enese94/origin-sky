@@ -24,7 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,9 +33,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -321,141 +320,117 @@ fun DetailsConditions(
                     .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
         }
     }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "temp_header", contentType = "header") {
-            TemperatureHeader(
-                location,
-                daily,
-                activeItem,
-                selectedChart != DetailScreen.TAG_FEELS_LIKE,
-                normals,
-                temperatureUnit
-            )
-        }
-        item(key = "temp_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        TemperatureHeader(
+            location,
+            daily,
+            activeItem,
+            selectedChart != DetailScreen.TAG_FEELS_LIKE,
+            normals,
+            temperatureUnit
+        )
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "temp_chart", contentType = "chart") {
-                TemperatureChart(
-                    location = location,
-                    modelProducer = tempModelProducer,
-                    mappedValues = mappedValues,
-                    showRealTemp = showRealTemp,
-                    normals = normals,
-                    daily = daily,
-                    temperatureUnit = temperatureUnit,
-                    markerVisibilityListener = markerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(tempChartAnimTracker)
-                )
-            }
-        } else {
-            item(key = "temp_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedValues.size)
-            }
-        }
-        item(key = "temp_switcher", contentType = "switcher") {
-            TemperatureSwitcher(setShowRealTemp, selectedChart != DetailScreen.TAG_FEELS_LIKE)
-        }
-        item(key = "temp_details_caption", contentType = "caption") {
-            Text(
-                text = stringResource(
-                    if (selectedChart != DetailScreen.TAG_FEELS_LIKE) {
-                        R.string.temperature_real_details
-                    } else {
-                        R.string.temperature_feels_like_details
-                    }
-                ),
-                style = MaterialTheme.typography.bodySmall
+            TemperatureChart(
+                location = location,
+                modelProducer = tempModelProducer,
+                mappedValues = mappedValues,
+                showRealTemp = showRealTemp,
+                normals = normals,
+                daily = daily,
+                temperatureUnit = temperatureUnit,
+                markerVisibilityListener = markerVisibilityListener,
+                animateIn = consumeChartAnimateIn(tempChartAnimTracker)
             )
+        } else {
+            UnavailableChart(mappedValues.size)
         }
+        TemperatureSwitcher(setShowRealTemp, selectedChart != DetailScreen.TAG_FEELS_LIKE)
+        Text(
+            text = stringResource(
+                if (selectedChart != DetailScreen.TAG_FEELS_LIKE) {
+                    R.string.temperature_real_details
+                } else {
+                    R.string.temperature_feels_like_details
+                }
+            ),
+            style = MaterialTheme.typography.bodySmall
+        )
         // TODO: Short explanation
         if (hasDailySummary) {
-            item(key = "summary_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
-            item(key = "summary_header", contentType = "section_header") {
-                DetailsSectionHeader(stringResource(R.string.daily_summary))
-            }
-            item(key = "summary_card", contentType = "card_text") {
-                DetailsCardText(dailySummaryText)
-            }
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+            DetailsSectionHeader(stringResource(R.string.daily_summary))
+            DetailsCardText(dailySummaryText)
         }
         // TODO: Make a better design for degree day
         if (daily.degreeDay?.isValid == true) {
-            item(key = "degree_day_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             if (heatingSupportingText != null) {
-                item(key = "degree_day_heating", contentType = "degree_day") {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                        tooltip = {
-                            PlainTooltip {
-                                Text(stringResource(R.string.temperature_degree_day_heating_explanation))
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                    tooltip = {
+                        PlainTooltip {
+                            Text(stringResource(R.string.temperature_degree_day_heating_explanation))
+                        }
+                    },
+                    state = tooltipState
+                ) {
+                    DetailsItem(
+                        headlineText = stringResource(R.string.temperature_degree_day_heating),
+                        supportingText = heatingSupportingText,
+                        icon = R.drawable.ic_mode_heat,
+                        modifier = Modifier
+                            .semantics(mergeDescendants = true) {}
+                            .clearAndSetSemantics {
+                                contentDescription = heatingContentDesc ?: ""
                             }
-                        },
-                        state = tooltipState
-                    ) {
-                        DetailsItem(
-                            headlineText = stringResource(R.string.temperature_degree_day_heating),
-                            supportingText = heatingSupportingText,
-                            icon = R.drawable.ic_mode_heat,
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {}
-                                .clearAndSetSemantics {
-                                    contentDescription = heatingContentDesc ?: ""
+                            .clickable {
+                                coroutineScope.launch {
+                                    tooltipState.show()
                                 }
-                                .clickable {
-                                    coroutineScope.launch {
-                                        tooltipState.show()
-                                    }
-                                },
-                            withHelp = true
-                        )
-                    }
+                            },
+                        withHelp = true
+                    )
                 }
             } else if (coolingSupportingText != null) {
-                item(key = "degree_day_cooling", contentType = "degree_day") {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                        tooltip = {
-                            PlainTooltip {
-                                Text(stringResource(R.string.temperature_degree_day_cooling_explanation))
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                    tooltip = {
+                        PlainTooltip {
+                            Text(stringResource(R.string.temperature_degree_day_cooling_explanation))
+                        }
+                    },
+                    state = tooltipState
+                ) {
+                    DetailsItem(
+                        headlineText = stringResource(R.string.temperature_degree_day_cooling),
+                        supportingText = coolingSupportingText,
+                        icon = R.drawable.ic_mode_cool,
+                        modifier = Modifier
+                            .semantics(mergeDescendants = true) {}
+                            .clearAndSetSemantics {
+                                contentDescription = coolingContentDesc ?: ""
                             }
-                        },
-                        state = tooltipState
-                    ) {
-                        DetailsItem(
-                            headlineText = stringResource(R.string.temperature_degree_day_cooling),
-                            supportingText = coolingSupportingText,
-                            icon = R.drawable.ic_mode_cool,
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {}
-                                .clearAndSetSemantics {
-                                    contentDescription = coolingContentDesc ?: ""
+                            .clickable {
+                                coroutineScope.launch {
+                                    tooltipState.show()
                                 }
-                                .clickable {
-                                    coroutineScope.launch {
-                                        tooltipState.show()
-                                    }
-                                },
-                            withHelp = true
-                        )
-                    }
+                            },
+                        withHelp = true
+                    )
                 }
             }
         }
@@ -463,51 +438,33 @@ fun DetailsConditions(
             daily.night?.precipitationProbability != null ||
             mappedProbabilityValues.isNotEmpty()
         ) {
-            item(key = "prec_prob_top_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
-            item(key = "prec_prob_divider", contentType = "divider") {
-                DetailsSectionDivider()
-            }
-            item(key = "prec_prob_title", contentType = "section_title") {
-                Text(
-                    text = stringResource(R.string.precipitation_probability),
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
-            item(key = "prec_prob_title_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
-            item(key = "prec_prob_header", contentType = "header") {
-                PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
-            }
-            item(key = "prec_prob_header_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-            }
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+            DetailsSectionDivider()
+            Text(
+                text = stringResource(R.string.precipitation_probability),
+                style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+            PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-                item(key = "prec_prob_chart", contentType = "chart") {
-                    PrecipitationProbabilityChart(
-                        location = location,
-                        modelProducer = probModelProducer,
-                        daily = daily,
-                        markerVisibilityListener = probabilityMarkerVisibilityListener,
-                        animateIn = consumeChartAnimateIn(probChartAnimTracker)
-                    )
-                }
+                PrecipitationProbabilityChart(
+                    location = location,
+                    modelProducer = probModelProducer,
+                    daily = daily,
+                    markerVisibilityListener = probabilityMarkerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(probChartAnimTracker)
+                )
             } else {
-                item(key = "prec_prob_chart_unavailable", contentType = "unavailable_chart") {
-                    UnavailableChart(mappedProbabilityValues.size)
-                }
+                UnavailableChart(mappedProbabilityValues.size)
             }
             // TODO: Short explanation
-            item(key = "prec_prob_details", contentType = "details") {
-                PrecipitationProbabilityDetails(
-                    daily.day?.precipitationProbability,
-                    daily.night?.precipitationProbability
-                )
-            }
+            PrecipitationProbabilityDetails(
+                daily.day?.precipitationProbability,
+                daily.night?.precipitationProbability
+            )
         }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

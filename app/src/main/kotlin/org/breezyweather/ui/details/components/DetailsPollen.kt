@@ -16,13 +16,13 @@
 
 package org.breezyweather.ui.details.components
 
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -50,51 +50,41 @@ fun DetailsPollen(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
-    val listState = rememberLazyListState()
-    LazyColumn(
-        state = listState,
+    val scrollState = rememberScrollState()
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
         if (pollen?.isIndexValid == true) {
             pollen.getPollenWithMaxIndex()?.let {
-                item(key = "pollen_primary_header", contentType = "section_header") {
-                    DetailsSectionHeader(
-                        stringResource(R.string.pollen_primary),
-                        stringResource(it.pollenName)
-                    )
-                }
-                item(key = "pollen_primary_spacer", contentType = "spacer") {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-                }
+                DetailsSectionHeader(
+                    stringResource(R.string.pollen_primary),
+                    stringResource(it.pollenName)
+                )
+                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
-            item(key = "pollen_details_header", contentType = "section_header") {
-                DetailsSectionHeader(stringResource(R.string.pollen_details))
-            }
-            item(key = "pollen_grid", contentType = "pollen_grid") {
-                Material3ExpressiveCardListItem(isFirst = true, isLast = true) {
-                    PollenGrid(
-                        pollen = pollen,
-                        pollenIndexSource = pollenIndexSource
-                    )
-                }
-            }
-        } else {
-            item(key = "pollen_no_data", contentType = "empty") {
-                Text(
-                    text = stringResource(R.string.chart_no_daily_data),
-                    fontStyle = FontStyle.Italic,
-                    modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin))
+            DetailsSectionHeader(stringResource(R.string.pollen_details))
+            Material3ExpressiveCardListItem(isFirst = true, isLast = true) {
+                PollenGrid(
+                    pollen = pollen,
+                    pollenIndexSource = pollenIndexSource
                 )
             }
+        } else {
+            Text(
+                text = stringResource(R.string.chart_no_daily_data),
+                fontStyle = FontStyle.Italic,
+                modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin))
+            )
         }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }

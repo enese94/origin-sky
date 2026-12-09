@@ -18,15 +18,14 @@ package org.breezyweather.ui.details.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -199,113 +198,79 @@ fun DetailsPrecipitation(
             }
         }
     }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "prec_header", contentType = "header") {
-            PrecipitationHeader(location, daily, activeQuantityItem)
-        }
-        item(key = "prec_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        PrecipitationHeader(location, daily, activeQuantityItem)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedQuantityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "prec_chart", contentType = "chart") {
-                PrecipitationChart(
-                    location = location,
-                    modelProducer = quantityModelProducer,
-                    mappedValues = mappedQuantityValues,
-                    daily = daily,
-                    markerVisibilityListener = quantityMarkerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(quantityChartAnimTracker)
-                )
-            }
+            PrecipitationChart(
+                location = location,
+                modelProducer = quantityModelProducer,
+                mappedValues = mappedQuantityValues,
+                daily = daily,
+                markerVisibilityListener = quantityMarkerVisibilityListener,
+                animateIn = consumeChartAnimateIn(quantityChartAnimTracker)
+            )
         } else {
-            item(key = "prec_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedQuantityValues.size)
-            }
+            UnavailableChart(mappedQuantityValues.size)
         }
-        item(key = "prec_details", contentType = "details") {
-            PrecipitationDetails(daily.day?.precipitation, daily.night?.precipitation)
-        }
+        PrecipitationDetails(daily.day?.precipitation, daily.night?.precipitation)
         if (daily.day?.precipitationProbability != null ||
             daily.night?.precipitationProbability != null ||
             mappedProbabilityValues.isNotEmpty()
         ) {
-            item(key = "prec_prob_divider", contentType = "divider") {
-                DetailsSectionDivider()
-            }
-            item(key = "prec_prob_title", contentType = "section_title") {
-                Text(
-                    text = stringResource(R.string.precipitation_probability),
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
-            item(key = "prec_prob_title_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
-            item(key = "prec_prob_header", contentType = "header") {
-                PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
-            }
-            item(key = "prec_prob_header_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-            }
+            DetailsSectionDivider()
+            Text(
+                text = stringResource(R.string.precipitation_probability),
+                style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+            PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-                item(key = "prec_prob_chart", contentType = "chart") {
-                    PrecipitationProbabilityChart(
-                        location = location,
-                        modelProducer = probModelProducer,
-                        daily = daily,
-                        markerVisibilityListener = probabilityMarkerVisibilityListener,
-                        animateIn = consumeChartAnimateIn(probChartAnimTracker)
-                    )
-                }
+                PrecipitationProbabilityChart(
+                    location = location,
+                    modelProducer = probModelProducer,
+                    daily = daily,
+                    markerVisibilityListener = probabilityMarkerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(probChartAnimTracker)
+                )
             } else {
-                item(key = "prec_prob_chart_unavailable", contentType = "unavailable_chart") {
-                    UnavailableChart(mappedProbabilityValues.size)
-                }
+                UnavailableChart(mappedProbabilityValues.size)
             }
             // TODO: Short explanation
-            item(key = "prec_prob_details", contentType = "details") {
-                PrecipitationProbabilityDetails(
-                    daily.day?.precipitationProbability,
-                    daily.night?.precipitationProbability
-                )
-            }
+            PrecipitationProbabilityDetails(
+                daily.day?.precipitationProbability,
+                daily.night?.precipitationProbability
+            )
         }
         if ((daily.day?.precipitationDuration?.total?.inWholeMinutes ?: 0) > 0 ||
             (daily.night?.precipitationDuration?.total?.inWholeMinutes ?: 0) > 0
         ) {
-            item(key = "prec_dur_divider", contentType = "divider") {
-                DetailsSectionDivider()
-            }
-            item(key = "prec_dur_title", contentType = "section_title") {
-                Text(
-                    text = stringResource(R.string.precipitation_duration),
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
-            item(key = "prec_dur_title_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
-            }
-            item(key = "prec_dur_summary", contentType = "details") {
-                PrecipitationDurationSummary(
-                    daily.day?.precipitationDuration,
-                    daily.night?.precipitationDuration
-                )
-            }
+            DetailsSectionDivider()
+            Text(
+                text = stringResource(R.string.precipitation_duration),
+                style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
+            PrecipitationDurationSummary(
+                daily.day?.precipitationDuration,
+                daily.night?.precipitationDuration
+            )
         }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

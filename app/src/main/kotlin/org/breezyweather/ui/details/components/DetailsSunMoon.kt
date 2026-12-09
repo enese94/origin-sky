@@ -18,14 +18,14 @@ package org.breezyweather.ui.details.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -143,78 +143,68 @@ fun DetailsSunMoon(
         }
     }
 
-    val listState = rememberLazyListState()
-    LazyColumn(
-        state = listState,
+    val scrollState = rememberScrollState()
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
         if (hasAstroChart) {
-            item(key = "ephemeris_chart", contentType = "chart") {
-                EphemerisChart(
-                    location = location,
-                    modelProducer = modelProducer,
-                    startingDate = startingDate,
-                    endingDate = endingDate,
-                    hasMoonSeries = hasMoonSeries,
-                    animateIn = consumeChartAnimateIn(chartAnimTracker)
-                )
-            }
-        }
-        item(key = "ephemeris_card", contentType = "ephemeris_card") {
-            if (today.sun?.isValid == true || today.moon?.isValid == true || today.moonPhase?.isValid == true) {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-                Material3ExpressiveCardListItem(
-                    elevation = defaultCardListItemElevation,
-                    isFirst = true,
-                    isLast = true
-                ) {
-                    if (today.sun?.isValid == true) {
-                        DailySun(location, today.sun!!)
-                    }
-                    if (today.twilight?.isValid == true) {
-                        DailyTwilight(location, today.twilight!!)
-                    }
-                    if (today.moon?.isValid == true) {
-                        DailyMoon(location, today.moon!!)
-                    }
-                    if (today.moonPhase?.isValid == true) {
-                        DailyMoonPhase(today.moonPhase!!)
-                    }
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.chart_no_daily_data),
-                    fontStyle = FontStyle.Italic,
-                    modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin))
-                )
-            }
-        }
-        item(key = "ephemeris_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "ephemeris_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.ephemeris_about))
-        }
-        item(key = "ephemeris_about_card", contentType = "card_text") {
-            DetailsCardText(
-                stringResource(R.string.ephemeris_about_rise) +
-                    " " +
-                    stringResource(R.string.ephemeris_about_set) +
-                    "\n\n" +
-                    stringResource(R.string.ephemeris_about_dawn) +
-                    " " +
-                    stringResource(R.string.ephemeris_about_dusk)
+            EphemerisChart(
+                location = location,
+                modelProducer = modelProducer,
+                startingDate = startingDate,
+                endingDate = endingDate,
+                hasMoonSeries = hasMoonSeries,
+                animateIn = consumeChartAnimateIn(chartAnimTracker)
             )
         }
-        bottomDetailsInset()
+        if (today.sun?.isValid == true || today.moon?.isValid == true || today.moonPhase?.isValid == true) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+            Material3ExpressiveCardListItem(
+                elevation = defaultCardListItemElevation,
+                isFirst = true,
+                isLast = true
+            ) {
+                if (today.sun?.isValid == true) {
+                    DailySun(location, today.sun!!)
+                }
+                if (today.twilight?.isValid == true) {
+                    DailyTwilight(location, today.twilight!!)
+                }
+                if (today.moon?.isValid == true) {
+                    DailyMoon(location, today.moon!!)
+                }
+                if (today.moonPhase?.isValid == true) {
+                    DailyMoonPhase(today.moonPhase!!)
+                }
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.chart_no_daily_data),
+                fontStyle = FontStyle.Italic,
+                modifier = Modifier.padding(dimensionResource(R.dimen.normal_margin))
+            )
+        }
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.ephemeris_about))
+        DetailsCardText(
+            stringResource(R.string.ephemeris_about_rise) +
+                " " +
+                stringResource(R.string.ephemeris_about_set) +
+                "\n\n" +
+                stringResource(R.string.ephemeris_about_dawn) +
+                " " +
+                stringResource(R.string.ephemeris_about_dusk)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

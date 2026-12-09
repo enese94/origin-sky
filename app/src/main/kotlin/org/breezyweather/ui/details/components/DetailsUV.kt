@@ -18,7 +18,6 @@ package org.breezyweather.ui.details.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,8 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -145,65 +144,45 @@ fun DetailsUV(
             }
         }
     }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "uv_header", contentType = "header") {
-            UVHeader(location, daily, activeItem, defaultValue)
-        }
-        item(key = "uv_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        UVHeader(location, daily, activeItem, defaultValue)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "uv_chart", contentType = "chart") {
-                UVChart(
-                    location = location,
-                    modelProducer = modelProducer,
-                    mappedValues = mappedValues,
-                    daily = daily,
-                    markerVisibilityListener = markerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(chartAnimTracker)
-                )
-            }
+            UVChart(
+                location = location,
+                modelProducer = modelProducer,
+                mappedValues = mappedValues,
+                daily = daily,
+                markerVisibilityListener = markerVisibilityListener,
+                animateIn = consumeChartAnimateIn(chartAnimTracker)
+            )
         } else {
-            item(key = "uv_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedValues.size)
-            }
+            UnavailableChart(mappedValues.size)
         }
         /*if (dayUV?.isValid == true) {
             // TODO: UV description of the maximum value
             // TODO: Sun protection recommended from XX:XX to YY:YY
         }*/
-        item(key = "uv_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "uv_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.uv_index_about))
-        }
-        item(key = "uv_about_card", contentType = "card_text") {
-            DetailsCardText(stringResource(R.string.uv_index_about_description))
-        }
-        item(key = "uv_scale_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "uv_scale_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.uv_index_scale))
-        }
-        item(key = "uv_scale", contentType = "scale") {
-            UVScale()
-        }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.uv_index_about))
+        DetailsCardText(stringResource(R.string.uv_index_about_description))
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.uv_index_scale))
+        UVScale()
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

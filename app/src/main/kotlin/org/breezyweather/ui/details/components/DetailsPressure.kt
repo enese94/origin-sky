@@ -18,13 +18,13 @@ package org.breezyweather.ui.details.components
 
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -143,56 +143,42 @@ fun DetailsPressure(
             }
         }
     }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
-    ) {
-        item(key = "pressure_header", contentType = "header") {
-            PressureHeader(location, daily, activeItem, defaultValue)
-        }
-        item(key = "pressure_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "pressure_chart", contentType = "chart") {
-                PressureChart(
-                    location = location,
-                    modelProducer = modelProducer,
-                    mappedValues = mappedValues,
-                    daily = daily,
-                    markerVisibilityListener = markerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(chartAnimTracker)
-                )
-            }
-        } else {
-            item(key = "pressure_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedValues.size)
-            }
-        }
-        item(key = "pressure_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        // TODO: Daily summary
-        item(key = "pressure_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.pressure_about))
-        }
-        item(key = "pressure_about_card", contentType = "card_text") {
-            DetailsCardText(
-                stringResource(R.string.pressure_about_description1),
-                stringResource(R.string.pressure_about_description2)
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
             )
+    ) {
+        PressureHeader(location, daily, activeItem, defaultValue)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            PressureChart(
+                location = location,
+                modelProducer = modelProducer,
+                mappedValues = mappedValues,
+                daily = daily,
+                markerVisibilityListener = markerVisibilityListener,
+                animateIn = consumeChartAnimateIn(chartAnimTracker)
+            )
+        } else {
+            UnavailableChart(mappedValues.size)
         }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        // TODO: Daily summary
+        DetailsSectionHeader(stringResource(R.string.pressure_about))
+        DetailsCardText(
+            stringResource(R.string.pressure_about_description1),
+            stringResource(R.string.pressure_about_description2)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

@@ -17,13 +17,13 @@
 package org.breezyweather.ui.details.components
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -192,102 +192,68 @@ fun DetailsHumidity(
         }
     }
 
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
-        contentPadding = PaddingValues(
-            start = dimensionResource(R.dimen.normal_margin),
-            top = dimensionResource(R.dimen.small_margin),
-            end = dimensionResource(R.dimen.normal_margin),
-            bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
-        )
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = scrollState)
+            .verticalScroll(scrollState)
+            .padding(
+                start = dimensionResource(R.dimen.normal_margin),
+                top = dimensionResource(R.dimen.small_margin),
+                end = dimensionResource(R.dimen.normal_margin),
+                bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
+            )
     ) {
-        item(key = "humidity_header", contentType = "header") {
-            HumidityHeader(location, daily, activeHumidityItem, defaultHumidityValue)
-        }
-        item(key = "humidity_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        HumidityHeader(location, daily, activeHumidityItem, defaultHumidityValue)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedHumidityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "humidity_chart", contentType = "chart") {
-                HumidityChart(
-                    location = location,
-                    modelProducer = humidityModelProducer,
-                    mappedValues = mappedHumidityValues,
-                    daily = daily,
-                    markerVisibilityListener = humidityMarkerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(humidityChartAnimTracker)
-                )
-            }
+            HumidityChart(
+                location = location,
+                modelProducer = humidityModelProducer,
+                mappedValues = mappedHumidityValues,
+                daily = daily,
+                markerVisibilityListener = humidityMarkerVisibilityListener,
+                animateIn = consumeChartAnimateIn(humidityChartAnimTracker)
+            )
         } else {
-            item(key = "humidity_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedHumidityValues.size)
-            }
+            UnavailableChart(mappedHumidityValues.size)
         }
         // TODO: Daily summary
-        item(key = "humidity_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "humidity_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.humidity_about))
-        }
-        item(key = "humidity_about_card", contentType = "card_text") {
-            DetailsCardText(stringResource(R.string.humidity_about_description))
-        }
-        item(key = "dew_point_divider", contentType = "divider") {
-            DetailsSectionDivider()
-        }
-        item(key = "dew_point_title", contentType = "section_title") {
-            Text(
-                text = stringResource(R.string.dew_point),
-                style = MaterialTheme.typography.headlineSmall
-            )
-        }
-        item(key = "dew_point_title_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "dew_point_header", contentType = "header") {
-            DewPointHeader(location, daily, activeDewPointItem, defaultDewPointValue, temperatureUnit)
-        }
-        item(key = "dew_point_header_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.humidity_about))
+        DetailsCardText(stringResource(R.string.humidity_about_description))
+        DetailsSectionDivider()
+        Text(
+            text = stringResource(R.string.dew_point),
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DewPointHeader(location, daily, activeDewPointItem, defaultDewPointValue, temperatureUnit)
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         if (mappedDewPointValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item(key = "dew_point_chart", contentType = "chart") {
-                DewPointChart(
-                    location = location,
-                    modelProducer = dewPointModelProducer,
-                    mappedValues = mappedDewPointValues,
-                    daily = daily,
-                    temperatureUnit = temperatureUnit,
-                    markerVisibilityListener = dewPointMarkerVisibilityListener,
-                    animateIn = consumeChartAnimateIn(dewPointChartAnimTracker)
-                )
-            }
-        } else {
-            item(key = "dew_point_chart_unavailable", contentType = "unavailable_chart") {
-                UnavailableChart(mappedDewPointValues.size)
-            }
-        }
-        item(key = "dew_point_about_spacer", contentType = "spacer") {
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
-        }
-        item(key = "dew_point_about_header", contentType = "section_header") {
-            DetailsSectionHeader(stringResource(R.string.dew_point_about))
-        }
-        item(key = "dew_point_about_card", contentType = "card_text") {
-            DetailsCardText(
-                stringResource(
-                    R.string.dew_point_about_description,
-                    hundredPercentFormatted
-                )
+            DewPointChart(
+                location = location,
+                modelProducer = dewPointModelProducer,
+                mappedValues = mappedDewPointValues,
+                daily = daily,
+                temperatureUnit = temperatureUnit,
+                markerVisibilityListener = dewPointMarkerVisibilityListener,
+                animateIn = consumeChartAnimateIn(dewPointChartAnimTracker)
             )
+        } else {
+            UnavailableChart(mappedDewPointValues.size)
         }
-        bottomDetailsInset()
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
+        DetailsSectionHeader(stringResource(R.string.dew_point_about))
+        DetailsCardText(
+            stringResource(
+                R.string.dew_point_about_description,
+                hundredPercentFormatted
+            )
+        )
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
