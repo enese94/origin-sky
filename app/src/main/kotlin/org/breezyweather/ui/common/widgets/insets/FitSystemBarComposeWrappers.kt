@@ -162,15 +162,18 @@ fun FitStatusBarTopAppBar(
         }
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
+        val titleStyle = remember(typography) {
+            typography.bodyCompact.copy(
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
         OriginGlassTopHeaderBar(
             title = {
                 Text(
                     text = title,
-                    style = typography.bodyCompact.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
+                    style = titleStyle,
                     color = colors.onGlassPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -215,15 +218,18 @@ fun BWCenterAlignedTopAppBar(
     if (isOriginAtmospheric) {
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
+        val titleStyle = remember(typography) {
+            typography.bodyCompact.copy(
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
         OriginGlassTopHeaderBar(
             title = {
                 Text(
                     text = title,
-                    style = typography.bodyCompact.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
+                    style = titleStyle,
                     color = colors.onGlassPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -272,7 +278,7 @@ private fun OriginCircularBackButton(
     val colors = OriginTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -284,8 +290,9 @@ private fun OriginCircularBackButton(
         modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .originGlassSurface(
                 shape = CircleShape,
@@ -413,6 +420,13 @@ private fun OriginGlassTopHeaderBar(
                 navigationIcon()
             }
 
+            val headerTitleStyle = remember(typography) {
+                typography.bodyCompact.copy(
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -426,11 +440,7 @@ private fun OriginGlassTopHeaderBar(
             ) {
                 CompositionLocalProvider(
                     LocalContentColor provides colors.onGlassPrimary,
-                    LocalTextStyle provides typography.bodyCompact.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    LocalTextStyle provides headerTitleStyle
                 ) {
                     title()
                 }

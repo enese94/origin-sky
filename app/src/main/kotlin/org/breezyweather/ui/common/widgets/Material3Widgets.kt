@@ -76,8 +76,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.breezyweather.R
 import org.breezyweather.domain.settings.SettingsManager
@@ -137,8 +135,6 @@ fun Material3Scaffold(
 ) {
     val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     val isDark = isSystemInDarkTheme()
-    val supportsBackdrop = isOriginAtmospheric && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val skyBackdrop = if (supportsBackdrop) rememberLayerBackdrop() else null
     val originColors = org.breezyweather.ui.theme.originos.OriginTheme.colors
     val backdrop = remember(isOriginAtmospheric, isDark, originColors) {
         if (isOriginAtmospheric) {
@@ -159,12 +155,13 @@ fun Material3Scaffold(
         contentColor
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        // Atmospheric backdrop recorded into skyBackdrop only when OriginOS atmospheric glass
-        // is active on API 31+, with cached radial light-pocket brushes.
+        // Static atmospheric gradient backdrop with cached radial light-pocket brushes.
+        // Intentionally omits layerBackdrop recording: secondary screens render a static
+        // smooth gradient, so skipping per-card RenderEffect Gaussian blur passes eliminates
+        // 10-15+ offscreen GPU blur passes per scroll frame with identical visual appearance.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (skyBackdrop != null) Modifier.layerBackdrop(skyBackdrop) else Modifier)
                 .drawWithCache {
                     val drawCelestial = isOriginAtmospheric || isDark
                     val topRightCenter = Offset(size.width * 0.85f, size.height * 0.14f)
@@ -220,8 +217,8 @@ fun Material3Scaffold(
 
         val headerCollapseState = remember { OriginHeaderCollapseState() }
         CompositionLocalProvider(
-            LocalOriginBackdrop provides skyBackdrop,
-            LocalOriginOverlayBackdrop provides skyBackdrop,
+            LocalOriginBackdrop provides null,
+            LocalOriginOverlayBackdrop provides null,
             LocalOriginHeaderCollapseState provides headerCollapseState
         ) {
             Scaffold(
@@ -318,6 +315,21 @@ fun getCardListItemMarginDp(context: Context) = context
     .resources
     .getDimension(R.dimen.small_margin)
 
+private val ExpressiveCardShapeSingle = RoundedCornerShape(24.dp)
+private val ExpressiveCardShapeFirst = RoundedCornerShape(
+    topStart = 24.dp,
+    topEnd = 24.dp,
+    bottomStart = 6.dp,
+    bottomEnd = 6.dp
+)
+private val ExpressiveCardShapeMiddle = RoundedCornerShape(6.dp)
+private val ExpressiveCardShapeLast = RoundedCornerShape(
+    topStart = 6.dp,
+    topEnd = 6.dp,
+    bottomStart = 24.dp,
+    bottomEnd = 24.dp
+)
+
 @Composable
 fun Material3ExpressiveCardListItem(
     modifier: Modifier = Modifier,
@@ -328,14 +340,12 @@ fun Material3ExpressiveCardListItem(
     isLast: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val outerCorner = 24.dp
-    val innerCorner = 6.dp
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) outerCorner else innerCorner,
-        topEnd = if (isFirst) outerCorner else innerCorner,
-        bottomStart = if (isLast) outerCorner else innerCorner,
-        bottomEnd = if (isLast) outerCorner else innerCorner
-    )
+    val shape = when {
+        isFirst && isLast -> ExpressiveCardShapeSingle
+        isFirst -> ExpressiveCardShapeFirst
+        isLast -> ExpressiveCardShapeLast
+        else -> ExpressiveCardShapeMiddle
+    }
 
     val isOriginAtmospheric = org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface.current
     if (isOriginAtmospheric) {

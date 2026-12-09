@@ -290,33 +290,44 @@ open class ManagementFragment : MainModuleFragment() {
                         }
                     }
                     val mainActivity = requireActivity() as MainActivity
-                    OriginManagementLocationList(
-                        locations = validLocationListState.value,
-                        selectedLocationId = currentLocationState.value?.location?.formattedId,
-                        onLocationClick = { loc ->
+                    val onLocationClick = remember(viewModel, mainActivity) {
+                        { loc: Location ->
                             viewModel.setLocation(loc.formattedId)
                             mainActivity.setManagementFragmentVisibility(false)
-                        },
-                        onSearchClick = {
-                            callback?.onSearchBarClicked()
-                        },
-                        onSwapLocations = { from, to ->
-                            viewModel.swapLocations(from, to)
-                        },
-                        onEditSourcesClick = { loc ->
-                            viewModel.openChooseWeatherSourcesDialog(loc)
-                        },
-                        onDeleteLocationClick = { loc ->
-                            mainActivity.deleteLocation(loc)
-                        },
-                        onAddCurrentLocationClick = {
-                            mainActivity.enableCurrentLocationAndRefresh(closeManagementDrawer = true)
-                        },
-                        onDebugLocationClick = if (BreezyWeather.instance.debugMode) {
+                        }
+                    }
+                    val onSearchClick = remember(callback) {
+                        { callback?.onSearchBarClicked() ?: Unit }
+                    }
+                    val onSwapLocations = remember(viewModel) {
+                        { from: Int, to: Int -> viewModel.swapLocations(from, to) }
+                    }
+                    val onEditSourcesClick = remember(viewModel) {
+                        { loc: Location -> viewModel.openChooseWeatherSourcesDialog(loc) }
+                    }
+                    val onDeleteLocationClick = remember(mainActivity) {
+                        { loc: Location -> mainActivity.deleteLocation(loc) }
+                    }
+                    val onAddCurrentLocationClick = remember(mainActivity) {
+                        { mainActivity.enableCurrentLocationAndRefresh(closeManagementDrawer = true) }
+                    }
+                    val onDebugLocationClick = remember(viewModel) {
+                        if (BreezyWeather.instance.debugMode) {
                             { viewModel.openChooseDebugLocationDialog() }
                         } else {
                             null
-                        },
+                        }
+                    }
+                    OriginManagementLocationList(
+                        locations = validLocationListState.value,
+                        selectedLocationId = currentLocationState.value?.location?.formattedId,
+                        onLocationClick = onLocationClick,
+                        onSearchClick = onSearchClick,
+                        onSwapLocations = onSwapLocations,
+                        onEditSourcesClick = onEditSourcesClick,
+                        onDeleteLocationClick = onDeleteLocationClick,
+                        onAddCurrentLocationClick = onAddCurrentLocationClick,
+                        onDebugLocationClick = onDebugLocationClick,
                         contentBottomPadding = paddings.calculateBottomPadding(),
                         modifier = Modifier.fillMaxSize()
                     )
@@ -485,7 +496,9 @@ open class ManagementFragment : MainModuleFragment() {
         modifier: Modifier = Modifier,
     ) {
         val context = LocalContext.current
-        val sourcesWithTestingLocations = sourceManager.getWeatherSources().filter { it.testingLocations.isNotEmpty() }
+        val sourcesWithTestingLocations = remember(sourceManager) {
+            sourceManager.getWeatherSources().filter { it.testingLocations.isNotEmpty() }
+        }
 
         AlertDialogNoPadding(
             modifier = modifier,

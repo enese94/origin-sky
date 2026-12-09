@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -145,7 +146,9 @@ class SearchActivity : BreezyActivity() {
         var text by rememberSaveable { mutableStateOf("") }
         var latestTextSearch by rememberSaveable { mutableStateOf("") }
         val locationSearchSourceState = viewModel.locationSearchSource.collectAsState()
-        val locationSearchSource = sourceManager.getLocationSearchSourceOrDefault(locationSearchSourceState.value)
+        val locationSearchSource = remember(sourceManager, locationSearchSourceState.value) {
+            sourceManager.getLocationSearchSourceOrDefault(locationSearchSourceState.value)
+        }
 
         val barBackingColor = if (isDark) Color(0xD40D1930) else Color(0xDCF1F6FC)
         val barHairlineColor = MaterialTheme.colorScheme.outlineVariant
@@ -236,10 +239,12 @@ class SearchActivity : BreezyActivity() {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     if (listResourceState.value.first.isNotEmpty()) {
+                        val listState = rememberLazyListState()
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .originBottomGestureEdgeFade(),
+                                .originBottomGestureEdgeFade(scrollableState = listState),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 top = 10.dp,
@@ -253,17 +258,20 @@ class SearchActivity : BreezyActivity() {
                                 key = { index, location -> "${location.formattedId}_$index" },
                                 contentType = { _, _ -> "search_location" }
                             ) { _, location ->
+                                val placeText = remember(location, context) { location.getPlace(context) }
+                                val adminText = remember(location) { location.administrationLevels() }
+                                val onResultClick = remember(location, locationSearchSource, viewModel) {
+                                    { viewModel.setSelectedLocation(location, locationSearchSource) }
+                                }
                                 Material3ExpressiveCardListItem(
                                     isFirst = true,
                                     isLast = true
                                 ) {
                                     ListItem(
                                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        headlineContent = { Text(location.getPlace(context)) },
-                                        supportingContent = { Text(location.administrationLevels()) },
-                                        modifier = Modifier.clickable {
-                                            viewModel.setSelectedLocation(location, locationSearchSource)
-                                        }
+                                        headlineContent = { Text(placeText) },
+                                        supportingContent = { Text(adminText) },
+                                        modifier = Modifier.clickable(onClick = onResultClick)
                                     )
                                 }
                             }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -186,10 +187,12 @@ internal fun AboutScreen(
         val aboutNoNewUpdates = stringResource(R.string.about_no_new_updates)
         val aboutUpdateCheckEol = stringResource(R.string.about_update_check_eol)
 
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxHeight()
-                .originBottomGestureEdgeFade(),
+                .originBottomGestureEdgeFade(scrollableState = listState),
             contentPadding = it.plus(
                 PaddingValues(horizontal = dimensionResource(R.dimen.normal_margin))
             )
@@ -522,9 +525,7 @@ private fun ContributorView(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = themeRipple(),
-                    onClick = {
-                        onClick()
-                    }
+                    onClick = onClick
                 )
                 .padding(dimensionResource(R.dimen.normal_margin))
         ) {

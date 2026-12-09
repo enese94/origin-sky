@@ -162,6 +162,18 @@ private fun OriginAlertSpaceScreen(
     ) {
         val colors = OriginTheme.colors
         val typography = OriginTheme.typography
+        val titleStyle = remember(typography) {
+            typography.cityTitle.copy(fontSize = 22.sp, lineHeight = 26.sp)
+        }
+        val headlineStyle = remember(typography) {
+            typography.cityTitle.copy(fontSize = 20.sp, lineHeight = 25.sp)
+        }
+        val descriptionStyle = remember(typography) {
+            typography.bodyCompact.copy(fontSize = 15.sp, lineHeight = 22.sp)
+        }
+        val instructionStyle = remember(typography) {
+            typography.bodyCompact.copy(lineHeight = 20.sp)
+        }
 
         val horizontalSafeInsets = WindowInsets.navigationBars
             .union(WindowInsets.displayCutout)
@@ -190,7 +202,7 @@ private fun OriginAlertSpaceScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.alerts),
-                        style = typography.cityTitle.copy(fontSize = 22.sp, lineHeight = 26.sp),
+                        style = titleStyle,
                         color = colors.onGlassPrimary
                     )
                 }
@@ -199,7 +211,10 @@ private fun OriginAlertSpaceScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .originBottomGestureEdgeFade(fadeHeight = navBottom),
+                        .originBottomGestureEdgeFade(
+                            fadeHeight = navBottom,
+                            scrollableState = listState
+                        ),
                     contentPadding = horizontalSafeInsets.asPaddingValues().plus(
                         PaddingValues(
                             start = 16.dp,
@@ -215,120 +230,140 @@ private fun OriginAlertSpaceScreen(
                         key = { index, alert -> "${alert.alertId}_$index" },
                         contentType = { _, _ -> "alert_card" }
                     ) { _, alert ->
-                        val alertColor = Color(alert.color)
-                        val severityLabel = when (alert.severity) {
-                            AlertSeverity.EXTREME -> stringResource(R.string.origin_alert_severity_extreme)
-                            AlertSeverity.SEVERE -> stringResource(R.string.origin_alert_severity_severe)
-                            AlertSeverity.MODERATE -> stringResource(R.string.origin_alert_severity_moderate)
-                            AlertSeverity.MINOR -> stringResource(R.string.origin_alert_severity_minor)
-                            else -> stringResource(R.string.alert)
-                        }
-                        val formattedDescription = remember(alert.description) {
-                            alert.description?.takeIf { it.isNotBlank() }?.let { raw ->
-                                AnnotatedString.fromHtml(raw.replace("\n", "<br />"))
-                            }
-                        }
-                        val formattedDates = remember(alert.startDate, alert.endDate, location, context) {
-                            location?.let { loc -> alert.getFormattedDates(loc, context) }.orEmpty()
-                        }
-
-                        OriginGlassCard(
-                            elevated = true,
-                            contentPadding = PaddingValues(20.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                OriginGlassPill(
-                                    text = severityLabel,
-                                    leadingVector = Icons.Outlined.WarningAmber,
-                                    accentColor = alertColor,
-                                    containerColor = alertColor.copy(alpha = 0.22f)
-                                )
-                                if (formattedDates.isNotEmpty()) {
-                                    Text(
-                                        text = formattedDates,
-                                        style = typography.captionTabular,
-                                        color = colors.onGlassSecondary,
-                                        modifier = Modifier.padding(start = 8.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            BreezySelectionContainer {
-                                Column {
-                                    Text(
-                                        text = alert.headline?.ifEmpty {
-                                            stringResource(R.string.alert)
-                                        } ?: stringResource(R.string.alert),
-                                        style = typography.cityTitle.copy(fontSize = 20.sp, lineHeight = 25.sp),
-                                        color = colors.onGlassPrimary
-                                    )
-
-                                    if (formattedDescription != null) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = formattedDescription,
-                                            style = typography.bodyCompact.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                                            color = colors.onGlassSecondary
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (!alert.instruction.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(AlertInstructionBoxShape)
-                                        .background(alertColor.copy(alpha = 0.14f))
-                                        .border(0.8.dp, alertColor.copy(alpha = 0.45f), AlertInstructionBoxShape)
-                                        .padding(14.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Shield,
-                                            contentDescription = null,
-                                            tint = alertColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.origin_alert_safety_instructions),
-                                            style = typography.cardHeader,
-                                            color = colors.onGlassPrimary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    BreezySelectionContainer {
-                                        Text(
-                                            text = alert.instruction!!,
-                                            style = typography.bodyCompact.copy(lineHeight = 20.sp),
-                                            color = colors.onGlassPrimary
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (!alert.source.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                HorizontalDivider(thickness = 0.6.dp, color = colors.glassDivider)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(R.string.alert_source, alert.source!!),
-                                    style = typography.captionTabular,
-                                    color = colors.onGlassMuted
-                                )
-                            }
-                        }
+                        OriginAlertCard(
+                            alert = alert,
+                            location = location,
+                            headlineStyle = headlineStyle,
+                            descriptionStyle = descriptionStyle,
+                            instructionStyle = instructionStyle
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OriginAlertCard(
+    alert: Alert,
+    location: Location?,
+    headlineStyle: androidx.compose.ui.text.TextStyle,
+    descriptionStyle: androidx.compose.ui.text.TextStyle,
+    instructionStyle: androidx.compose.ui.text.TextStyle,
+) {
+    val context = LocalContext.current
+    val colors = OriginTheme.colors
+    val typography = OriginTheme.typography
+    val alertColor = Color(alert.color)
+    val severityLabel = when (alert.severity) {
+        AlertSeverity.EXTREME -> stringResource(R.string.origin_alert_severity_extreme)
+        AlertSeverity.SEVERE -> stringResource(R.string.origin_alert_severity_severe)
+        AlertSeverity.MODERATE -> stringResource(R.string.origin_alert_severity_moderate)
+        AlertSeverity.MINOR -> stringResource(R.string.origin_alert_severity_minor)
+        else -> stringResource(R.string.alert)
+    }
+    val formattedDescription = remember(alert.description) {
+        alert.description?.takeIf { it.isNotBlank() }?.let { raw ->
+            AnnotatedString.fromHtml(raw.replace("\n", "<br />"))
+        }
+    }
+    val formattedDates = remember(alert.startDate, alert.endDate, location, context) {
+        location?.let { loc -> alert.getFormattedDates(loc, context) }.orEmpty()
+    }
+
+    OriginGlassCard(
+        elevated = true,
+        contentPadding = PaddingValues(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            OriginGlassPill(
+                text = severityLabel,
+                leadingVector = Icons.Outlined.WarningAmber,
+                accentColor = alertColor,
+                containerColor = alertColor.copy(alpha = 0.22f)
+            )
+            if (formattedDates.isNotEmpty()) {
+                Text(
+                    text = formattedDates,
+                    style = typography.captionTabular,
+                    color = colors.onGlassSecondary,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BreezySelectionContainer {
+            Column {
+                Text(
+                    text = alert.headline?.ifEmpty {
+                        stringResource(R.string.alert)
+                    } ?: stringResource(R.string.alert),
+                    style = headlineStyle,
+                    color = colors.onGlassPrimary
+                )
+
+                if (formattedDescription != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = formattedDescription,
+                        style = descriptionStyle,
+                        color = colors.onGlassSecondary
+                    )
+                }
+            }
+        }
+
+        if (!alert.instruction.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AlertInstructionBoxShape)
+                    .background(alertColor.copy(alpha = 0.14f))
+                    .border(0.8.dp, alertColor.copy(alpha = 0.45f), AlertInstructionBoxShape)
+                    .padding(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shield,
+                        contentDescription = null,
+                        tint = alertColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.origin_alert_safety_instructions),
+                        style = typography.cardHeader,
+                        color = colors.onGlassPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                BreezySelectionContainer {
+                    Text(
+                        text = alert.instruction!!,
+                        style = instructionStyle,
+                        color = colors.onGlassPrimary
+                    )
+                }
+            }
+        }
+
+        if (!alert.source.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(thickness = 0.6.dp, color = colors.glassDivider)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.alert_source, alert.source!!),
+                style = typography.captionTabular,
+                color = colors.onGlassMuted
+            )
         }
     }
 }

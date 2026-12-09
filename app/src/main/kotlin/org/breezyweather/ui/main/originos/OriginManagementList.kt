@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -118,6 +119,29 @@ private val ManagementGpsCardShape = RoundedCornerShape(22.dp)
 private val ManagementGpsIconShape = RoundedCornerShape(12.dp)
 private val ManagementCityCardShape = RoundedCornerShape(24.dp)
 
+private val ManagementGpsTitleStyle = OriginTypography.bodyCompact.copy(
+    fontSize = 15.5.sp,
+    fontWeight = FontWeight.SemiBold
+)
+private val CityCardTitleStyle = OriginTypography.cityTitle.copy(
+    fontSize = 21.sp,
+    lineHeight = 25.sp
+)
+private val CityCardTempStyle = OriginTypography.heroTemperature.copy(
+    fontSize = 44.sp,
+    lineHeight = 46.sp,
+    fontWeight = FontWeight.Light
+)
+private val CityCardAlertStyle = OriginTypography.captionTabular.copy(
+    fontWeight = FontWeight.SemiBold
+)
+private val CityCardWeatherTextStyle = OriginTypography.bodyCompact.copy(
+    fontSize = 13.sp
+)
+private val CityCardHighLowStyle = OriginTypography.captionTabular.copy(
+    fontWeight = FontWeight.Medium
+)
+
 @Composable
 fun OriginManagementLocationList(
     locations: List<Location>,
@@ -138,38 +162,23 @@ fun OriginManagementLocationList(
     val temperatureUnit = remember(settings, context) {
         settings.getTemperatureUnit(context)
     }
-    var elementsAnimationEnabled by remember(settings) {
-        mutableStateOf(settings.isElementsAnimationEnabled)
-    }
+    val locale = currentLocale()
+    val is12Hour = is12Hour()
+    val isDarkMode = context.isDarkMode
     var motionReduced by remember(context) {
         mutableStateOf(context.isMotionReduced)
     }
-    var powerSaveMode by remember(context) {
-        mutableStateOf(context.powerManager.isPowerSaveMode)
-    }
 
     DisposableEffect(context, lifecycleOwner) {
-        val observer = Observer<SettingsChangedMessage> {
-            val nextAnim = settings.isElementsAnimationEnabled
-            if (elementsAnimationEnabled != nextAnim) {
-                elementsAnimationEnabled = nextAnim
-            }
-        }
-        val bus = EventBus.instance.with(SettingsChangedMessage::class.java)
-        bus.observeForever(observer)
-
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val nextMotion = context.isMotionReduced
                 if (motionReduced != nextMotion) motionReduced = nextMotion
-                val nextPowerSave = context.powerManager.isPowerSaveMode
-                if (powerSaveMode != nextPowerSave) powerSaveMode = nextPowerSave
             }
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
         onDispose {
-            bus.removeObserver(observer)
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
         }
     }
@@ -248,10 +257,15 @@ fun OriginManagementLocationList(
 
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val effectiveBottomPadding = if (contentBottomPadding > 0.dp) contentBottomPadding else navBottom
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .originBottomGestureEdgeFade(fadeHeight = effectiveBottomPadding),
+                .originBottomGestureEdgeFade(
+                    fadeHeight = effectiveBottomPadding,
+                    scrollableState = listState
+                ),
             contentPadding = PaddingValues(bottom = effectiveBottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -287,10 +301,7 @@ fun OriginManagementLocationList(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.action_add_current_location),
-                                style = OriginTypography.bodyCompact.copy(
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                style = ManagementGpsTitleStyle
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -317,6 +328,9 @@ fun OriginManagementLocationList(
                     canDelete = locations.size > 1,
                     driftPhaseProvider = driftPhaseProvider,
                     temperatureUnit = temperatureUnit,
+                    locale = locale,
+                    is12Hour = is12Hour,
+                    isDarkMode = isDarkMode,
                     onLocationClick = onLocationClick,
                     onSwapLocations = onSwapLocations,
                     onEditSourcesClick = onEditSourcesClick,
@@ -339,6 +353,9 @@ private fun OriginLiveCityCard(
     canDelete: Boolean,
     driftPhaseProvider: () -> Float,
     temperatureUnit: org.breezyweather.unit.temperature.TemperatureUnit,
+    locale: java.util.Locale,
+    is12Hour: Boolean,
+    isDarkMode: Boolean,
     onLocationClick: (Location) -> Unit,
     onSwapLocations: (from: Int, to: Int) -> Unit,
     onEditSourcesClick: (Location) -> Unit,
@@ -346,14 +363,12 @@ private fun OriginLiveCityCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val locale = currentLocale()
-    val is12Hour = is12Hour()
     val weather = location.weather
-    val scheme = remember(weather?.current?.weatherCode, location.isDaylight, context.isDarkMode) {
+    val scheme = remember(weather?.current?.weatherCode, location.isDaylight, isDarkMode) {
         OriginColorTokens.fromWeather(
             weatherCode = weather?.current?.weatherCode,
             isDaylight = location.isDaylight,
-            isDarkMode = context.isDarkMode
+            isDarkMode = isDarkMode
         )
     }
 
@@ -479,10 +494,7 @@ private fun OriginLiveCityCard(
                         }
                         Text(
                             text = placeName,
-                            style = OriginTypography.cityTitle.copy(
-                                fontSize = 21.sp,
-                                lineHeight = 25.sp
-                            ),
+                            style = CityCardTitleStyle,
                             color = scheme.onGlassPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -503,11 +515,7 @@ private fun OriginLiveCityCard(
 
                 Text(
                     text = tempText,
-                    style = OriginTypography.heroTemperature.copy(
-                        fontSize = 44.sp,
-                        lineHeight = 46.sp,
-                        fontWeight = FontWeight.Light
-                    ),
+                    style = CityCardTempStyle,
                     color = scheme.onGlassPrimary
                 )
             }
@@ -530,7 +538,7 @@ private fun OriginLiveCityCard(
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = stringResource(R.string.origin_active_alerts_count, activeAlerts),
-                            style = OriginTypography.captionTabular.copy(fontWeight = FontWeight.SemiBold),
+                            style = CityCardAlertStyle,
                             color = Color(0xFFFEF08A),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -540,7 +548,7 @@ private fun OriginLiveCityCard(
                     Text(
                         text = weather?.current?.weatherText
                             ?: location.administrationLevels(),
-                        style = OriginTypography.bodyCompact.copy(fontSize = 13.sp),
+                        style = CityCardWeatherTextStyle,
                         color = scheme.onGlassSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -551,7 +559,7 @@ private fun OriginLiveCityCard(
                 if (high != null && low != null) {
                     Text(
                         text = stringResource(R.string.origin_high_low_format, high, low),
-                        style = OriginTypography.captionTabular.copy(fontWeight = FontWeight.Medium),
+                        style = CityCardHighLowStyle,
                         color = scheme.onGlassSecondary
                     )
                 }

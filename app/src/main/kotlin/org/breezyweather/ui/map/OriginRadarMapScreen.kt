@@ -16,6 +16,7 @@
 
 package org.breezyweather.ui.map
 
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -72,8 +73,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -96,6 +99,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -149,10 +154,33 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private data class RadarHeatSpot(
-    val center: Offset,
+    val latitude: Double,
+    val longitude: Double,
     val radius: Float,
     val brush: Brush,
 )
+
+private data class TileGridKey(
+    val minTx: Int,
+    val maxTx: Int,
+    val minTy: Int,
+    val maxTy: Int,
+    val zoom: Int,
+    val tileCount: Int,
+)
+
+@Stable
+private class RadarCameraState(
+    initialLat: Double = 38.7223,
+    initialLon: Double = -9.1393,
+    initialZoom: Int = 6,
+) {
+    var centerLat by mutableDoubleStateOf(initialLat)
+    var centerLon by mutableDoubleStateOf(initialLon)
+    var zoomLevel by mutableIntStateOf(initialZoom)
+    var viewportSize by mutableStateOf(IntSize(1080, 1920))
+    var pinchAccumulator: Float = 1f
+}
 
 private data class VisibleRadarTile(
     val tx: Int,
@@ -215,17 +243,13 @@ fun OriginRadarMapScreen(
     val temperatureUnit = remember(context) { SettingsManager.getInstance(context).getTemperatureUnit(context) }
 
     val selectedLoc = uiState.selectedLocation
-    var centerLat by remember { mutableDoubleStateOf(38.7223) }
-    var centerLon by remember { mutableDoubleStateOf(-9.1393) }
-    var zoomLevel by remember { mutableIntStateOf(6) }
-    var pinchAccumulator by remember { mutableFloatStateOf(1f) }
-    var viewportSize by remember { mutableStateOf(IntSize(1080, 1920)) }
+    val camera = remember { RadarCameraState() }
     var isPlaying by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedLoc?.formattedId) {
         if (selectedLoc != null) {
-            centerLat = selectedLoc.latitude
-            centerLon = selectedLoc.longitude
+            camera.centerLat = selectedLoc.latitude
+            camera.centerLon = selectedLoc.longitude
         }
     }
 
@@ -257,39 +281,42 @@ fun OriginRadarMapScreen(
 
     val activeFrame = uiState.radarFrames.getOrNull(uiState.activeFrameIndex)
 
-    // Determine visible tile indices around (centerLat, centerLon) at zoomLevel
-    val tileBounds = remember(centerLat, centerLon, zoomLevel, viewportSize, tileSizePx) {
-        val centerTileX = RadarTileRepository.lonToTileX(centerLon, zoomLevel)
-        val centerTileY = RadarTileRepository.latToTileY(centerLat, zoomLevel)
-        val halfTilesX = (viewportSize.width / 2f) / tileSizePx
-        val halfTilesY = (viewportSize.height / 2f) / tileSizePx
-        val minTx = floor(centerTileX - halfTilesX).toInt()
-        val maxTx = ceil(centerTileX + halfTilesX).toInt()
-        val maxGrid = (1 shl zoomLevel) - 1
-        val minTy = floor(centerTileY - halfTilesY).toInt().coerceIn(0, maxGrid)
-        val maxTy = ceil(centerTileY + halfTilesY).toInt().coerceIn(0, maxGrid)
-        TileGridSpec(
-            centerTileX = centerTileX,
-            centerTileY = centerTileY,
-            minTx = minTx,
-            maxTx = maxTx,
-            minTy = minTy,
-            maxTy = maxTy,
-            zoom = zoomLevel,
-            tileCount = 1 shl zoomLevel
-        )
+    // Track only the discrete tile-grid window in composition so continuous panning never
+    // recomposes OriginRadarMapScreen or cancels in-flight tile downloads on every pixel.
+    val tileGridKey by remember(camera, tileSizePx) {
+        derivedStateOf {
+            val z = camera.zoomLevel
+            val vp = camera.viewportSize
+            val centerTileX = RadarTileRepository.lonToTileX(camera.centerLon, z)
+            val centerTileY = RadarTileRepository.latToTileY(camera.centerLat, z)
+            val halfTilesX = (vp.width / 2f) / tileSizePx
+            val halfTilesY = (vp.height / 2f) / tileSizePx
+            val minTx = floor(centerTileX - halfTilesX).toInt()
+            val maxTx = ceil(centerTileX + halfTilesX).toInt()
+            val maxGrid = (1 shl z) - 1
+            val minTy = floor(centerTileY - halfTilesY).toInt().coerceIn(0, maxGrid)
+            val maxTy = ceil(centerTileY + halfTilesY).toInt().coerceIn(0, maxGrid)
+            TileGridKey(
+                minTx = minTx,
+                maxTx = maxTx,
+                minTy = minTy,
+                maxTy = maxTy,
+                zoom = z,
+                tileCount = 1 shl z
+            )
+        }
     }
 
-    val visibleTiles = remember(tileBounds, activeFrame?.path, uiState.selectedLayer) {
+    val visibleTiles = remember(tileGridKey, activeFrame?.path, uiState.selectedLayer) {
         val includeRadar = uiState.selectedLayer == WeatherMapLayer.PRECIPITATION && activeFrame != null
         val radarPath = activeFrame?.path
         buildList {
-            for (ty in tileBounds.minTy..tileBounds.maxTy) {
-                for (tx in tileBounds.minTx..tileBounds.maxTx) {
-                    val wrappedX = ((tx % tileBounds.tileCount) + tileBounds.tileCount) % tileBounds.tileCount
-                    val baseUrl = RadarTileRepository.baseMapTileUrl(tileBounds.zoom, wrappedX, ty, darkStyle = true)
+            for (ty in tileGridKey.minTy..tileGridKey.maxTy) {
+                for (tx in tileGridKey.minTx..tileGridKey.maxTx) {
+                    val wrappedX = ((tx % tileGridKey.tileCount) + tileGridKey.tileCount) % tileGridKey.tileCount
+                    val baseUrl = RadarTileRepository.baseMapTileUrl(tileGridKey.zoom, wrappedX, ty, darkStyle = true)
                     val radarUrl = if (includeRadar && radarPath != null) {
-                        RadarTileRepository.radarTileUrl(radarPath, tileBounds.zoom, wrappedX, ty)
+                        RadarTileRepository.radarTileUrl(radarPath, tileGridKey.zoom, wrappedX, ty)
                     } else {
                         null
                     }
@@ -355,30 +382,27 @@ fun OriginRadarMapScreen(
         val typography = OriginTheme.typography
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val radarBackdrop = rememberLayerBackdrop()
+        val supportsRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val radarBackdrop = if (supportsRenderEffect) rememberLayerBackdrop() else null
         val heatRadiusPx = with(density) { 110.dp.toPx() }
+        // Cache radial brushes at Offset.Zero per city so pan/zoom allocates zero Brush objects.
         val heatSpots = remember(
             uiState.locations,
             uiState.selectedLayer,
-            tileBounds,
-            viewportSize,
-            tileSizePx,
             heatRadiusPx,
             context
         ) {
-            val halfW = viewportSize.width / 2f
-            val halfH = viewportSize.height / 2f
             when (uiState.selectedLayer) {
                 WeatherMapLayer.TEMPERATURE -> uiState.locations.mapNotNull { loc ->
                     val tempC = loc.weather?.current?.temperature?.temperature?.inCelsius ?: return@mapNotNull null
-                    val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
                     val tint = temperatureHeatColor(tempC)
                     RadarHeatSpot(
-                        center = pt,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
                         radius = heatRadiusPx,
                         brush = Brush.radialGradient(
                             colors = listOf(tint.copy(alpha = 0.45f), Color.Transparent),
-                            center = pt,
+                            center = Offset.Zero,
                             radius = heatRadiusPx
                         )
                     )
@@ -386,13 +410,13 @@ fun OriginRadarMapScreen(
                 WeatherMapLayer.AIR_QUALITY -> uiState.locations.mapNotNull { loc ->
                     val aqi = loc.weather?.validAirQuality ?: return@mapNotNull null
                     val tint = Color(aqi.getColor(context))
-                    val pt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
                     RadarHeatSpot(
-                        center = pt,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
                         radius = heatRadiusPx,
                         brush = Brush.radialGradient(
                             colors = listOf(tint.copy(alpha = 0.48f), Color.Transparent),
-                            center = pt,
+                            center = Offset.Zero,
                             radius = heatRadiusPx
                         )
                     )
@@ -409,36 +433,36 @@ fun OriginRadarMapScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF0C1524))
-                .onSizeChanged { viewportSize = it }
-                .pointerInput(zoomLevel, tileSizePx) {
+                .onSizeChanged { camera.viewportSize = it }
+                .pointerInput(camera, tileSizePx) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        val currentTileX = RadarTileRepository.lonToTileX(centerLon, zoomLevel)
-                        val currentTileY = RadarTileRepository.latToTileY(centerLat, zoomLevel)
+                        val z = camera.zoomLevel
+                        val currentTileX = RadarTileRepository.lonToTileX(camera.centerLon, z)
+                        val currentTileY = RadarTileRepository.latToTileY(camera.centerLat, z)
                         val newTileX = currentTileX - (pan.x / tileSizePx)
                         val newTileY = (currentTileY - (pan.y / tileSizePx))
-                            .coerceIn(0.2, (1 shl zoomLevel) - 0.2)
-                        centerLon = ((RadarTileRepository.tileXToLon(newTileX, zoomLevel) + 540.0) % 360.0) - 180.0
-                        centerLat = RadarTileRepository.tileYToLat(newTileY, zoomLevel).coerceIn(-80.0, 80.0)
+                            .coerceIn(0.2, (1 shl z) - 0.2)
+                        camera.centerLon = ((RadarTileRepository.tileXToLon(newTileX, z) + 540.0) % 360.0) - 180.0
+                        camera.centerLat = RadarTileRepository.tileYToLat(newTileY, z).coerceIn(-80.0, 80.0)
 
-                        pinchAccumulator *= zoom
-                        if (pinchAccumulator >= 1.35f && zoomLevel < 10) {
-                            zoomLevel += 1
-                            pinchAccumulator = 1f
-                        } else if (pinchAccumulator <= 0.72f && zoomLevel > 3) {
-                            zoomLevel -= 1
-                            pinchAccumulator = 1f
+                        camera.pinchAccumulator *= zoom
+                        if (camera.pinchAccumulator >= 1.35f && z < 10) {
+                            camera.zoomLevel = z + 1
+                            camera.pinchAccumulator = 1f
+                        } else if (camera.pinchAccumulator <= 0.72f && z > 3) {
+                            camera.zoomLevel = z - 1
+                            camera.pinchAccumulator = 1f
                         }
                     }
                 }
         ) {
             // Map Canvas: Grid + Base Map Tiles + Active Weather Layer Overlay
-            val tileBoundsState = rememberUpdatedState(tileBounds)
             val visibleTilesState = rememberUpdatedState(visibleTiles)
             val heatSpotsState = rememberUpdatedState(heatSpots)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(radarBackdrop)
+                    .then(if (radarBackdrop != null) Modifier.layerBackdrop(radarBackdrop) else Modifier)
                     .drawWithCache {
                         val cachedTileSizePx = 256.dp.toPx()
                         val dstSize = IntSize(
@@ -463,7 +487,9 @@ fun OriginRadarMapScreen(
                         onDrawBehind {
                             val halfW = size.width / 2f
                             val halfH = size.height / 2f
-                            val bounds = tileBoundsState.value
+                            val z = camera.zoomLevel
+                            val centerTileX = RadarTileRepository.lonToTileX(camera.centerLon, z)
+                            val centerTileY = RadarTileRepository.latToTileY(camera.centerLat, z)
                             val tiles = visibleTilesState.value
                             val spots = heatSpotsState.value
 
@@ -476,8 +502,8 @@ fun OriginRadarMapScreen(
 
                             for (i in 0 until tiles.size) {
                                 val tile = tiles[i]
-                                val dstLeft = (halfW + (tile.tx - bounds.centerTileX) * cachedTileSizePx).roundToInt()
-                                val dstTop = (halfH + (tile.ty - bounds.centerTileY) * cachedTileSizePx).roundToInt()
+                                val dstLeft = (halfW + (tile.tx - centerTileX) * cachedTileSizePx).roundToInt()
+                                val dstTop = (halfH + (tile.ty - centerTileY) * cachedTileSizePx).roundToInt()
                                 val dstOffset = IntOffset(dstLeft, dstTop)
 
                                 loadedTiles[tile.baseUrl]?.let { bmp ->
@@ -502,14 +528,20 @@ fun OriginRadarMapScreen(
                                 }
                             }
 
-                            // Spatial overlays for Temperature and Air Quality (cached brushes, inside radarBackdrop)
+                            // Spatial overlays for Temperature and Air Quality (cached brushes, translated in draw pass)
                             for (i in 0 until spots.size) {
                                 val spot = spots[i]
-                                drawCircle(
-                                    brush = spot.brush,
-                                    radius = spot.radius,
-                                    center = spot.center
-                                )
+                                val tx = RadarTileRepository.lonToTileX(spot.longitude, z)
+                                val ty = RadarTileRepository.latToTileY(spot.latitude, z)
+                                val sx = (halfW + (tx - centerTileX) * cachedTileSizePx).toFloat()
+                                val sy = (halfH + (ty - centerTileY) * cachedTileSizePx).toFloat()
+                                translate(left = sx, top = sy) {
+                                    drawCircle(
+                                        brush = spot.brush,
+                                        radius = spot.radius,
+                                        center = Offset.Zero
+                                    )
+                                }
                             }
                         }
                     }
@@ -525,7 +557,8 @@ fun OriginRadarMapScreen(
                 )
             }
 
-            // City Pin Markers overlaid at projected coordinates
+            // City Pin Markers overlaid at projected coordinates (positioned in layout/layer phase
+            // so panning causes zero recompositions of markers or overlays)
             val pinLabels = remember(uiState.locations, uiState.selectedLayer, temperatureUnit, context) {
                 uiState.locations.associate { loc ->
                     val pinText = when (uiState.selectedLayer) {
@@ -545,48 +578,66 @@ fun OriginRadarMapScreen(
                     loc.formattedId to "${loc.getPlace(context)} $pinText"
                 }
             }
-            val halfW = viewportSize.width / 2f
-            val halfH = viewportSize.height / 2f
+            val pinTextStyle = remember(typography) {
+                typography.captionTabular.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             uiState.locations.forEach { loc ->
-                val screenPt = projectToScreen(loc.latitude, loc.longitude, tileBounds, halfW, halfH, tileSizePx)
-                if (screenPt.x in -80f..(viewportSize.width + 80f) &&
-                    screenPt.y in -80f..(viewportSize.height + 80f)
-                ) {
-                    val isFocused = loc.formattedId == selectedLoc?.formattedId
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (screenPt.x - 36).roundToInt(),
-                                    (screenPt.y - 24).roundToInt()
-                                )
-                            }
-                            .clip(CircleShape)
-                            .background(
-                                if (isFocused) colors.accentPrimary else Color(0xD90F172A)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isFocused) Color.White else colors.glassBorderSpecular,
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                viewModel.selectLocation(loc)
-                                centerLat = loc.latitude
-                                centerLon = loc.longitude
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = pinLabels[loc.formattedId] ?: loc.getPlace(context),
-                            style = typography.captionTabular.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = if (isFocused) Color(0xFF0F172A) else colors.onGlassPrimary,
-                            maxLines = 1
-                        )
+                val isFocused = loc.formattedId == selectedLoc?.formattedId
+                val onPinClick = remember(loc, viewModel, camera) {
+                    {
+                        viewModel.selectLocation(loc)
+                        camera.centerLat = loc.latitude
+                        camera.centerLon = loc.longitude
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val z = camera.zoomLevel
+                            val vp = camera.viewportSize
+                            val centerTileX = RadarTileRepository.lonToTileX(camera.centerLon, z)
+                            val centerTileY = RadarTileRepository.latToTileY(camera.centerLat, z)
+                            val tx = RadarTileRepository.lonToTileX(loc.longitude, z)
+                            val ty = RadarTileRepository.latToTileY(loc.latitude, z)
+                            val sx = (vp.width / 2f + (tx - centerTileX) * tileSizePx).toFloat()
+                            val sy = (vp.height / 2f + (ty - centerTileY) * tileSizePx).toFloat()
+                            IntOffset(
+                                (sx - 36f).roundToInt(),
+                                (sy - 24f).roundToInt()
+                            )
+                        }
+                        .graphicsLayer {
+                            val z = camera.zoomLevel
+                            val vp = camera.viewportSize
+                            val centerTileX = RadarTileRepository.lonToTileX(camera.centerLon, z)
+                            val centerTileY = RadarTileRepository.latToTileY(camera.centerLat, z)
+                            val tx = RadarTileRepository.lonToTileX(loc.longitude, z)
+                            val ty = RadarTileRepository.latToTileY(loc.latitude, z)
+                            val sx = (vp.width / 2f + (tx - centerTileX) * tileSizePx).toFloat()
+                            val sy = (vp.height / 2f + (ty - centerTileY) * tileSizePx).toFloat()
+                            alpha = if (sx in -80f..(vp.width + 80f) && sy in -80f..(vp.height + 80f)) 1f else 0f
+                        }
+                        .clip(CircleShape)
+                        .background(
+                            if (isFocused) colors.accentPrimary else Color(0xD90F172A)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isFocused) Color.White else colors.glassBorderSpecular,
+                            shape = CircleShape
+                        )
+                        .clickable(onClick = onPinClick)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = pinLabels[loc.formattedId] ?: loc.getPlace(context),
+                        style = pinTextStyle,
+                        color = if (isFocused) Color(0xFF0F172A) else colors.onGlassPrimary,
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -638,8 +689,8 @@ fun OriginRadarMapScreen(
                         IconButton(
                             onClick = {
                                 selectedLoc?.let {
-                                    centerLat = it.latitude
-                                    centerLon = it.longitude
+                                    camera.centerLat = it.latitude
+                                    camera.centerLon = it.longitude
                                 }
                             }
                         ) {
@@ -671,8 +722,8 @@ fun OriginRadarMapScreen(
                                 },
                                 onClick = {
                                     viewModel.selectLocation(loc)
-                                    centerLat = loc.latitude
-                                    centerLon = loc.longitude
+                                    camera.centerLat = loc.latitude
+                                    camera.centerLon = loc.longitude
                                 }
                             )
                         }
@@ -694,8 +745,8 @@ fun OriginRadarMapScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 IconButton(
-                    onClick = { if (zoomLevel < 10) zoomLevel += 1 },
-                    enabled = zoomLevel < 10
+                    onClick = { if (camera.zoomLevel < 10) camera.zoomLevel += 1 },
+                    enabled = camera.zoomLevel < 10
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Add,
@@ -704,8 +755,8 @@ fun OriginRadarMapScreen(
                     )
                 }
                 IconButton(
-                    onClick = { if (zoomLevel > 3) zoomLevel -= 1 },
-                    enabled = zoomLevel > 3
+                    onClick = { if (camera.zoomLevel > 3) camera.zoomLevel -= 1 },
+                    enabled = camera.zoomLevel > 3
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Remove,
@@ -1021,33 +1072,6 @@ private fun layerIcon(layer: WeatherMapLayer): ImageVector = when (layer) {
     WeatherMapLayer.TEMPERATURE -> Icons.Outlined.DeviceThermostat
     WeatherMapLayer.WIND -> Icons.Outlined.Air
     WeatherMapLayer.AIR_QUALITY -> Icons.Outlined.BlurOn
-}
-
-private data class TileGridSpec(
-    val centerTileX: Double,
-    val centerTileY: Double,
-    val minTx: Int,
-    val maxTx: Int,
-    val minTy: Int,
-    val maxTy: Int,
-    val zoom: Int,
-    val tileCount: Int,
-)
-
-private fun projectToScreen(
-    lat: Double,
-    lon: Double,
-    bounds: TileGridSpec,
-    halfW: Float,
-    halfH: Float,
-    tileSizePx: Float,
-): Offset {
-    val tx = RadarTileRepository.lonToTileX(lon, bounds.zoom)
-    val ty = RadarTileRepository.latToTileY(lat, bounds.zoom)
-    return Offset(
-        x = (halfW + (tx - bounds.centerTileX) * tileSizePx).toFloat(),
-        y = (halfH + (ty - bounds.centerTileY) * tileSizePx).toFloat()
-    )
 }
 
 private fun temperatureHeatColor(tempC: Double): Color =
