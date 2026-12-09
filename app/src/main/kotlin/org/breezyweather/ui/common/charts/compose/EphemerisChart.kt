@@ -16,6 +16,9 @@
 
 package org.breezyweather.ui.common.charts.compose
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,10 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.TextStyle
@@ -192,6 +198,19 @@ fun EphemerisChart(
         LineCartesianLayer.LineProvider.series(lines)
     }
 
+    val shouldReveal = animateIn && isElementsAnimationEnabled
+    val revealProgress = remember(modelProducer) { Animatable(if (shouldReveal) 0f else 1f) }
+    LaunchedEffect(modelProducer, shouldReveal) {
+        if (shouldReveal && revealProgress.value < 1f) {
+            revealProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+        } else if (!shouldReveal) {
+            revealProgress.snapTo(1f)
+        }
+    }
+
     val chartHost: @Composable (Modifier) -> Unit = { hostModifier ->
         CartesianChartHost(
             chart = rememberCartesianChart(
@@ -235,9 +254,17 @@ fun EphemerisChart(
                 markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
             ),
             modelProducer = modelProducer,
-            modifier = hostModifier.height(chartHeightDp),
+            modifier = hostModifier
+                .height(chartHeightDp)
+                .graphicsLayer {
+                    val p = revealProgress.value
+                    alpha = p
+                    scaleY = 0.94f + 0.06f * p
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                },
             scrollState = rememberVicoScrollState(scrollEnabled = false),
-            animateIn = animateIn && isElementsAnimationEnabled
+            animateIn = false,
+            animationSpec = null
         )
     }
 
