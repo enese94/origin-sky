@@ -55,8 +55,13 @@ fun LazyListScope.sectionFooterItem(
     }
 }
 
-fun LazyListScope.smallSeparatorItem() {
-    item {
+fun LazyListScope.smallSeparatorItem(
+    key: Any? = null,
+) {
+    item(
+        key = key,
+        contentType = "small_separator"
+    ) {
         SmallSeparatorItem()
     }
 }
@@ -68,8 +73,13 @@ fun SmallSeparatorItem(
     Spacer(modifier = modifier.height(dimensionResource(R.dimen.material3_card_settings_small_separator)))
 }
 
-fun LazyListScope.largeSeparatorItem() {
-    item {
+fun LazyListScope.largeSeparatorItem(
+    key: Any? = null,
+) {
+    item(
+        key = key,
+        contentType = "large_separator"
+    ) {
         LargeSeparatorItem()
     }
 }

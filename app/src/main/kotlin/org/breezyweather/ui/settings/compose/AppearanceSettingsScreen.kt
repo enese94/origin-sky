@@ -102,6 +102,7 @@ fun AppearanceSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_appearance)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -139,7 +140,7 @@ fun AppearanceSettingsScreen(
             }
             sectionFooterItem(R.string.settings_appearance_section_regional)
 
-            largeSeparatorItem()
+            largeSeparatorItem("sep_regional")
 
             sectionHeaderItem(R.string.settings_appearance_section_theme)
             preferenceGroupItem("group_theme") {
@@ -160,51 +161,53 @@ fun AppearanceSettingsScreen(
                     nameArray = styleNames,
                     card = false,
                     onValueChanged = { newValue ->
-                        SettingsManager.getInstance(context).originGlassStyle =
-                            OriginGlassStyle.getInstance(newValue)
+                        settings.originGlassStyle = OriginGlassStyle.getInstance(newValue)
                         updateWidgetIfNecessary(context)
                     }
                 )
                 OriginSettingsDivider()
 
                 val darkModeValues = stringArrayResource(R.array.dark_mode_values)
-                val darkModeNames = stringArrayResource(R.array.dark_modes).mapIndexed { index, string ->
-                    if (index == 0) {
-                        context.getString(
-                            R.string.parenthesis,
-                            context.getString(R.string.settings_follow_system),
-                            when (context.uiModeManager?.nightMode) {
-                                UiModeManager.MODE_NIGHT_NO -> context.getString(R.string.settings_color_light)
-                                UiModeManager.MODE_NIGHT_YES -> context.getString(R.string.settings_color_dark)
-                                UiModeManager.MODE_NIGHT_AUTO -> {
-                                    context.getString(R.string.settings_appearance_dark_mode_locations_day_night)
-                                }
-                                UiModeManager.MODE_NIGHT_CUSTOM -> context.getString(
-                                    R.string.settings_appearance_dark_mode_custom,
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                        context.uiModeManager!!.customNightModeStart.getFormattedTime(
-                                            context.currentLocale,
-                                            context.is12Hour
-                                        )
-                                    } else {
-                                        context.getString(R.string.null_data_text)
-                                    },
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                        context.uiModeManager!!.customNightModeEnd.getFormattedTime(
-                                            context.currentLocale,
-                                            context.is12Hour
-                                        )
-                                    } else {
-                                        context.getString(R.string.null_data_text)
+                val rawDarkModeNames = stringArrayResource(R.array.dark_modes)
+                val darkModeNames = remember(context, rawDarkModeNames) {
+                    rawDarkModeNames.mapIndexed { index, string ->
+                        if (index == 0) {
+                            context.getString(
+                                R.string.parenthesis,
+                                context.getString(R.string.settings_follow_system),
+                                when (context.uiModeManager?.nightMode) {
+                                    UiModeManager.MODE_NIGHT_NO -> context.getString(R.string.settings_color_light)
+                                    UiModeManager.MODE_NIGHT_YES -> context.getString(R.string.settings_color_dark)
+                                    UiModeManager.MODE_NIGHT_AUTO -> {
+                                        context.getString(R.string.settings_appearance_dark_mode_locations_day_night)
                                     }
-                                )
-                                else -> context.getString(R.string.settings_color_light)
-                            }
-                        )
-                    } else {
-                        string
-                    }
-                }.toTypedArray()
+                                    UiModeManager.MODE_NIGHT_CUSTOM -> context.getString(
+                                        R.string.settings_appearance_dark_mode_custom,
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            context.uiModeManager!!.customNightModeStart.getFormattedTime(
+                                                context.currentLocale,
+                                                context.is12Hour
+                                            )
+                                        } else {
+                                            context.getString(R.string.null_data_text)
+                                        },
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            context.uiModeManager!!.customNightModeEnd.getFormattedTime(
+                                                context.currentLocale,
+                                                context.is12Hour
+                                            )
+                                        } else {
+                                            context.getString(R.string.null_data_text)
+                                        }
+                                    )
+                                    else -> context.getString(R.string.settings_color_light)
+                                }
+                            )
+                        } else {
+                            string
+                        }
+                    }.toTypedArray()
+                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_appearance_dark_mode_title),
                     summary = { _, value ->
@@ -217,7 +220,7 @@ fun AppearanceSettingsScreen(
                     withState = false,
                     onValueChanged = {
                         val newDarkMode = DarkMode.getInstance(it)
-                        SettingsManager.getInstance(context).darkMode = newDarkMode
+                        settings.darkMode = newDarkMode
                         BreezyWeather.instance.updateDayNightMode(newDarkMode.value)
                     }
                 )
@@ -229,7 +232,7 @@ fun AppearanceSettingsScreen(
                     selectedKey = if (darkMode == DarkMode.LIGHT) {
                         DarkModeLocation.DAY_NIGHT.id
                     } else {
-                        DarkModeLocation.getInstance(SettingsManager.getInstance(context).dayNightModeForLocations).id
+                        DarkModeLocation.getInstance(settings.dayNightModeForLocations).id
                     },
                     valueArrayId = R.array.dark_mode_location_values,
                     nameArrayId = R.array.dark_modes_location,
@@ -237,7 +240,7 @@ fun AppearanceSettingsScreen(
                     enabled = darkMode != DarkMode.LIGHT,
                     onValueChanged = {
                         val newDarkModeLocation = DarkModeLocation.getInstance(it)
-                        SettingsManager.getInstance(context).dayNightModeForLocations = newDarkModeLocation.value
+                        settings.dayNightModeForLocations = newDarkModeLocation.value
                     }
                 )
                 OriginSettingsDivider()
@@ -245,16 +248,21 @@ fun AppearanceSettingsScreen(
                 val dialogIconPackOpenState = rememberSaveable { mutableStateOf(false) }
                 val dialogLinkOpenState = rememberSaveable { mutableStateOf(false) }
                 val iconProviderState = rememberSaveable {
-                    mutableStateOf(SettingsManager.getInstance(context).iconProvider)
+                    mutableStateOf(settings.iconProvider)
                 }
                 val listProviderState = remember {
                     mutableStateOf(listOf<ResourceProvider>())
                 }
                 val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
-                val activeProviderName = remember(iconProviderState.value) {
-                    ResourcesProviderFactory
-                        .getNewInstance(iconProviderState.value)
-                        .providerName
+                var activeProviderName by remember(iconProviderState.value) {
+                    mutableStateOf<String?>(null)
+                }
+                LaunchedEffect(iconProviderState.value) {
+                    activeProviderName = withContext(Dispatchers.IO) {
+                        ResourcesProviderFactory
+                            .getNewInstance(iconProviderState.value)
+                            .providerName
+                    }
                 }
 
                 PreferenceView(

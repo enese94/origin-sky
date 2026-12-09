@@ -37,11 +37,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.breezyweather.R
@@ -111,15 +113,15 @@ class WorkerInfoActivity : BreezyActivity() {
                 contentPadding = it
             ) {
                 sectionHeaderItem(R.string.settings_background_updates_worker_info_enqueued)
-                item { SectionText(enqueued) }
+                item(key = "worker_enqueued", contentType = "worker_section_text") { SectionText(enqueued) }
                 sectionFooterItem(R.string.settings_background_updates_worker_info_enqueued)
 
                 sectionHeaderItem(R.string.settings_background_updates_worker_info_finished)
-                item { SectionText(finished) }
+                item(key = "worker_finished", contentType = "worker_section_text") { SectionText(finished) }
                 sectionFooterItem(R.string.settings_background_updates_worker_info_finished)
 
                 sectionHeaderItem(R.string.settings_background_updates_worker_info_running)
-                item { SectionText(running) }
+                item(key = "worker_running", contentType = "worker_section_text") { SectionText(running) }
                 sectionFooterItem(R.string.settings_background_updates_worker_info_running)
 
                 bottomInsetItem(
@@ -152,24 +154,26 @@ class WorkerInfoActivity : BreezyActivity() {
 @HiltViewModel
 class WorkerInfoViewModel @Inject constructor(application: Application) : BreezyViewModel(application) {
     private val workManager = application.workManager
-    private val ioCoroutineScope = MainScope()
 
     val finished = workManager
         .getWorkInfosFlow(
             WorkQuery.fromStates(WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED, WorkInfo.State.CANCELLED)
         )
         .map(::constructString)
-        .stateIn(ioCoroutineScope, SharingStarted.WhileSubscribed(), "")
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val running = workManager
         .getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.RUNNING))
         .map(::constructString)
-        .stateIn(ioCoroutineScope, SharingStarted.WhileSubscribed(), "")
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val enqueued = workManager
         .getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
         .map(::constructString)
-        .stateIn(ioCoroutineScope, SharingStarted.WhileSubscribed(), "")
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     private fun constructString(list: List<WorkInfo>) = buildString {
         if (list.isEmpty()) {

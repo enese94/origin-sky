@@ -160,47 +160,48 @@ class SettingsActivity : BreezyActivity() {
         }
 
         EventBus.instance.with(SettingsChangedMessage::class.java).observeAutoRemove(this) {
-            val darkMode = SettingsManager.getInstance(this).darkMode
+            val settings = SettingsManager.getInstance(this)
+            val darkMode = settings.darkMode
             if (darkModeState.value != darkMode) {
                 darkModeState.value = darkMode
             }
 
-            val dayNightModeForLocations = SettingsManager.getInstance(this).dayNightModeForLocations
+            val dayNightModeForLocations = settings.dayNightModeForLocations
             if (dayNightModeForLocationsState.value != dayNightModeForLocations) {
                 dayNightModeForLocationsState.value = dayNightModeForLocations
             }
 
-            val originGlassStyle = SettingsManager.getInstance(this).originGlassStyle
+            val originGlassStyle = settings.originGlassStyle
             if (originGlassStyleState.value != originGlassStyle) {
                 originGlassStyleState.value = originGlassStyle
             }
 
-            val updateInterval = SettingsManager.getInstance(this).updateInterval
+            val updateInterval = settings.updateInterval
             if (updateIntervalState.value != updateInterval) {
                 updateIntervalState.value = updateInterval
             }
 
-            val locationUpdateInterval = SettingsManager.getInstance(this).locationUpdateInterval
+            val locationUpdateInterval = settings.locationUpdateInterval
             if (locationUpdateIntervalState.value != locationUpdateInterval) {
                 locationUpdateIntervalState.value = locationUpdateInterval
             }
 
-            val cardDisplayList = SettingsManager.getInstance(this).cardDisplayList
+            val cardDisplayList = settings.cardDisplayList
             if (cardDisplayState.value != cardDisplayList) {
                 cardDisplayState.value = cardDisplayList
             }
 
-            val notificationEnabled = SettingsManager.getInstance(this).isWidgetNotificationEnabled
+            val notificationEnabled = settings.isWidgetNotificationEnabled
             if (notificationEnabledState.value != notificationEnabled) {
                 notificationEnabledState.value = notificationEnabled
             }
 
-            val todayForecastEnabled = SettingsManager.getInstance(this).isTodayForecastEnabled
+            val todayForecastEnabled = settings.isTodayForecastEnabled
             if (todayForecastEnabledState.value != todayForecastEnabled) {
                 todayForecastEnabledState.value = todayForecastEnabled
             }
 
-            val tomorrowForecastEnabled = SettingsManager.getInstance(this).isTomorrowForecastEnabled
+            val tomorrowForecastEnabled = settings.isTomorrowForecastEnabled
             if (tomorrowForecastEnabledState.value != tomorrowForecastEnabled) {
                 tomorrowForecastEnabledState.value = tomorrowForecastEnabled
             }
@@ -228,9 +229,36 @@ class SettingsActivity : BreezyActivity() {
     private fun ContentView() {
         val scope = rememberCoroutineScope()
         val navController = rememberNavController()
-        val onBack = { onBackPressedDispatcher.onBackPressed() }
-        val startDestination = intent.getStringExtra(KEY_SETTINGS_ACTIVITY_START_DESTINATION)
-            ?: SettingsScreenRouter.Root.route
+        val onBack = remember { { onBackPressedDispatcher.onBackPressed() } }
+        val onNavigateTo = remember(navController) { { route: String -> navController.navigate(route) } }
+        val updateWidgetIfNecessary: (Context) -> Unit = remember(scope, refreshHelper) {
+            { context ->
+                scope.launch {
+                    refreshHelper.updateWidgetIfNecessary(context)
+                }
+            }
+        }
+        val updateNotificationIfNecessary: (Context) -> Unit = remember(scope, refreshHelper) {
+            { context ->
+                scope.launch {
+                    refreshHelper.updateNotificationIfNecessary(context)
+                }
+            }
+        }
+        val broadcastDataIfNecessary: (Context, String) -> Unit = remember(scope, refreshHelper) {
+            { context, sourceId ->
+                scope.launch {
+                    refreshHelper.broadcastDataIfNecessary(context, sourceId)
+                }
+            }
+        }
+        val postNotificationPermissionEnsurer: (() -> Unit) -> Unit = remember {
+            { callback -> postNotificationPermission(callback) }
+        }
+        val startDestination = remember(intent) {
+            intent.getStringExtra(KEY_SETTINGS_ACTIVITY_START_DESTINATION)
+                ?: SettingsScreenRouter.Root.route
+        }
 
         val notificationPermissionState = rememberMultiplePermissionsState(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -265,118 +293,100 @@ class SettingsActivity : BreezyActivity() {
         ) {
             composable(SettingsScreenRouter.Root.route) {
                 RootSettingsView(
-                    onNavigateTo = { navController.navigate(it) },
-                    onNavigateBack = { onBack() }
+                    onNavigateTo = onNavigateTo,
+                    onNavigateBack = onBack
                 )
             }
             composable(SettingsScreenRouter.BackgroundUpdates.route) {
                 BackgroundSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
-                    updateInterval = remember { updateIntervalState }.value,
-                    locationUpdateInterval = remember { locationUpdateIntervalState }.value
+                    onNavigateBack = onBack,
+                    updateInterval = updateIntervalState.value,
+                    locationUpdateInterval = locationUpdateIntervalState.value
                 )
             }
             composable(SettingsScreenRouter.Appearance.route) {
                 AppearanceSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateTo = { navController.navigate(it) },
-                    onNavigateBack = { onBack() },
-                    darkMode = remember { darkModeState }.value,
-                    originGlassStyle = remember { originGlassStyleState }.value,
-                    updateWidgetIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateWidgetIfNecessary(context)
-                        }
-                    }
+                    onNavigateTo = onNavigateTo,
+                    onNavigateBack = onBack,
+                    darkMode = darkModeState.value,
+                    originGlassStyle = originGlassStyleState.value,
+                    updateWidgetIfNecessary = updateWidgetIfNecessary
                 )
             }
             composable(SettingsScreenRouter.Unit.route) {
                 UnitSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
-                    updateWidgetIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateWidgetIfNecessary(context)
-                        }
-                    },
-                    updateNotificationIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateNotificationIfNecessary(context)
-                        }
-                    }
+                    onNavigateBack = onBack,
+                    updateWidgetIfNecessary = updateWidgetIfNecessary,
+                    updateNotificationIfNecessary = updateNotificationIfNecessary
                 )
             }
             composable(SettingsScreenRouter.MainScreen.route) {
+                val cardDisplays = remember(cardDisplayState.value) {
+                    cardDisplayState.value.toImmutableList()
+                }
                 MainScreenSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
-                    cardDisplayList = remember { cardDisplayState }.value.toImmutableList(),
-                    updateWidgetIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateWidgetIfNecessary(context)
-                        }
-                    }
+                    onNavigateBack = onBack,
+                    cardDisplayList = cardDisplays,
+                    updateWidgetIfNecessary = updateWidgetIfNecessary
                 )
             }
             composable(SettingsScreenRouter.Notifications.route) {
                 NotificationsSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
+                    onNavigateBack = onBack,
                     hasNotificationPermission = hasNotificationPermission,
-                    postNotificationPermissionEnsurer = { postNotificationPermission(it) },
-                    todayForecastEnabled = remember { todayForecastEnabledState }.value,
-                    tomorrowForecastEnabled = remember { tomorrowForecastEnabledState }.value
+                    postNotificationPermissionEnsurer = postNotificationPermissionEnsurer,
+                    todayForecastEnabled = todayForecastEnabledState.value,
+                    tomorrowForecastEnabled = tomorrowForecastEnabledState.value
                 )
             }
             composable(SettingsScreenRouter.Widgets.route) {
+                val broadcastSources = remember(sourceManager) { sourceManager.getBroadcastSources() }
                 ModulesSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
+                    onNavigateBack = onBack,
                     hasNotificationPermission = hasNotificationPermission,
-                    notificationEnabled = remember { notificationEnabledState }.value,
-                    postNotificationPermissionEnsurer = { postNotificationPermission(it) },
-                    updateWidgetIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateWidgetIfNecessary(context)
-                        }
-                    },
-                    updateNotificationIfNecessary = { context: Context ->
-                        scope.launch {
-                            refreshHelper.updateNotificationIfNecessary(context)
-                        }
-                    },
-                    broadcastDataIfNecessary = { context: Context, sourceId: String ->
-                        scope.launch {
-                            refreshHelper.broadcastDataIfNecessary(context, sourceId)
-                        }
-                    },
-                    broadcastSources = sourceManager.getBroadcastSources()
+                    notificationEnabled = notificationEnabledState.value,
+                    postNotificationPermissionEnsurer = postNotificationPermissionEnsurer,
+                    updateWidgetIfNecessary = updateWidgetIfNecessary,
+                    updateNotificationIfNecessary = updateNotificationIfNecessary,
+                    broadcastDataIfNecessary = broadcastDataIfNecessary,
+                    broadcastSources = broadcastSources
                 )
             }
             composable(SettingsScreenRouter.Location.route) {
+                val locationSources = remember(sourceManager) { sourceManager.getLocationSources() }
                 LocationSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
-                    locationSources = sourceManager.getLocationSources(),
-                    locationUpdateInterval = remember { locationUpdateIntervalState }.value
+                    onNavigateBack = onBack,
+                    locationSources = locationSources,
+                    locationUpdateInterval = locationUpdateIntervalState.value
                 )
             }
             composable(SettingsScreenRouter.WeatherProviders.route) {
+                val worldwideSources = remember(sourceManager) {
+                    sourceManager.getSupportedFeatureSources(SourceFeature.FORECAST, Location())
+                }
+                val configurableSources = remember(sourceManager) {
+                    sourceManager.getConfigurableSources()
+                }
                 WeatherSourcesSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
-                    worldwideSources = sourceManager
-                        .getSupportedFeatureSources(SourceFeature.FORECAST, Location()),
-                    configurableSources = sourceManager.getConfigurableSources()
+                    onNavigateBack = onBack,
+                    worldwideSources = worldwideSources,
+                    configurableSources = configurableSources
                 )
             }
             composable(SettingsScreenRouter.Debug.route) {
                 DebugSettingsScreen(
                     context = this@SettingsActivity,
-                    onNavigateBack = { onBack() },
+                    onNavigateBack = onBack,
                     hasNotificationPermission = hasNotificationPermission,
-                    postNotificationPermissionEnsurer = { postNotificationPermission(it) }
+                    postNotificationPermissionEnsurer = postNotificationPermissionEnsurer
                 )
             }
         }

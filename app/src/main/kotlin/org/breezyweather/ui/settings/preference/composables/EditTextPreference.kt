@@ -107,8 +107,12 @@ fun EditTextPreferenceView(
 ) {
     val contentState = remember(content) { mutableStateOf(content) }
     val dialogOpenState = remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
-    val currentSummary = summary(LocalContext.current, contentState.value)
+    val currentSummary = remember(context, contentState.value, summary) {
+        summary(context, contentState.value)
+    }
+    val openDialog = remember { { dialogOpenState.value = true } }
 
     if (isOriginAtmospheric) {
         OriginSettingsRow(
@@ -117,7 +121,7 @@ fun EditTextPreferenceView(
             summary = currentSummary,
             enabled = enabled,
             showChevron = true,
-            onClick = { dialogOpenState.value = true }
+            onClick = openDialog
         )
     } else {
         Column(
@@ -127,7 +131,7 @@ fun EditTextPreferenceView(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = themeRipple(),
-                    onClick = { dialogOpenState.value = true },
+                    onClick = openDialog,
                     enabled = enabled
                 )
                 .padding(dimensionResource(R.dimen.normal_margin)),
@@ -153,14 +157,18 @@ fun EditTextPreferenceView(
 
     if (dialogOpenState.value) {
         val inputState = remember { mutableStateOf(contentState.value) }
-        val dialogSpec = if (isOriginAtmospheric) {
-            OriginGlassSpecs.resolve(
-                style = OriginTheme.glassStyle,
-                colors = OriginTheme.colors,
-                role = OriginGlassSurfaceRole.DIALOG
-            )
-        } else {
-            null
+        val glassStyle = if (isOriginAtmospheric) OriginTheme.glassStyle else null
+        val originColors = if (isOriginAtmospheric) OriginTheme.colors else null
+        val dialogSpec = remember(isOriginAtmospheric, glassStyle, originColors) {
+            if (isOriginAtmospheric && glassStyle != null && originColors != null) {
+                OriginGlassSpecs.resolve(
+                    style = glassStyle,
+                    colors = originColors,
+                    role = OriginGlassSurfaceRole.DIALOG
+                )
+            } else {
+                null
+            }
         }
         val actionColor = if (isOriginAtmospheric) OriginTheme.colors.accentPrimary else MaterialTheme.colorScheme.primary
 

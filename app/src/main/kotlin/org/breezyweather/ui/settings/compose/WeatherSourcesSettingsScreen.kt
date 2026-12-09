@@ -77,6 +77,41 @@ fun WeatherSourcesSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_weather_sources)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val automaticLabel = stringResource(R.string.settings_automatic)
+    val worldwideSourcesAssociated = remember(worldwideSources) {
+        worldwideSources.associate { it.id to it.name }
+    }
+    val sourceList = remember(context, worldwideSources, automaticLabel) {
+        buildList {
+            add(Triple("auto", automaticLabel, true))
+            addAll(
+                worldwideSources.map {
+                    Triple(
+                        it.id,
+                        it.getName(context),
+                        it !is RemovedSource &&
+                            (it !is ConfigurableSource || it.isConfigured) &&
+                            (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
+                    )
+                }
+            )
+        }.toImmutableList()
+    }
+    val configurableSourcesWithPrefs = remember(context, configurableSources) {
+        val collator = Collator.getInstance(context.currentLocale)
+        configurableSources
+            .asSequence()
+            .filter { it !is LocationSource }
+            .mapNotNull { source ->
+                val prefs = source.getPreferences(context)
+                if (prefs.isNotEmpty()) source to prefs else null
+            }
+            .sortedWith { (ws1, _), (ws2, _) ->
+                collator.compare(ws1.name, ws2.name)
+            }
+            .toList()
+    }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -143,13 +178,12 @@ fun WeatherSourcesSettingsScreen(
                         )
                     }
                 }
-                largeSeparatorItem()
+                largeSeparatorItem("sep_freenet")
             }
 
             sectionHeaderItem(R.string.settings_weather_sources_section_general)
             preferenceGroupItem("group_default_source") {
-                val worldwideSourcesAssociated = worldwideSources.associate { it.id to it.name }
-                val defaultWeatherSource = SettingsManager.getInstance(context).defaultForecastSource
+                val defaultWeatherSource = settings.defaultForecastSource
                 SourceView(
                     title = stringResource(R.string.settings_weather_sources_default_source),
                     selectedKey = if (worldwideSourcesAssociated.contains(defaultWeatherSource)) {
@@ -157,78 +191,63 @@ fun WeatherSourcesSettingsScreen(
                     } else {
                         "auto"
                     },
-                    sourceList = buildList {
-                        add(Triple("auto", stringResource(R.string.settings_automatic), true))
-                        addAll(
-                            worldwideSources.map {
-                                Triple(
-                                    it.id,
-                                    it.getName(context),
-                                    it !is RemovedSource &&
-                                        (it !is ConfigurableSource || it.isConfigured) &&
-                                        (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
-                                )
-                            }
-                        )
-                    }.toImmutableList(),
+                    sourceList = sourceList,
                     card = false
                 ) { defaultSource ->
-                    SettingsManager.getInstance(context).defaultForecastSource = defaultSource
+                    settings.defaultForecastSource = defaultSource
                 }
             }
             sectionFooterItem(R.string.settings_weather_sources_section_general)
 
-            configurableSources
-                .filter {
-                    it !is LocationSource && it.getPreferences(context).isNotEmpty()
+            configurableSourcesWithPrefs.forEach { (preferenceSource, prefs) ->
+                largeSeparatorItem("sep_${preferenceSource.id}")
+                item(
+                    key = "header_${preferenceSource.id}",
+                    contentType = "source_section_header"
+                ) {
+                    SectionHeader(title = preferenceSource.name)
                 }
-                .sortedWith { ws1, ws2 ->
-                    Collator.getInstance(context.currentLocale).compare(ws1.name, ws2.name)
-                }
-                .forEach { preferenceSource ->
-                    val prefs = preferenceSource.getPreferences(context)
-                    largeSeparatorItem()
-                    item(key = "header_${preferenceSource.id}") {
-                        SectionHeader(title = preferenceSource.name)
-                    }
-                    preferenceGroupItem("group_${preferenceSource.id}") {
-                        prefs.forEachIndexed { index, preference ->
-                            if (index > 0) {
-                                OriginSettingsDivider()
+                preferenceGroupItem("group_${preferenceSource.id}") {
+                    prefs.forEachIndexed { index, preference ->
+                        if (index > 0) {
+                            OriginSettingsDivider()
+                        }
+                        when (preference) {
+                            is ListPreference -> {
+                                ListPreferenceView(
+                                    titleId = preference.titleId,
+                                    selectedKey = preference.selectedKey,
+                                    valueArrayId = preference.valueArrayId,
+                                    nameArrayId = preference.nameArrayId,
+                                    card = false,
+                                    onValueChanged = preference.onValueChanged
+                                )
                             }
-                            when (preference) {
-                                is ListPreference -> {
-                                    ListPreferenceView(
-                                        titleId = preference.titleId,
-                                        selectedKey = preference.selectedKey,
-                                        valueArrayId = preference.valueArrayId,
-                                        nameArrayId = preference.nameArrayId,
-                                        card = false,
-                                        onValueChanged = preference.onValueChanged
-                                    )
-                                }
 
-                                is EditTextPreference -> {
-                                    EditTextPreferenceView(
-                                        title = stringResource(preference.titleId),
-                                        summary = { ctx, value ->
-                                            preference.summary?.invoke(ctx, value)
-                                        },
-                                        content = preference.content ?: "",
-                                        placeholder = preference.placeholder,
-                                        regex = preference.regex,
-                                        regexError = preference.regexError,
-                                        keyboardType = preference.keyboardType,
-                                        onValueChanged = preference.onValueChanged
-                                    )
-                                }
+                            is EditTextPreference -> {
+                                EditTextPreferenceView(
+                                    title = stringResource(preference.titleId),
+                                    summary = { ctx, value ->
+                                        preference.summary?.invoke(ctx, value)
+                                    },
+                                    content = preference.content ?: "",
+                                    placeholder = preference.placeholder,
+                                    regex = preference.regex,
+                                    regexError = preference.regexError,
+                                    keyboardType = preference.keyboardType,
+                                    onValueChanged = preference.onValueChanged
+                                )
                             }
                         }
                     }
-                    item(key = "footer_${preferenceSource.id}") {
-                        SectionFooter()
-                    }
                 }
+                item(
+                    key = "footer_${preferenceSource.id}",
+                    contentType = "source_section_footer"
+                ) {
+                    SectionFooter()
+                }
+            }
 
             bottomInsetItem()
         }

@@ -44,9 +44,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -56,6 +60,8 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.toBitmap
@@ -124,19 +130,25 @@ fun MultiListPreferenceView(
     onValueChanged: (List<String>) -> Unit,
 ) {
     val context = LocalContext.current
-    val listSelectedState = remember {
+    val listSelectedState = remember(selectedKeys) {
         mutableStateListOf<String>().apply {
             addAll(selectedKeys)
         }
     }
     val dialogOpenState = remember { mutableStateOf(false) }
-    val currentSummary = listSelectedState.mapNotNull { selectedItem ->
-        itemsArray.firstOrNull { it.value == selectedItem }?.name
-    }.sortedWith(Collator.getInstance(context.currentLocale))
-        .joinToString(stringResource(org.breezyweather.unit.R.string.locale_separator))
-        .ifEmpty {
-            stringResource(R.string.settings_disabled)
+    val openDialog = remember { { dialogOpenState.value = true } }
+    val separator = stringResource(org.breezyweather.unit.R.string.locale_separator)
+    val disabledLabel = stringResource(R.string.settings_disabled)
+    val currentSummary by remember(listSelectedState, itemsArray, context, separator, disabledLabel) {
+        derivedStateOf {
+            val collator = Collator.getInstance(context.currentLocale)
+            listSelectedState.mapNotNull { selectedItem ->
+                itemsArray.firstOrNull { it.value == selectedItem }?.name
+            }.sortedWith(collator)
+                .joinToString(separator)
+                .ifEmpty { disabledLabel }
         }
+    }
 
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
@@ -149,7 +161,7 @@ fun MultiListPreferenceView(
             iconTint = OriginTheme.colors.accentPrimary,
             enabled = enabled,
             showChevron = true,
-            onClick = { dialogOpenState.value = true }
+            onClick = openDialog
         )
     } else {
         ListItem(
@@ -161,7 +173,7 @@ fun MultiListPreferenceView(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = themeRipple(),
-                    onClick = { dialogOpenState.value = true },
+                    onClick = openDialog,
                     enabled = enabled
                 )
                 .padding(PaddingValues(vertical = 8.dp)),
@@ -237,7 +249,11 @@ fun MultiListPreferenceView(
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(itemsArray) {
+                        items(
+                            items = itemsArray,
+                            key = { it.value },
+                            contentType = { "multi_list_switch" }
+                        ) {
                             Switch(
                                 icon = it.icon,
                                 selected = listSelectedState.contains(it.value),
@@ -362,9 +378,10 @@ internal fun Switch(
                 onClick = onClick
             ),
         leadingContent = {
-            icon?.toBitmap()?.asImageBitmap()?.let { bitmap ->
+            val bitmap = remember(icon) { icon?.toBitmap()?.asImageBitmap() }
+            bitmap?.let {
                 Image(
-                    bitmap,
+                    it,
                     contentDescription = text,
                     modifier = Modifier
                         .height(42.dp)
@@ -392,24 +409,28 @@ fun PackagePreferenceView(
     onValueChanged: (List<String>) -> Unit,
 ) {
     val context = LocalContext.current
-    val packages = remember {
-        context.packageManager.queryBroadcastReceivers(Intent(intent), PackageManager.GET_RESOLVED_FILTER)
-    }
-    val itemsArray = packages
-        .sortedWith { app1, app2 ->
-            Collator.getInstance(context.currentLocale).compare(
-                app1.activityInfo.applicationInfo.loadLabel(context.packageManager),
-                app2.activityInfo.applicationInfo.loadLabel(context.packageManager)
-            )
+    var itemsArray by remember(intent) { mutableStateOf(emptyArray<PreferenceItem>()) }
+    LaunchedEffect(context, intent) {
+        itemsArray = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val collator = Collator.getInstance(context.currentLocale)
+            val packages = pm.queryBroadcastReceivers(Intent(intent), PackageManager.GET_RESOLVED_FILTER)
+            packages
+                .map { resolveInfo ->
+                    val appInfo = resolveInfo.activityInfo.applicationInfo
+                    PreferenceItem(
+                        name = appInfo.loadLabel(pm).toString(),
+                        subname = appInfo.packageName,
+                        value = appInfo.packageName,
+                        icon = appInfo.loadIcon(pm)
+                    )
+                }
+                .sortedWith { item1, item2 ->
+                    collator.compare(item1.name, item2.name)
+                }
+                .toTypedArray()
         }
-        .map {
-            PreferenceItem(
-                name = it.activityInfo.applicationInfo.loadLabel(context.packageManager).toString(),
-                subname = it.activityInfo.applicationInfo.packageName,
-                value = it.activityInfo.applicationInfo.packageName,
-                icon = it.activityInfo.applicationInfo.loadIcon(context.packageManager)
-            )
-        }.toTypedArray()
+    }
 
     if (card) {
         MultiListPreferenceViewWithCard(

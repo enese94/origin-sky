@@ -27,6 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -35,6 +40,8 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.plus
@@ -102,6 +109,54 @@ fun ModulesSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_modules)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+
+    var widgetsInUse by remember(context) { mutableStateOf<List<Pair<Int, Class<*>>>>(emptyList()) }
+    LaunchedEffect(context) {
+        widgetsInUse = withContext(Dispatchers.IO) {
+            buildList {
+                if (DayWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_day, DayWidgetConfigActivity::class.java))
+                }
+                if (WeekWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_week, WeekWidgetConfigActivity::class.java))
+                }
+                if (DayWeekWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_day_week, DayWeekWidgetConfigActivity::class.java))
+                }
+                if (ClockDayHorizontalWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_clock_day_horizontal, ClockDayHorizontalWidgetConfigActivity::class.java))
+                }
+                if (ClockDayDetailsWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_clock_day_details, ClockDayDetailsWidgetConfigActivity::class.java))
+                }
+                if (ClockDayVerticalWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_clock_day_vertical, ClockDayVerticalWidgetConfigActivity::class.java))
+                }
+                if (ClockDayWeekWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_clock_day_week, ClockDayWeekWidgetConfigActivity::class.java))
+                }
+                if (TextWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_text, TextWidgetConfigActivity::class.java))
+                }
+                if (DailyTrendWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_trend_daily, DailyTrendWidgetConfigActivity::class.java))
+                }
+                if (HourlyTrendWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_trend_hourly, HourlyTrendWidgetConfigActivity::class.java))
+                }
+                if (MultiCityWidgetIMP.isInUse(context)) {
+                    add(Pair(R.string.widget_multi_city, MultiCityWidgetConfigActivity::class.java))
+                }
+            }
+        }
+    }
+    val sortedBroadcastSources = remember(context, broadcastSources) {
+        val collator = Collator.getInstance(context.currentLocale)
+        broadcastSources.sortedWith { ws1, ws2 ->
+            collator.compare(ws1.name, ws2.name)
+        }
+    }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -156,14 +211,12 @@ fun ModulesSettingsScreen(
                 OriginSettingsDivider()
                 ListPreferenceView(
                     titleId = R.string.settings_modules_week_icon_mode_title,
-                    selectedKey = SettingsManager.getInstance(context).widgetWeekIconMode.id,
+                    selectedKey = settings.widgetWeekIconMode.id,
                     valueArrayId = R.array.week_icon_mode_values,
                     nameArrayId = R.array.week_icon_modes,
                     card = false,
                     onValueChanged = {
-                        SettingsManager
-                            .getInstance(context)
-                            .widgetWeekIconMode = WidgetWeekIconMode.getInstance(it)
+                        settings.widgetWeekIconMode = WidgetWeekIconMode.getInstance(it)
                         updateWidgetIfNecessary(context)
                     }
                 )
@@ -172,53 +225,18 @@ fun ModulesSettingsScreen(
                     titleId = R.string.settings_modules_monochrome_icons_title,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
-                    checked = SettingsManager.getInstance(context).isWidgetUsingMonochromeIcons,
+                    checked = settings.isWidgetUsingMonochromeIcons,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isWidgetUsingMonochromeIcons = it
+                        settings.isWidgetUsingMonochromeIcons = it
                         updateWidgetIfNecessary(context)
                     }
                 )
             }
             sectionFooterItem(R.string.settings_modules_section_general)
 
-            val widgetsInUse = buildList {
-                if (DayWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_day, DayWidgetConfigActivity::class.java))
-                }
-                if (WeekWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_week, WeekWidgetConfigActivity::class.java))
-                }
-                if (DayWeekWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_day_week, DayWeekWidgetConfigActivity::class.java))
-                }
-                if (ClockDayHorizontalWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_clock_day_horizontal, ClockDayHorizontalWidgetConfigActivity::class.java))
-                }
-                if (ClockDayDetailsWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_clock_day_details, ClockDayDetailsWidgetConfigActivity::class.java))
-                }
-                if (ClockDayVerticalWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_clock_day_vertical, ClockDayVerticalWidgetConfigActivity::class.java))
-                }
-                if (ClockDayWeekWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_clock_day_week, ClockDayWeekWidgetConfigActivity::class.java))
-                }
-                if (TextWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_text, TextWidgetConfigActivity::class.java))
-                }
-                if (DailyTrendWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_trend_daily, DailyTrendWidgetConfigActivity::class.java))
-                }
-                if (HourlyTrendWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_trend_hourly, HourlyTrendWidgetConfigActivity::class.java))
-                }
-                if (MultiCityWidgetIMP.isInUse(context)) {
-                    add(Pair(R.string.widget_multi_city, MultiCityWidgetConfigActivity::class.java))
-                }
-            }
             if (widgetsInUse.isNotEmpty()) {
-                largeSeparatorItem()
+                largeSeparatorItem("sep_widgets_in_use")
                 sectionHeaderItem(R.string.settings_modules_section_widgets_in_use)
                 preferenceGroupItem("group_widgets_in_use") {
                     widgetsInUse.forEachIndexed { index, widget ->
@@ -236,7 +254,7 @@ fun ModulesSettingsScreen(
                 sectionFooterItem(R.string.settings_modules_section_widgets_in_use)
             }
 
-            largeSeparatorItem()
+            largeSeparatorItem("sep_notification_widget")
 
             sectionHeaderItem(R.string.settings_modules_section_notification_widget)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -278,7 +296,7 @@ fun ModulesSettingsScreen(
                     enabled = hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isWidgetNotificationEnabled = it
+                        settings.isWidgetNotificationEnabled = it
                         if (it) {
                             postNotificationPermissionEnsurer {
                                 updateNotificationIfNecessary(context)
@@ -293,30 +311,24 @@ fun ModulesSettingsScreen(
                     titleId = R.string.settings_modules_notification_persistent_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
-                    checked = SettingsManager
-                        .getInstance(context)
-                        .isWidgetNotificationPersistent,
+                    checked = settings.isWidgetNotificationPersistent,
                     enabled = notificationEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager
-                            .getInstance(context)
-                            .isWidgetNotificationPersistent = it
+                        settings.isWidgetNotificationPersistent = it
                         updateNotificationIfNecessary(context)
                     }
                 )
                 OriginSettingsDivider()
                 ListPreferenceView(
                     titleId = R.string.settings_modules_notification_style_title,
-                    selectedKey = SettingsManager.getInstance(context).widgetNotificationStyle.id,
+                    selectedKey = settings.widgetNotificationStyle.id,
                     valueArrayId = R.array.notification_style_values,
                     nameArrayId = R.array.notification_styles,
                     enabled = notificationEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager
-                            .getInstance(context)
-                            .widgetNotificationStyle = NotificationStyle.getInstance(it)
+                        settings.widgetNotificationStyle = NotificationStyle.getInstance(it)
                         updateNotificationIfNecessary(context)
                     }
                 )
@@ -325,15 +337,11 @@ fun ModulesSettingsScreen(
                     titleId = R.string.settings_modules_notification_temp_icon_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
-                    checked = SettingsManager
-                        .getInstance(context)
-                        .isWidgetNotificationTemperatureIconEnabled,
+                    checked = settings.isWidgetNotificationTemperatureIconEnabled,
                     enabled = notificationEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager
-                            .getInstance(context)
-                            .isWidgetNotificationTemperatureIconEnabled = it
+                        settings.isWidgetNotificationTemperatureIconEnabled = it
                         updateNotificationIfNecessary(context)
                     }
                 )
@@ -342,38 +350,35 @@ fun ModulesSettingsScreen(
                     titleId = R.string.settings_modules_notification_feels_like_switch,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
-                    checked = SettingsManager
-                        .getInstance(context)
-                        .isWidgetNotificationUsingFeelsLike,
+                    checked = settings.isWidgetNotificationUsingFeelsLike,
                     enabled = notificationEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager
-                            .getInstance(context)
-                            .isWidgetNotificationUsingFeelsLike = it
+                        settings.isWidgetNotificationUsingFeelsLike = it
                         updateNotificationIfNecessary(context)
                     }
                 )
             }
             sectionFooterItem(R.string.settings_modules_section_notification_widget)
 
-            val sortedBroadcastSources = broadcastSources.sortedWith { ws1, ws2 ->
-                Collator.getInstance(context.currentLocale).compare(ws1.name, ws2.name)
-            }
             if (sortedBroadcastSources.isNotEmpty()) {
-                largeSeparatorItem()
+                largeSeparatorItem("sep_broadcast")
                 sectionHeaderItem(R.string.settings_modules_broadcast_title)
                 preferenceGroupItem("group_broadcast") {
                     sortedBroadcastSources.forEachIndexed { index, broadcastSource ->
                         if (index > 0) {
                             OriginSettingsDivider()
                         }
-                        val config = SourceConfigStore(context, broadcastSource.id)
-                        val enabledPackages = (config.getString("packages", null) ?: "").let {
-                            if (it.isNotEmpty()) {
-                                it.split(",").toImmutableList()
-                            } else {
-                                persistentListOf()
+                        val config = remember(context, broadcastSource.id) {
+                            SourceConfigStore(context, broadcastSource.id)
+                        }
+                        val enabledPackages = remember(config) {
+                            (config.getString("packages", null) ?: "").let {
+                                if (it.isNotEmpty()) {
+                                    it.split(",").toImmutableList()
+                                } else {
+                                    persistentListOf()
+                                }
                             }
                         }
                         PackagePreferenceView(

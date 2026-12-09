@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,6 +66,7 @@ fun DebugSettingsScreen(
     val scope = rememberCoroutineScope()
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_debug)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -135,7 +137,7 @@ fun DebugSettingsScreen(
             }
 
             if (BreezyWeather.instance.debugMode) {
-                largeSeparatorItem()
+                largeSeparatorItem("sep_unit_formatting")
 
                 sectionHeaderItem(R.string.settings_debug_section_unit_formatting)
                 preferenceGroupItem("group_unit_formatting") {
@@ -143,12 +145,12 @@ fun DebugSettingsScreen(
                         titleId = R.string.settings_debug_use_numberformatter,
                         summaryOnId = R.string.settings_enabled,
                         summaryOffId = R.string.settings_disabled,
-                        checked = SettingsManager.getInstance(context).useNumberFormatter &&
+                        checked = settings.useNumberFormatter &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                         card = false,
                         onValueChanged = {
-                            SettingsManager.getInstance(context).useNumberFormatter = it
+                            settings.useNumberFormatter = it
                         }
                     )
                     OriginSettingsDivider()
@@ -156,16 +158,16 @@ fun DebugSettingsScreen(
                         titleId = R.string.settings_debug_use_measureformat,
                         summaryOnId = R.string.settings_enabled,
                         summaryOffId = R.string.settings_disabled,
-                        checked = SettingsManager.getInstance(context).useMeasureFormat,
+                        checked = settings.useMeasureFormat,
                         card = false,
                         onValueChanged = {
-                            SettingsManager.getInstance(context).useMeasureFormat = it
+                            settings.useMeasureFormat = it
                         }
                     )
                 }
                 sectionFooterItem(R.string.settings_debug_section_unit_formatting)
 
-                largeSeparatorItem()
+                largeSeparatorItem("sep_refresh_error")
 
                 sectionHeaderItem(R.string.settings_debug_section_refresh_error)
                 preferenceGroupItem("group_refresh_error") {

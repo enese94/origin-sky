@@ -104,33 +104,7 @@ fun SwitchPreferenceView(
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val state = remember(checked) { mutableStateOf(checked) }
     val displayChecked = if (withState) state.value else checked
-    val currentSummary = summary(context, displayChecked)
-
-    val originRowContent: @Composable () -> Unit = {
-        OriginSettingsRow(
-            title = title,
-            summary = currentSummary,
-            iconId = iconId,
-            iconTint = OriginTheme.colors.accentPrimary,
-            enabled = enabled,
-            showChevron = false,
-            onClick = {
-                val next = !displayChecked
-                state.value = next
-                onValueChanged(next)
-            },
-            trailingContent = {
-                OriginPillSwitch(
-                    enabled = enabled,
-                    checked = displayChecked,
-                    onCheckedChange = { next ->
-                        state.value = next
-                        onValueChanged(next)
-                    }
-                )
-            }
-        )
-    }
+    val currentSummary = remember(context, displayChecked, summary) { summary(context, displayChecked) }
 
     if (isOriginAtmospheric) {
         if (card) {
@@ -139,10 +113,54 @@ fun SwitchPreferenceView(
                 isFirst = isFirst,
                 isLast = isLast
             ) {
-                originRowContent()
+                OriginSettingsRow(
+                    title = title,
+                    summary = currentSummary,
+                    iconId = iconId,
+                    iconTint = OriginTheme.colors.accentPrimary,
+                    enabled = enabled,
+                    showChevron = false,
+                    onClick = {
+                        val next = !displayChecked
+                        state.value = next
+                        onValueChanged(next)
+                    },
+                    trailingContent = {
+                        OriginPillSwitch(
+                            enabled = enabled,
+                            checked = displayChecked,
+                            onCheckedChange = { next ->
+                                state.value = next
+                                onValueChanged(next)
+                            }
+                        )
+                    }
+                )
             }
         } else {
-            originRowContent()
+            OriginSettingsRow(
+                title = title,
+                summary = currentSummary,
+                iconId = iconId,
+                iconTint = OriginTheme.colors.accentPrimary,
+                enabled = enabled,
+                showChevron = false,
+                onClick = {
+                    val next = !displayChecked
+                    state.value = next
+                    onValueChanged(next)
+                },
+                trailingContent = {
+                    OriginPillSwitch(
+                        enabled = enabled,
+                        checked = displayChecked,
+                        onCheckedChange = { next ->
+                            state.value = next
+                            onValueChanged(next)
+                        }
+                    )
+                }
+            )
         }
         return
     }

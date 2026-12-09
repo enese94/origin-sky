@@ -19,6 +19,7 @@ package org.breezyweather.ui.settings.compose
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.dimensionResource
@@ -51,8 +52,94 @@ fun UnitSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
-    val useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val useMeasureFormat = settings.useMeasureFormat
+    val locale = context.currentLocale
     val screenTitle = stringResource(R.string.settings_units)
+    val regionalPrefLabel = stringResource(R.string.settings_regional_preference)
+
+    val (tempValues, tempNames) = remember(context, locale, useMeasureFormat, regionalPrefLabel) {
+        val allowed = TemperatureUnit.entries.filter { it != TemperatureUnit.DECI_CELSIUS }
+        val values = arrayOf("auto") + allowed.map { it.id }
+        val names = arrayOf(
+            context.getString(
+                R.string.parenthesis,
+                regionalPrefLabel,
+                TemperatureUnit.getDefaultUnit(locale)
+                    .getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+            )
+        ) + allowed.map {
+            it.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+        }
+        values to names
+    }
+    val (precipValues, precipNames) = remember(context, locale, useMeasureFormat, regionalPrefLabel) {
+        val allowed = PrecipitationUnit.entries.filter { it != PrecipitationUnit.MICROMETER }
+        val values = arrayOf("auto") + allowed.map { it.id }
+        val defaultUnit = PrecipitationUnit.getDefaultUnit(locale)
+        val snowfallUnit = PrecipitationUnit.getDefaultSnowfallUnit(locale)
+        val names = arrayOf(
+            context.getString(
+                R.string.parenthesis,
+                regionalPrefLabel,
+                if (defaultUnit != snowfallUnit) {
+                    defaultUnit.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat) +
+                        "/" +
+                        snowfallUnit.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+                } else {
+                    defaultUnit.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+                }
+            )
+        ) + allowed.map {
+            it.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+        }
+        values to names
+    }
+    val (speedValues, speedNames) = remember(context, locale, useMeasureFormat, regionalPrefLabel) {
+        val allowed = SpeedUnit.entries.filter { it != SpeedUnit.CENTIMETER_PER_SECOND }
+        val values = arrayOf("auto") + allowed.map { it.id }
+        val names = arrayOf(
+            context.getString(
+                R.string.parenthesis,
+                regionalPrefLabel,
+                SpeedUnit.getDefaultUnit(locale)
+                    .getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+            )
+        ) + allowed.map {
+            it.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+        }
+        values to names
+    }
+    val (distanceValues, distanceNames) = remember(context, locale, useMeasureFormat, regionalPrefLabel) {
+        val allowed = DistanceUnit.entries
+        val values = arrayOf("auto") + allowed.map { it.id }
+        val names = arrayOf(
+            context.getString(
+                R.string.parenthesis,
+                regionalPrefLabel,
+                DistanceUnit.getDefaultUnit(locale)
+                    .getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+            )
+        ) + allowed.map {
+            it.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+        }
+        values to names
+    }
+    val (pressureValues, pressureNames) = remember(context, locale, useMeasureFormat, regionalPrefLabel) {
+        val allowed = PressureUnit.entries.filter { it != PressureUnit.PASCAL }
+        val values = arrayOf("auto") + allowed.map { it.id }
+        val names = arrayOf(
+            context.getString(
+                R.string.parenthesis,
+                regionalPrefLabel,
+                PressureUnit.getDefaultUnit(locale)
+                    .getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+            )
+        ) + allowed.map {
+            it.getDisplayName(context, locale, UnitWidth.LONG, useMeasureFormat)
+        }
+        values to names
+    }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -70,28 +157,16 @@ fun UnitSettingsScreen(
             editorialTitle = screenTitle
         ) {
             preferenceGroupItem("group_units") {
-                val allowedTemperatureUnits = TemperatureUnit.entries.filter { it != TemperatureUnit.DECI_CELSIUS }
-                val tempValues = arrayOf("auto") + allowedTemperatureUnits.map { it.id }
-                val tempNames = arrayOf(
-                    stringResource(
-                        R.string.parenthesis,
-                        stringResource(R.string.settings_regional_preference),
-                        TemperatureUnit.getDefaultUnit(context.currentLocale)
-                            .getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                    )
-                ) + allowedTemperatureUnits.map {
-                    it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_units_temperature),
                     summary = { _, value ->
                         tempValues.indexOfFirst { it == value }.let { if (it == -1) tempNames[0] else tempNames[it] }
                     },
-                    selectedKey = SettingsManager.getInstance(context).temperatureUnit?.id ?: "auto",
+                    selectedKey = settings.temperatureUnit?.id ?: "auto",
                     valueArray = tempValues,
                     nameArray = tempNames,
                     onValueChanged = { temperatureUnitId ->
-                        SettingsManager.getInstance(context).temperatureUnit = if (temperatureUnitId != "auto") {
+                        settings.temperatureUnit = if (temperatureUnitId != "auto") {
                             TemperatureUnit.getUnit(temperatureUnitId)
                         } else {
                             null
@@ -103,45 +178,16 @@ fun UnitSettingsScreen(
 
                 OriginSettingsDivider()
 
-                val allowedPrecipitationUnits = PrecipitationUnit.entries.filter { it != PrecipitationUnit.MICROMETER }
-                val precipValues = arrayOf("auto") + allowedPrecipitationUnits.map { it.id }
-                val defaultUnit = PrecipitationUnit.getDefaultUnit(context.currentLocale)
-                val snowfallUnit = PrecipitationUnit.getDefaultSnowfallUnit(context.currentLocale)
-                val precipNames = arrayOf(
-                    stringResource(
-                        R.string.parenthesis,
-                        stringResource(R.string.settings_regional_preference),
-                        if (defaultUnit != snowfallUnit) {
-                            defaultUnit.getDisplayName(
-                                context,
-                                context.currentLocale,
-                                UnitWidth.LONG,
-                                useMeasureFormat
-                            ) +
-                                "/" +
-                                snowfallUnit.getDisplayName(
-                                    context,
-                                    context.currentLocale,
-                                    UnitWidth.LONG,
-                                    useMeasureFormat
-                                )
-                        } else {
-                            defaultUnit.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                        }
-                    )
-                ) + allowedPrecipitationUnits.map {
-                    it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_units_precipitation),
                     summary = { _, value ->
                         precipValues.indexOfFirst { it == value }.let { if (it == -1) precipNames[0] else precipNames[it] }
                     },
-                    selectedKey = SettingsManager.getInstance(context).precipitationUnit?.id ?: "auto",
+                    selectedKey = settings.precipitationUnit?.id ?: "auto",
                     valueArray = precipValues,
                     nameArray = precipNames,
                     onValueChanged = { precipitationUnitId ->
-                        SettingsManager.getInstance(context).precipitationUnit = if (precipitationUnitId != "auto") {
+                        settings.precipitationUnit = if (precipitationUnitId != "auto") {
                             PrecipitationUnit.getUnit(precipitationUnitId)
                         } else {
                             null
@@ -153,28 +199,16 @@ fun UnitSettingsScreen(
 
                 OriginSettingsDivider()
 
-                val allowedSpeedUnits = SpeedUnit.entries.filter { it != SpeedUnit.CENTIMETER_PER_SECOND }
-                val speedValues = arrayOf("auto") + allowedSpeedUnits.map { it.id }
-                val speedNames = arrayOf(
-                    stringResource(
-                        R.string.parenthesis,
-                        stringResource(R.string.settings_regional_preference),
-                        SpeedUnit.getDefaultUnit(context.currentLocale)
-                            .getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                    )
-                ) + allowedSpeedUnits.map {
-                    it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_units_speed),
                     summary = { _, value ->
                         speedValues.indexOfFirst { it == value }.let { if (it == -1) speedNames[0] else speedNames[it] }
                     },
-                    selectedKey = SettingsManager.getInstance(context).speedUnit?.id ?: "auto",
+                    selectedKey = settings.speedUnit?.id ?: "auto",
                     valueArray = speedValues,
                     nameArray = speedNames,
                     onValueChanged = { speedUnitId ->
-                        SettingsManager.getInstance(context).speedUnit = if (speedUnitId != "auto") {
+                        settings.speedUnit = if (speedUnitId != "auto") {
                             SpeedUnit.getUnit(speedUnitId)
                         } else {
                             null
@@ -186,28 +220,16 @@ fun UnitSettingsScreen(
 
                 OriginSettingsDivider()
 
-                val allowedDistanceUnits = DistanceUnit.entries
-                val distanceValues = arrayOf("auto") + allowedDistanceUnits.map { it.id }
-                val distanceNames = arrayOf(
-                    stringResource(
-                        R.string.parenthesis,
-                        stringResource(R.string.settings_regional_preference),
-                        DistanceUnit.getDefaultUnit(context.currentLocale)
-                            .getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                    )
-                ) + allowedDistanceUnits.map {
-                    it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_units_distance),
                     summary = { _, value ->
                         distanceValues.indexOfFirst { it == value }.let { if (it == -1) distanceNames[0] else distanceNames[it] }
                     },
-                    selectedKey = SettingsManager.getInstance(context).distanceUnit?.id ?: "auto",
+                    selectedKey = settings.distanceUnit?.id ?: "auto",
                     valueArray = distanceValues,
                     nameArray = distanceNames,
                     onValueChanged = { distanceUnitId ->
-                        SettingsManager.getInstance(context).distanceUnit = if (distanceUnitId != "auto") {
+                        settings.distanceUnit = if (distanceUnitId != "auto") {
                             DistanceUnit.getUnit(distanceUnitId)
                         } else {
                             null
@@ -219,28 +241,16 @@ fun UnitSettingsScreen(
 
                 OriginSettingsDivider()
 
-                val allowedPressureUnits = PressureUnit.entries.filter { it != PressureUnit.PASCAL }
-                val pressureValues = arrayOf("auto") + allowedPressureUnits.map { it.id }
-                val pressureNames = arrayOf(
-                    stringResource(
-                        R.string.parenthesis,
-                        stringResource(R.string.settings_regional_preference),
-                        PressureUnit.getDefaultUnit(context.currentLocale)
-                            .getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                    )
-                ) + allowedPressureUnits.map {
-                    it.getDisplayName(context, context.currentLocale, UnitWidth.LONG, useMeasureFormat)
-                }
                 ListPreferenceView(
                     title = stringResource(R.string.settings_units_pressure),
                     summary = { _, value ->
                         pressureValues.indexOfFirst { it == value }.let { if (it == -1) pressureNames[0] else pressureNames[it] }
                     },
-                    selectedKey = SettingsManager.getInstance(context).pressureUnit?.id ?: "auto",
+                    selectedKey = settings.pressureUnit?.id ?: "auto",
                     valueArray = pressureValues,
                     nameArray = pressureNames,
                     onValueChanged = { pressureUnitId ->
-                        SettingsManager.getInstance(context).pressureUnit = if (pressureUnitId != "auto") {
+                        settings.pressureUnit = if (pressureUnitId != "auto") {
                             PressureUnit.getUnit(pressureUnitId)
                         } else {
                             null

@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.dimensionResource
@@ -38,6 +39,23 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
 ) {
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
+    val originTypography = if (isOriginAtmospheric) OriginTheme.typography else null
+    val m3Typography = if (!isOriginAtmospheric) MaterialTheme.typography else null
+    val textStyle = remember(isOriginAtmospheric, originTypography, m3Typography) {
+        if (originTypography != null) {
+            originTypography.captionTabular.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                letterSpacing = 0.4.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        } else {
+            m3Typography!!.labelLarge.copy(
+                fontSize = 12.sp,
+                letterSpacing = 0.5.sp
+            )
+        }
+    }
     Box(
         modifier = modifier.padding(
             start = if (isOriginAtmospheric) 8.dp else dimensionResource(R.dimen.normal_margin),
@@ -50,19 +68,7 @@ fun SectionHeader(
             text = title,
             fontWeight = FontWeight.SemiBold,
             color = if (isOriginAtmospheric) OriginTheme.colors.onGlassMuted else MaterialTheme.colorScheme.primary,
-            style = if (isOriginAtmospheric) {
-                OriginTheme.typography.captionTabular.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    letterSpacing = 0.4.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            } else {
-                MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.sp,
-                    letterSpacing = 0.5.sp
-                )
-            }
+            style = textStyle
         )
     }
 }

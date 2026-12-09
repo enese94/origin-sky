@@ -63,6 +63,7 @@ fun PreferenceScreen(
     }
 
     LaunchedEffect(listState, collapseState, collapseSpanPx) {
+        if (collapseState == null) return@LaunchedEffect
         snapshotFlow {
             if (listState.firstVisibleItemIndex > 0) {
                 1f
@@ -70,7 +71,7 @@ fun PreferenceScreen(
                 (listState.firstVisibleItemScrollOffset / collapseSpanPx).coerceIn(0f, 1f)
             }
         }.collect { progress ->
-            collapseState?.progress = progress
+            collapseState.progress = progress
         }
     }
 
@@ -78,7 +79,13 @@ fun PreferenceScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .then(if (isOriginAtmospheric) Modifier.originBottomGestureEdgeFade() else Modifier),
+            .then(
+                if (isOriginAtmospheric) {
+                    Modifier.originBottomGestureEdgeFade(scrollableState = listState)
+                } else {
+                    Modifier
+                }
+            ),
         contentPadding = paddingValues,
     ) {
         if (resolvedEditorialTitle != null) {

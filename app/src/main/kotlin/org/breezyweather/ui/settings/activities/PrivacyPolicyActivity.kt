@@ -71,13 +71,12 @@ class PrivacyPolicyActivity : BreezyActivity() {
         val scrollBehavior = generateCollapsedScrollBehavior()
         val uriHandler = LocalUriHandler.current
         val sources = remember {
+            val collator = Collator.getInstance(this@PrivacyPolicyActivity.currentLocale)
             sourceManager.getHttpSources()
                 .filter { it !is RemovedSource && it.privacyPolicyUrl.startsWith("http") }
                 .sortedWith { s1, s2 ->
                     // Sort by name because there are now a lot of sources
-                    Collator.getInstance(
-                        this@PrivacyPolicyActivity.currentLocale
-                    ).compare(s1.name, s2.name)
+                    collator.compare(s1.name, s2.name)
                 }
         }
 
@@ -118,7 +117,11 @@ class PrivacyPolicyActivity : BreezyActivity() {
                     }
                 }
 
-                itemsIndexed(sources) { index, preferenceSource ->
+                itemsIndexed(
+                    items = sources,
+                    key = { _, preferenceSource -> preferenceSource.id },
+                    contentType = { _, _ -> "privacy_policy_source" }
+                ) { index, preferenceSource ->
                     SmallSeparatorItem()
                     PreferenceViewWithCard(
                         title = preferenceSource.name,

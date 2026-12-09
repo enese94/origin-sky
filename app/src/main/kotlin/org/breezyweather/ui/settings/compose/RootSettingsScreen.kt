@@ -68,7 +68,7 @@ fun RootSettingsView(
                     onNavigateTo(SettingsScreenRouter.BackgroundUpdates.route)
                 }
             }
-            largeSeparatorItem()
+            largeSeparatorItem("sep_sync")
 
             preferenceGroupItem("group_visual") {
                 PreferenceView(
@@ -87,7 +87,7 @@ fun RootSettingsView(
                     onNavigateTo(SettingsScreenRouter.MainScreen.route)
                 }
             }
-            largeSeparatorItem()
+            largeSeparatorItem("sep_visual")
 
             preferenceGroupItem("group_alerts_widgets") {
                 PreferenceView(
@@ -106,7 +106,7 @@ fun RootSettingsView(
                     onNavigateTo(SettingsScreenRouter.Widgets.route)
                 }
             }
-            largeSeparatorItem()
+            largeSeparatorItem("sep_alerts_widgets")
 
             preferenceGroupItem("group_location_sources") {
                 PreferenceView(
@@ -125,7 +125,7 @@ fun RootSettingsView(
                     onNavigateTo(SettingsScreenRouter.WeatherProviders.route)
                 }
             }
-            largeSeparatorItem()
+            largeSeparatorItem("sep_location_sources")
 
             preferenceGroupItem("group_debug") {
                 PreferenceView(

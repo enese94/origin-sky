@@ -88,6 +88,24 @@ fun LocationSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_location)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val (locationSourceValues, locationSourceNames, locationSourceEnabled) = remember(context, locationSources) {
+        Triple(
+            locationSources.map { it.id }.toTypedArray(),
+            locationSources.map { it.getName(context) }.toTypedArray(),
+            locationSources.map {
+                it !is RemovedSource &&
+                    (it !is ConfigurableSource || it.isConfigured) &&
+                    (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
+            }.toTypedArray()
+        )
+    }
+    val configurableLocationPrefs = remember(context, locationSources) {
+        locationSources.filterIsInstance<ConfigurableSource>().mapNotNull { source ->
+            val prefs = source.getPreferences(context)
+            if (prefs.isNotEmpty()) source to prefs else null
+        }
+    }
     val accessCoarseLocationPermissionState =
         rememberPermissionState(permission = Manifest.permission.ACCESS_COARSE_LOCATION)
     val accessFineLocationPermissionState =
@@ -163,22 +181,18 @@ fun LocationSettingsScreen(
                         )
                     }
                 }
-                largeSeparatorItem()
+                largeSeparatorItem("sep_freenet")
             }
 
             sectionHeaderItem(R.string.settings_location_section_general)
             preferenceGroupItem("group_general") {
                 val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
                 ListPreferenceView(
-                    title = context.getString(R.string.settings_location_service),
-                    selectedKey = SettingsManager.getInstance(context).locationSource,
-                    valueArray = locationSources.map { it.id }.toTypedArray(),
-                    nameArray = locationSources.map { it.getName(context) }.toTypedArray(),
-                    enableArray = locationSources.map {
-                        it !is RemovedSource &&
-                            (it !is ConfigurableSource || it.isConfigured) &&
-                            (BuildConfig.FLAVOR != "freenet" || it !is NonFreeNetSource)
-                    }.toTypedArray(),
+                    title = stringResource(R.string.settings_location_service),
+                    selectedKey = settings.locationSource,
+                    valueArray = locationSourceValues,
+                    nameArray = locationSourceNames,
+                    enableArray = locationSourceEnabled,
                     summary = { _, value ->
                         if (isOriginAtmospheric) null else locationSources.firstOrNull { it.id == value }?.name
                     },
@@ -187,7 +201,7 @@ fun LocationSettingsScreen(
                     } else null,
                     card = false,
                     onValueChanged = { sourceId ->
-                        SettingsManager.getInstance(context).locationSource = sourceId
+                        settings.locationSource = sourceId
                     }
                 )
                 OriginSettingsDivider()
@@ -200,7 +214,7 @@ fun LocationSettingsScreen(
                 )
             }
             sectionFooterItem(R.string.settings_location_section_general)
-            largeSeparatorItem()
+            largeSeparatorItem("sep_general")
 
             sectionHeaderItem(R.string.location_service_native)
             preferenceGroupItem("group_native") {
@@ -293,50 +307,53 @@ fun LocationSettingsScreen(
             }
             sectionFooterItem(R.string.location_service_native)
 
-            locationSources.filterIsInstance<ConfigurableSource>().forEach { preferenceSource ->
-                val prefs = preferenceSource.getPreferences(context)
-                if (prefs.isNotEmpty()) {
-                    largeSeparatorItem()
-                    item(key = "header_${preferenceSource.id}") {
-                        SectionHeader(title = preferenceSource.name)
-                    }
-                    preferenceGroupItem("group_${preferenceSource.id}") {
-                        prefs.forEachIndexed { index, preference ->
-                            if (index > 0) {
-                                OriginSettingsDivider()
+            configurableLocationPrefs.forEach { (preferenceSource, prefs) ->
+                largeSeparatorItem("sep_${preferenceSource.id}")
+                item(
+                    key = "header_${preferenceSource.id}",
+                    contentType = "source_section_header"
+                ) {
+                    SectionHeader(title = preferenceSource.name)
+                }
+                preferenceGroupItem("group_${preferenceSource.id}") {
+                    prefs.forEachIndexed { index, preference ->
+                        if (index > 0) {
+                            OriginSettingsDivider()
+                        }
+                        when (preference) {
+                            is ListPreference -> {
+                                ListPreferenceView(
+                                    titleId = preference.titleId,
+                                    selectedKey = preference.selectedKey,
+                                    valueArrayId = preference.valueArrayId,
+                                    nameArrayId = preference.nameArrayId,
+                                    card = false,
+                                    onValueChanged = preference.onValueChanged
+                                )
                             }
-                            when (preference) {
-                                is ListPreference -> {
-                                    ListPreferenceView(
-                                        titleId = preference.titleId,
-                                        selectedKey = preference.selectedKey,
-                                        valueArrayId = preference.valueArrayId,
-                                        nameArrayId = preference.nameArrayId,
-                                        card = false,
-                                        onValueChanged = preference.onValueChanged
-                                    )
-                                }
 
-                                is EditTextPreference -> {
-                                    EditTextPreferenceView(
-                                        title = stringResource(preference.titleId),
-                                        summary = { ctx, value ->
-                                            preference.summary?.invoke(ctx, value)
-                                        },
-                                        content = preference.content ?: "",
-                                        placeholder = preference.placeholder,
-                                        regex = preference.regex,
-                                        regexError = preference.regexError,
-                                        keyboardType = preference.keyboardType,
-                                        onValueChanged = preference.onValueChanged
-                                    )
-                                }
+                            is EditTextPreference -> {
+                                EditTextPreferenceView(
+                                    title = stringResource(preference.titleId),
+                                    summary = { ctx, value ->
+                                        preference.summary?.invoke(ctx, value)
+                                    },
+                                    content = preference.content ?: "",
+                                    placeholder = preference.placeholder,
+                                    regex = preference.regex,
+                                    regexError = preference.regexError,
+                                    keyboardType = preference.keyboardType,
+                                    onValueChanged = preference.onValueChanged
+                                )
                             }
                         }
                     }
-                    item(key = "footer_${preferenceSource.id}") {
-                        SectionFooter()
-                    }
+                }
+                item(
+                    key = "footer_${preferenceSource.id}",
+                    contentType = "source_section_footer"
+                ) {
+                    SectionFooter()
                 }
             }
 
@@ -355,17 +372,22 @@ internal fun LocationUpdateIntervalPreferenceCard(
 ) {
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val valueArray = stringArrayResource(R.array.location_update_rate_values)
-    val nameArray = stringArrayResource(R.array.location_update_rates).mapIndexed { index, value ->
-        LocationUpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.interval?.formatTime(
-            context = context,
-            smallestUnit = DurationUnit.MINUTES,
-            unitWidth = UnitWidth.LONG
-        ) ?: value
-    }.toTypedArray()
-    val applyValue: (String) -> Unit = { selected ->
-        SettingsManager.getInstance(context).locationUpdateInterval =
-            LocationUpdateInterval.getInstance(selected)
-        WeatherUpdateJob.setupTask(context)
+    val rawNameArray = stringArrayResource(R.array.location_update_rates)
+    val nameArray = remember(context, valueArray, rawNameArray) {
+        rawNameArray.mapIndexed { index, value ->
+            LocationUpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.interval?.formatTime(
+                context = context,
+                smallestUnit = DurationUnit.MINUTES,
+                unitWidth = UnitWidth.LONG
+            ) ?: value
+        }.toTypedArray()
+    }
+    val applyValue: (String) -> Unit = remember(context) {
+        { selected ->
+            SettingsManager.getInstance(context).locationUpdateInterval =
+                LocationUpdateInterval.getInstance(selected)
+            WeatherUpdateJob.setupTask(context)
+        }
     }
 
     if (card) {

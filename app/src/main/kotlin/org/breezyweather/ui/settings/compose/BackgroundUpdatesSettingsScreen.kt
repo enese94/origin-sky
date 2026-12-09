@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +49,9 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import org.breezyweather.R
 import org.breezyweather.background.weather.OriginBackgroundSyncManager
@@ -95,6 +99,20 @@ fun BackgroundSettingsScreen(
     val uriHandler = LocalUriHandler.current
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_background_updates)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isUnrestricted by remember(context) {
+        mutableStateOf(context.powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
+    DisposableEffect(context, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isUnrestricted = context.powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -114,15 +132,18 @@ fun BackgroundSettingsScreen(
             sectionHeaderItem(R.string.settings_background_updates_section_general)
             preferenceGroupItem("group_general") {
                 val valueArray = stringArrayResource(R.array.automatic_refresh_rate_values)
-                val nameArray = stringArrayResource(R.array.automatic_refresh_rates).mapIndexed { index, value ->
-                    UpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.let { interval ->
-                        interval.interval?.formatTime(
-                            context = context,
-                            smallestUnit = DurationUnit.MINUTES,
-                            unitWidth = UnitWidth.LONG
-                        )
-                    } ?: value
-                }.toTypedArray()
+                val rawNameArray = stringArrayResource(R.array.automatic_refresh_rates)
+                val nameArray = remember(context, valueArray, rawNameArray) {
+                    rawNameArray.mapIndexed { index, value ->
+                        UpdateInterval.entries.firstOrNull { it.id == valueArray[index] }?.let { interval ->
+                            interval.interval?.formatTime(
+                                context = context,
+                                smallestUnit = DurationUnit.MINUTES,
+                                unitWidth = UnitWidth.LONG
+                            )
+                        } ?: value
+                    }.toTypedArray()
+                }
                 val dialogNeverRefreshOpenState = remember { mutableStateOf(false) }
                 val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
                 ListPreferenceView(
@@ -256,18 +277,18 @@ fun BackgroundSettingsScreen(
                     titleId = R.string.settings_background_updates_refresh_skip_when_battery_low,
                     summaryOnId = R.string.settings_enabled,
                     summaryOffId = R.string.settings_disabled,
-                    checked = SettingsManager.getInstance(context).ignoreUpdatesWhenBatteryLow,
+                    checked = settings.ignoreUpdatesWhenBatteryLow,
                     enabled = updateInterval != UpdateInterval.INTERVAL_NEVER,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).ignoreUpdatesWhenBatteryLow = it
+                        settings.ignoreUpdatesWhenBatteryLow = it
                         WeatherUpdateJob.setupTask(context)
                     }
                 )
             }
             sectionFooterItem(R.string.settings_background_updates_section_general)
 
-            largeSeparatorItem()
+            largeSeparatorItem("sep_general")
 
             sectionHeaderItem(R.string.origin_power_section_title)
             preferenceGroupItem("group_power") {
@@ -275,14 +296,13 @@ fun BackgroundSettingsScreen(
                     titleId = R.string.origin_power_resilient_sync_title,
                     summaryOnId = R.string.origin_power_resilient_sync_summary,
                     summaryOffId = R.string.origin_power_resilient_sync_summary,
-                    checked = SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled,
+                    checked = settings.isOriginPowerResilientSyncEnabled,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isOriginPowerResilientSyncEnabled = it
+                        settings.isOriginPowerResilientSyncEnabled = it
                     }
                 )
                 OriginSettingsDivider()
-                val isUnrestricted = context.powerManager.isIgnoringBatteryOptimizations(context.packageName)
                 PreferenceView(
                     title = stringResource(R.string.origin_power_vivo_settings_title),
                     summary = stringResource(
@@ -298,7 +318,7 @@ fun BackgroundSettingsScreen(
             }
             sectionFooterItem(R.string.origin_power_section_title)
 
-            largeSeparatorItem()
+            largeSeparatorItem("sep_power")
 
             sectionHeaderItem(R.string.settings_background_updates_section_troubleshoot)
             preferenceGroupItem("group_troubleshoot") {
@@ -337,17 +357,20 @@ fun BackgroundSettingsScreen(
                     uriHandler.openUri("https://dontkillmyapp.com/")
                 }
                 OriginSettingsDivider()
-                PreferenceView(
-                    title = context.getString(R.string.settings_background_updates_worker_info_title),
-                    summary = if (SettingsManager.getInstance(context).weatherUpdateLastTimestamp > 0) {
+                val lastUpdateTimestamp = settings.weatherUpdateLastTimestamp
+                val lastUpdateSummary = remember(context, lastUpdateTimestamp) {
+                    if (lastUpdateTimestamp > 0) {
                         context.getString(
                             R.string.settings_background_updates_worker_info_summary,
-                            Date(SettingsManager.getInstance(context).weatherUpdateLastTimestamp)
-                                .getFormattedDate("yyyy-MM-dd HH:mm")
+                            Date(lastUpdateTimestamp).getFormattedDate("yyyy-MM-dd HH:mm")
                         )
                     } else {
                         null
                     }
+                }
+                PreferenceView(
+                    title = stringResource(R.string.settings_background_updates_worker_info_title),
+                    summary = lastUpdateSummary
                 ) {
                     context.startActivity(Intent(context, WorkerInfoActivity::class.java))
                 }

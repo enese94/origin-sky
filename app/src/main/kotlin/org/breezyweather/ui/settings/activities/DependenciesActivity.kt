@@ -19,6 +19,7 @@ package org.breezyweather.ui.settings.activities
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ class DependenciesActivity : BreezyActivity() {
     @Composable
     private fun ContentView() {
         val scrollBehavior = generateCollapsedScrollBehavior()
+        val listState = rememberLazyListState()
         val libraries by produceLibraries(R.raw.aboutlibraries)
 
         Material3Scaffold(
@@ -66,9 +68,10 @@ class DependenciesActivity : BreezyActivity() {
         ) {
             LibrariesContainer(
                 libraries = libraries,
+                lazyListState = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .originBottomGestureEdgeFade(),
+                    .originBottomGestureEdgeFade(scrollableState = listState),
                 contentPadding = it,
                 colors = LibraryDefaults.libraryColors(
                     libraryBackgroundColor = Color.Transparent,

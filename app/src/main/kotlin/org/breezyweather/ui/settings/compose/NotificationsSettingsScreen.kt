@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -64,6 +65,8 @@ fun NotificationsSettingsScreen(
 ) {
     val scrollBehavior = generateCollapsedScrollBehavior()
     val screenTitle = stringResource(R.string.settings_notifications)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val hasBackgroundUpdates = settings.updateInterval != UpdateInterval.INTERVAL_NEVER
 
     Material3Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -115,16 +118,16 @@ fun NotificationsSettingsScreen(
                         titleId = R.string.settings_notifications_app_updates_check,
                         summaryOnId = R.string.settings_enabled,
                         summaryOffId = R.string.settings_disabled,
-                        checked = SettingsManager.getInstance(context).isAppUpdateCheckEnabled,
+                        checked = settings.isAppUpdateCheckEnabled,
                         enabled = hasNotificationPermission,
                         card = false,
                         onValueChanged = {
-                            SettingsManager.getInstance(context).isAppUpdateCheckEnabled = it
+                            settings.isAppUpdateCheckEnabled = it
                         }
                     )
                 }
                 sectionFooterItem(R.string.notification_channel_app_updates)
-                largeSeparatorItem()
+                largeSeparatorItem("sep_app_updates")
             }
 
             sectionHeaderItem(R.string.settings_notifications_section_general)
@@ -132,46 +135,38 @@ fun NotificationsSettingsScreen(
                 SwitchPreferenceView(
                     titleId = R.string.settings_notifications_alerts_title,
                     summaryOnId = R.string.settings_enabled,
-                    summaryOffId = if (SettingsManager.getInstance(context).updateInterval !=
-                        UpdateInterval.INTERVAL_NEVER
-                    ) {
+                    summaryOffId = if (hasBackgroundUpdates) {
                         R.string.settings_disabled
                     } else {
                         R.string.settings_unavailable_no_background_updates
                     },
-                    checked = SettingsManager.getInstance(context).isAlertPushEnabled &&
-                        SettingsManager.getInstance(context).updateInterval != UpdateInterval.INTERVAL_NEVER,
-                    enabled = SettingsManager.getInstance(context).updateInterval != UpdateInterval.INTERVAL_NEVER &&
-                        hasNotificationPermission,
+                    checked = settings.isAlertPushEnabled && hasBackgroundUpdates,
+                    enabled = hasBackgroundUpdates && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isAlertPushEnabled = it
+                        settings.isAlertPushEnabled = it
                     }
                 )
                 OriginSettingsDivider()
                 SwitchPreferenceView(
                     titleId = R.string.settings_notifications_precipitations_title,
                     summaryOnId = R.string.settings_enabled,
-                    summaryOffId = if (SettingsManager.getInstance(context).updateInterval !=
-                        UpdateInterval.INTERVAL_NEVER
-                    ) {
+                    summaryOffId = if (hasBackgroundUpdates) {
                         R.string.settings_disabled
                     } else {
                         R.string.settings_unavailable_no_background_updates
                     },
-                    checked = SettingsManager.getInstance(context).isPrecipitationPushEnabled &&
-                        SettingsManager.getInstance(context).updateInterval != UpdateInterval.INTERVAL_NEVER,
-                    enabled = SettingsManager.getInstance(context).updateInterval != UpdateInterval.INTERVAL_NEVER &&
-                        hasNotificationPermission,
+                    checked = settings.isPrecipitationPushEnabled && hasBackgroundUpdates,
+                    enabled = hasBackgroundUpdates && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isPrecipitationPushEnabled = it
+                        settings.isPrecipitationPushEnabled = it
                     }
                 )
             }
             sectionFooterItem(R.string.settings_notifications_section_general)
 
-            largeSeparatorItem()
+            largeSeparatorItem("sep_general")
 
             sectionHeaderItem(R.string.settings_notifications_section_forecast)
             preferenceGroupItem("group_forecast") {
@@ -184,18 +179,18 @@ fun NotificationsSettingsScreen(
                     enabled = hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isTodayForecastEnabled = it
+                        settings.isTodayForecastEnabled = it
                         TodayForecastNotificationJob.setupTask(context, false)
                     }
                 )
                 OriginSettingsDivider()
                 TimePickerPreferenceView(
                     titleId = R.string.settings_notifications_forecast_time_today_title,
-                    currentTime = SettingsManager.getInstance(context).todayForecastTime,
+                    currentTime = settings.todayForecastTime,
                     enabled = todayForecastEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).todayForecastTime = it
+                        settings.todayForecastTime = it
                         TodayForecastNotificationJob.setupTask(context, false)
                     }
                 )
@@ -209,18 +204,18 @@ fun NotificationsSettingsScreen(
                     enabled = hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).isTomorrowForecastEnabled = it
+                        settings.isTomorrowForecastEnabled = it
                         TomorrowForecastNotificationJob.setupTask(context, false)
                     }
                 )
                 OriginSettingsDivider()
                 TimePickerPreferenceView(
                     titleId = R.string.settings_notifications_forecast_time_tomorrow_title,
-                    currentTime = SettingsManager.getInstance(context).tomorrowForecastTime,
+                    currentTime = settings.tomorrowForecastTime,
                     enabled = tomorrowForecastEnabled && hasNotificationPermission,
                     card = false,
                     onValueChanged = {
-                        SettingsManager.getInstance(context).tomorrowForecastTime = it
+                        settings.tomorrowForecastTime = it
                         TomorrowForecastNotificationJob.setupTask(context, false)
                     }
                 )

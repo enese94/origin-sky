@@ -46,9 +46,11 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -63,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.R
 import org.breezyweather.common.options.appearance.CalendarHelper
 import org.breezyweather.common.options.appearance.LocaleHelper
@@ -200,8 +205,9 @@ fun ListPreferenceView(
     val context = LocalContext.current
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
     val activeKey = if (withState) listSelectedState.value else selectedKey
-    val currentSummary = summary(context, activeKey)
-    val currentValueText = valueText?.invoke(context, activeKey)
+    val currentSummary = remember(context, activeKey, summary) { summary(context, activeKey) }
+    val currentValueText = remember(context, activeKey, valueText) { valueText?.invoke(context, activeKey) }
+    val openDialog = remember { { dialogOpenState.value = true } }
 
     if (isOriginAtmospheric) {
         OriginSettingsRow(
@@ -213,7 +219,7 @@ fun ListPreferenceView(
             enabled = enabled,
             trailingValue = currentValueText,
             showChevron = trailingContent == null,
-            onClick = { dialogOpenState.value = true },
+            onClick = openDialog,
             trailingContent = trailingContent?.let { tc ->
                 { tc(activeKey) }
             }
@@ -228,7 +234,7 @@ fun ListPreferenceView(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = themeRipple(),
-                    onClick = { dialogOpenState.value = true },
+                    onClick = openDialog,
                     enabled = enabled
                 )
                 .padding(PaddingValues(vertical = 8.dp)),
@@ -295,10 +301,15 @@ fun ListPreferenceView(
                 )
             },
             text = {
+                val entries = remember(valueArray, nameArray) { valueArray.zip(nameArray) }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    itemsIndexed(valueArray.zip(nameArray)) { i, it ->
+                    itemsIndexed(
+                        items = entries,
+                        key = { i, it -> "${i}_${it.first}" },
+                        contentType = { _, it -> if (it.second.isEmpty()) "group_header" else "radio_option" }
+                    ) { i, it ->
                         // Special case with groups
                         if (it.second.isEmpty()) {
                             Column(
@@ -371,23 +382,26 @@ fun ListPreferenceWithGroupsView(
     trailingContent: @Composable ((String) -> Unit)? = null, // value -> trailing content
     onValueChanged: (String) -> Unit,
 ) {
-    val keyList = mutableListOf<String>()
-    val nameList = mutableListOf<String>()
-    val enableList = mutableListOf<Boolean>()
-    for ((k1, v1) in values) {
-        if (k1 != null) {
-            // Typed array, so no null; we use an empty value
-            // Since it's possible to have empty keys, we must do it the other way around for the
-            // ListPreferenceView to recognize our group
-            keyList.add(k1)
-            nameList.add("")
-            enableList.add(false)
+    val (valueArray, nameArray, enableArray) = remember(values) {
+        val keyList = mutableListOf<String>()
+        val nameList = mutableListOf<String>()
+        val enableList = mutableListOf<Boolean>()
+        for ((k1, v1) in values) {
+            if (k1 != null) {
+                // Typed array, so no null; we use an empty value
+                // Since it's possible to have empty keys, we must do it the other way around for the
+                // ListPreferenceView to recognize our group
+                keyList.add(k1)
+                nameList.add("")
+                enableList.add(false)
+            }
+            for (selectableSource in v1) {
+                keyList.add(selectableSource.id)
+                nameList.add(selectableSource.displayName)
+                enableList.add(selectableSource.enabled)
+            }
         }
-        for (selectableSource in v1) {
-            keyList.add(selectableSource.id)
-            nameList.add(selectableSource.displayName)
-            enableList.add(selectableSource.enabled)
-        }
+        Triple(keyList.toTypedArray(), nameList.toTypedArray(), enableList.toTypedArray())
     }
 
     return ListPreferenceView(
@@ -396,9 +410,9 @@ fun ListPreferenceWithGroupsView(
         iconId = iconId,
         summary = summary,
         selectedKey = selectedKey,
-        valueArray = keyList.toTypedArray(),
-        nameArray = nameList.toTypedArray(),
-        enableArray = enableList.toTypedArray(),
+        valueArray = valueArray,
+        nameArray = nameArray,
+        enableArray = enableArray,
         enabled = enabled,
         colors = colors,
         withState = withState,
@@ -470,54 +484,90 @@ fun LanguagePreferenceView(
     val context = LocalContext.current
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
-    val langs = remember { LocaleHelper.getLangs(context) }
-    val currentLanguage by remember {
-        mutableStateOf(AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() ?: "")
+    val currentLanguage = remember {
+        AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() ?: ""
     }
-    val selectedLang = langs.firstOrNull { currentLanguage == it.langTag }?.langTag ?: ""
-    val applyLocale: (String) -> Unit = { it ->
-        val locale = if (it.isEmpty()) {
-            LocaleListCompat.getEmptyLocaleList()
+    val initialDisplayName = remember(context, currentLanguage) {
+        if (currentLanguage.isEmpty()) {
+            context.getString(R.string.settings_follow_system)
         } else {
-            LocaleListCompat.forLanguageTags(it)
+            LocaleHelper.getLocalizedDisplayName(currentLanguage).ifEmpty {
+                context.getString(R.string.settings_follow_system)
+            }
         }
-        // Since Android 13, if a night mode is persisted for the app, a new app-specific language is
-        // only persisted if it was previously reset to "follow system". See BreezyWeather.updateDayNightMode()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !locale.isEmpty) {
-            context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.getEmptyLocaleList()
-        }
-        AppCompatDelegate.setApplicationLocales(locale)
-        SettingsManager.getInstance(context).languageUpdateLastTimestamp = Date().time
     }
+    var langs by remember(context) {
+        mutableStateOf<ImmutableList<LocaleHelper.Language>>(persistentListOf())
+    }
+    LaunchedEffect(context) {
+        langs = withContext(Dispatchers.IO) {
+            LocaleHelper.getLangs(context)
+        }
+    }
+    val selectedLang = remember(langs, currentLanguage) {
+        if (langs.isEmpty()) {
+            currentLanguage
+        } else {
+            langs.firstOrNull { currentLanguage == it.langTag }?.langTag ?: ""
+        }
+    }
+    val (valueArray, nameArray) = remember(langs, selectedLang, initialDisplayName) {
+        if (langs.isEmpty()) {
+            arrayOf(selectedLang) to arrayOf(initialDisplayName)
+        } else {
+            langs.map { it.langTag }.toTypedArray() to langs.map { it.displayName }.toTypedArray()
+        }
+    }
+    val resolveDisplayName: (Context, String) -> String = remember(langs, initialDisplayName) {
+        { _, value ->
+            langs.firstOrNull { value == it.langTag }?.displayName ?: initialDisplayName
+        }
+    }
+    val applyLocale: (String) -> Unit = remember(context) {
+        { it ->
+            val locale = if (it.isEmpty()) {
+                LocaleListCompat.getEmptyLocaleList()
+            } else {
+                LocaleListCompat.forLanguageTags(it)
+            }
+            // Since Android 13, if a night mode is persisted for the app, a new app-specific language is
+            // only persisted if it was previously reset to "follow system". See BreezyWeather.updateDayNightMode()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !locale.isEmpty) {
+                context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.getEmptyLocaleList()
+            }
+            AppCompatDelegate.setApplicationLocales(locale)
+            SettingsManager.getInstance(context).languageUpdateLastTimestamp = Date().time
+        }
+    }
+    val summaryProvider: (Context, String) -> String? = remember(isOriginAtmospheric, resolveDisplayName) {
+        if (isOriginAtmospheric) {
+            { _, _ -> null }
+        } else {
+            resolveDisplayName
+        }
+    }
+    val valueTextProvider: ((Context, String) -> String?)? = if (isOriginAtmospheric) resolveDisplayName else null
 
     if (card) {
         ListPreferenceViewWithCard(
             title = stringResource(titleId),
-            summary = { _, value ->
-                if (isOriginAtmospheric) null else langs.firstOrNull { value == it.langTag }?.displayName ?: ""
-            },
+            summary = summaryProvider,
             selectedKey = selectedLang,
-            valueArray = langs.map { it.langTag }.toTypedArray(),
-            nameArray = langs.map { it.displayName }.toTypedArray(),
+            valueArray = valueArray,
+            nameArray = nameArray,
             isFirst = isFirst,
             isLast = isLast,
-            valueText = if (isOriginAtmospheric) {
-                { _, value -> langs.firstOrNull { value == it.langTag }?.displayName ?: "" }
-            } else null,
+            valueText = valueTextProvider,
             onValueChanged = applyLocale
         )
     } else {
         ListPreferenceView(
             title = stringResource(titleId),
-            summary = { _, value ->
-                if (isOriginAtmospheric) null else langs.firstOrNull { value == it.langTag }?.displayName ?: ""
-            },
+            summary = summaryProvider,
             selectedKey = selectedLang,
-            valueArray = langs.map { it.langTag }.toTypedArray(),
-            nameArray = langs.map { it.displayName }.toTypedArray(),
-            valueText = if (isOriginAtmospheric) {
-                { _, value -> langs.firstOrNull { value == it.langTag }?.displayName ?: "" }
-            } else null,
+            valueArray = valueArray,
+            nameArray = nameArray,
+            valueText = valueTextProvider,
             onValueChanged = applyLocale
         )
     }
@@ -533,43 +583,72 @@ fun CalendarPreferenceView(
     val context = LocalContext.current
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
 
-    val calendars = remember { CalendarHelper.getCalendars(context) }
-    val currentCalendar by remember {
-        mutableStateOf(SettingsManager.getInstance(context).alternateCalendar)
+    val currentCalendar = remember(context) {
+        SettingsManager.getInstance(context).alternateCalendar
     }
-    val selectedCal = calendars.firstOrNull { currentCalendar == it.id }?.id ?: ""
-    val applyCalendar: (String) -> Unit = {
-        SettingsManager.getInstance(context).alternateCalendar = it
+    val noneLabel = stringResource(R.string.settings_none)
+    var calendars by remember(context) {
+        mutableStateOf<ImmutableList<CalendarHelper.AlternateCalendar>>(persistentListOf())
     }
+    LaunchedEffect(context) {
+        calendars = withContext(Dispatchers.IO) {
+            CalendarHelper.getCalendars(context)
+        }
+    }
+    val selectedCal = remember(calendars, currentCalendar) {
+        if (calendars.isEmpty()) {
+            currentCalendar
+        } else {
+            calendars.firstOrNull { currentCalendar == it.id }?.id ?: ""
+        }
+    }
+    val (valueArray, nameArray) = remember(calendars, selectedCal, noneLabel) {
+        if (calendars.isEmpty()) {
+            arrayOf(selectedCal) to arrayOf(if (selectedCal.isEmpty() || selectedCal == "none") noneLabel else "")
+        } else {
+            calendars.map { it.id }.toTypedArray() to calendars.map { it.displayName }.toTypedArray()
+        }
+    }
+    val resolveDisplayName: (Context, String) -> String = remember(calendars, noneLabel) {
+        { _, value ->
+            calendars.firstOrNull { value == it.id }?.displayName
+                ?: if (value.isEmpty() || value == "none") noneLabel else ""
+        }
+    }
+    val applyCalendar: (String) -> Unit = remember(context) {
+        {
+            SettingsManager.getInstance(context).alternateCalendar = it
+        }
+    }
+    val summaryProvider: (Context, String) -> String? = remember(isOriginAtmospheric, resolveDisplayName) {
+        if (isOriginAtmospheric) {
+            { _, _ -> null }
+        } else {
+            resolveDisplayName
+        }
+    }
+    val valueTextProvider: ((Context, String) -> String?)? = if (isOriginAtmospheric) resolveDisplayName else null
 
     if (card) {
         ListPreferenceViewWithCard(
             title = stringResource(titleId),
-            summary = { _, value ->
-                if (isOriginAtmospheric) null else calendars.firstOrNull { value == it.id }?.displayName ?: ""
-            },
+            summary = summaryProvider,
             selectedKey = selectedCal,
-            valueArray = calendars.map { it.id }.toTypedArray(),
-            nameArray = calendars.map { it.displayName }.toTypedArray(),
+            valueArray = valueArray,
+            nameArray = nameArray,
             isFirst = isFirst,
             isLast = isLast,
-            valueText = if (isOriginAtmospheric) {
-                { _, value -> calendars.firstOrNull { value == it.id }?.displayName ?: "" }
-            } else null,
+            valueText = valueTextProvider,
             onValueChanged = applyCalendar
         )
     } else {
         ListPreferenceView(
             title = stringResource(titleId),
-            summary = { _, value ->
-                if (isOriginAtmospheric) null else calendars.firstOrNull { value == it.id }?.displayName ?: ""
-            },
+            summary = summaryProvider,
             selectedKey = selectedCal,
-            valueArray = calendars.map { it.id }.toTypedArray(),
-            nameArray = calendars.map { it.displayName }.toTypedArray(),
-            valueText = if (isOriginAtmospheric) {
-                { _, value -> calendars.firstOrNull { value == it.id }?.displayName ?: "" }
-            } else null,
+            valueArray = valueArray,
+            nameArray = nameArray,
+            valueText = valueTextProvider,
             onValueChanged = applyCalendar
         )
     }

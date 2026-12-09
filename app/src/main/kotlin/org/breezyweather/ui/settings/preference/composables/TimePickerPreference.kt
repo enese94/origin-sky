@@ -117,31 +117,39 @@ private fun TimePickerPreferenceView(
     val showingPicker = remember { mutableStateOf(true) }
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val is12Hour = context.is12Hour
+    val is12Hour = remember(context) { context.is12Hour }
     val isOriginAtmospheric = LocalIsOriginAtmosphericSurface.current
-    val time = SimpleDateFormat("HH:mm", Locale.ENGLISH).parse(currentTimeState.value)
-    val currentSummary = time?.getFormattedTime(null, context, is12Hour)
+    val time = remember(currentTimeState.value) {
+        SimpleDateFormat("HH:mm", Locale.ENGLISH).parse(currentTimeState.value)
+    }
+    val currentSummary = remember(time, context, is12Hour) {
+        time?.getFormattedTime(null, context, is12Hour)
+    }
+    val openTimePicker = remember { { showTimePicker = true } }
 
     if (isOriginAtmospheric) {
-        val rowContent: @Composable () -> Unit = {
-            OriginSettingsRow(
-                title = title,
-                enabled = enabled,
-                trailingValue = currentSummary,
-                showChevron = true,
-                onClick = { showTimePicker = true }
-            )
-        }
         if (card) {
             Material3ExpressiveCardListItem(
                 elevation = if (enabled) defaultCardListItemElevation else 0.dp,
                 isFirst = isFirst,
                 isLast = isLast
             ) {
-                rowContent()
+                OriginSettingsRow(
+                    title = title,
+                    enabled = enabled,
+                    trailingValue = currentSummary,
+                    showChevron = true,
+                    onClick = openTimePicker
+                )
             }
         } else {
-            rowContent()
+            OriginSettingsRow(
+                title = title,
+                enabled = enabled,
+                trailingValue = currentSummary,
+                showChevron = true,
+                onClick = openTimePicker
+            )
         }
     } else {
         Material3ExpressiveCardListItem(
@@ -156,7 +164,7 @@ private fun TimePickerPreferenceView(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = themeRipple(),
-                        onClick = { showTimePicker = true },
+                        onClick = openTimePicker,
                         enabled = enabled
                     )
                     .padding(dimensionResource(R.dimen.normal_margin)),

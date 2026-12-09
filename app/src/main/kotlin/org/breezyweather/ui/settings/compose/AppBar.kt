@@ -51,15 +51,19 @@ fun AboutActivityIconButton(
     context: Context,
     modifier: Modifier = Modifier,
 ) {
+    val onClick = remember(context) { { IntentHelper.startAboutActivity(context) } }
     if (LocalIsOriginAtmosphericSurface.current) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
-            targetValue = if (isPressed) 0.94f else 1f,
-            animationSpec = spring(
+        val springSpec = remember {
+            spring<Float>(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
-            ),
+            )
+        }
+        val scale by animateFloatAsState(
+            targetValue = if (isPressed) 0.94f else 1f,
+            animationSpec = springSpec,
             label = "originAboutButtonScale"
         )
         Box(
@@ -78,7 +82,7 @@ fun AboutActivityIconButton(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
-                    onClick = { IntentHelper.startAboutActivity(context) }
+                    onClick = onClick
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -92,7 +96,7 @@ fun AboutActivityIconButton(
     } else {
         IconButton(
             modifier = modifier,
-            onClick = { IntentHelper.startAboutActivity(context) }
+            onClick = onClick
         ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
