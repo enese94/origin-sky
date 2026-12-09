@@ -31,9 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.TextStyle
@@ -259,11 +259,15 @@ fun EphemerisChart(
             modelProducer = modelProducer,
             modifier = hostModifier
                 .height(chartHeightDp)
-                .graphicsLayer {
+                .drawWithContent {
                     val p = revealProgress.value
-                    alpha = (p * 1.6f).coerceAtMost(1f)
-                    scaleY = 0.18f + 0.82f * p
-                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    if (p >= 1f) {
+                        drawContent()
+                    } else if (p > 0f) {
+                        clipRect(right = size.width * p) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
                 },
             scrollState = rememberVicoScrollState(scrollEnabled = false),
             animateIn = false,
