@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -389,9 +390,12 @@ fun BreezyLineChart(
     val revealProgress = remember(modelProducer) { Animatable(if (shouldReveal) 0f else 1f) }
     LaunchedEffect(modelProducer, shouldReveal) {
         if (shouldReveal && revealProgress.value < 1f) {
+            // Wait two frames so Vico's initial modelProducer transaction has populated before revealing.
+            withFrameNanos { }
+            withFrameNanos { }
             revealProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
             )
         } else if (!shouldReveal) {
             revealProgress.snapTo(1f)
@@ -462,8 +466,8 @@ fun BreezyLineChart(
                 .height(chartHeightDp)
                 .graphicsLayer {
                     val p = revealProgress.value
-                    alpha = p
-                    scaleY = 0.94f + 0.06f * p
+                    alpha = (p * 1.6f).coerceAtMost(1f)
+                    scaleY = 0.18f + 0.82f * p
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 },
             scrollState = rememberVicoScrollState(scrollEnabled = false),
