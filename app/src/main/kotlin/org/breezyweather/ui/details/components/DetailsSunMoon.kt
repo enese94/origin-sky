@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
@@ -54,10 +56,14 @@ import breezyweather.domain.weather.model.Astro
 import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.MoonPhase
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.breezyweather.BreezyWeather
 import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
@@ -87,13 +93,17 @@ import kotlin.time.DurationUnit
 fun DetailsSunMoon(
     location: Location,
     today: Daily,
-    sunTimes: List<Astro>,
-    moonTimes: List<Astro>,
+    sunTimes: ImmutableList<Astro>,
+    moonTimes: ImmutableList<Astro>,
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -102,11 +112,11 @@ fun DetailsSunMoon(
         )
     ) {
         if (today.sun?.isValid == true || today.moon?.isValid == true) {
-            item {
+            item(key = "ephemeris_chart", contentType = "chart") {
                 EphemerisChart(location, today, sunTimes, moonTimes)
             }
         }
-        item {
+        item(key = "ephemeris_card", contentType = "ephemeris_card") {
             if (today.sun?.isValid == true || today.moon?.isValid == true || today.moonPhase?.isValid == true) {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                 Material3ExpressiveCardListItem(
@@ -135,13 +145,13 @@ fun DetailsSunMoon(
                 )
             }
         }
-        item {
+        item(key = "ephemeris_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "ephemeris_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.ephemeris_about))
         }
-        item {
+        item(key = "ephemeris_about_card", contentType = "card_text") {
             DetailsCardText(
                 stringResource(R.string.ephemeris_about_rise) +
                     " " +
@@ -160,32 +170,32 @@ fun DetailsSunMoon(
 fun EphemerisChart(
     location: Location,
     today: Daily,
-    sunTimes: List<Astro>,
-    moonTimes: List<Astro>,
+    sunTimes: ImmutableList<Astro>,
+    moonTimes: ImmutableList<Astro>,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
 
-    val startingDate = remember(today) {
+    val startingDate = remember(today, location.timeZone) {
         today.date.toTimezoneSpecificHour(location.timeZone)
     }
-    val endingDate = remember(today) {
+    val endingDate = remember(today, location.timeZone) {
         today.date.toCalendarWithTimeZone(location.timeZone).apply {
             add(Calendar.DAY_OF_MONTH, 1)
         }.time.toTimezoneSpecificHour(location.timeZone, 0)
     }
-
-    val mappedSunValues = remember(today) {
-        getMappedAstroValues(location, sunTimes, isSun = true, startingDate, endingDate)
-    }
-
-    val mappedMoonValues = remember(today) {
-        getMappedAstroValues(location, moonTimes, isSun = false, startingDate, endingDate)
+    val hasMoonSeries = remember(moonTimes) {
+        moonTimes.any { it.riseDate != null } && moonTimes.any { it.setDate != null }
     }
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
-    LaunchedEffect(mappedMoonValues, mappedSunValues) {
+    LaunchedEffect(today, sunTimes, moonTimes, location) {
+        val (mappedSunValues, mappedMoonValues) = withContext(Dispatchers.Default) {
+            val sun = getMappedAstroValues(location, sunTimes, isSun = true, startingDate, endingDate)
+            val moon = getMappedAstroValues(location, moonTimes, isSun = false, startingDate, endingDate)
+            sun to moon
+        }
         modelProducer.runTransaction {
             lineModel {
                 if (mappedMoonValues.isNotEmpty()) {
@@ -204,9 +214,8 @@ fun EphemerisChart(
         }
     }
 
-    // Pre-compute formatter to avoid composable calls in remember blocks
-    val formatter = remember(context, locale) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale) {
+        CartesianValueFormatter { _, value, _ ->
             TemperatureUnit.CELSIUS.format(
                 context = context,
                 value = value,
@@ -216,12 +225,8 @@ fun EphemerisChart(
             )
         }
     }
-
-    EphemerisChart(
-        location,
-        modelProducer,
-        { _: Any?, value: Double, _: Any? -> formatter(value) },
-        lineColors = if (mappedMoonValues.isNotEmpty()) {
+    val lineColors = remember(hasMoonSeries) {
+        if (hasMoonSeries) {
             persistentListOf(
                 WeatherThemeColors.getBrighterColor(WeatherThemeColors.MOON_THEME_COLOR), // Moon
                 WeatherThemeColors.SUN_THEME_COLOR // Sun
@@ -230,7 +235,14 @@ fun EphemerisChart(
             persistentListOf(
                 WeatherThemeColors.SUN_THEME_COLOR // Sun
             )
-        },
+        }
+    }
+
+    EphemerisChart(
+        location,
+        modelProducer,
+        endAxisValueFormatter,
+        lineColors = lineColors,
         startingDate = startingDate.time,
         endingDate = endingDate.time
     )

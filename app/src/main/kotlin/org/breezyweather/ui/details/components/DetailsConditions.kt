@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
@@ -57,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,7 @@ import breezyweather.domain.weather.model.Normals
 import breezyweather.domain.weather.reference.WeatherCode
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -109,6 +112,7 @@ import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.IconCartesianMarker
 import org.breezyweather.ui.common.widgets.AnimatableIconView
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
 import org.breezyweather.unit.formatting.UnitWidth
@@ -122,6 +126,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+
+private val ConditionsPillShape = RoundedCornerShape(999.dp)
 
 @Composable
 fun DetailsConditions(
@@ -156,11 +162,12 @@ fun DetailsConditions(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, Hourly>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -185,11 +192,12 @@ fun DetailsConditions(
         }.toImmutableMap()
     }
     var activeProbabilityItem: Pair<Date, Ratio>? by remember { mutableStateOf(null) }
+    val currentMappedProbabilityValues by rememberUpdatedState(mappedProbabilityValues)
     val probabilityMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeProbabilityItem = targets.firstOrNull()?.let { target ->
-                    mappedProbabilityValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedProbabilityValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -211,9 +219,13 @@ fun DetailsConditions(
         stringResource(R.string.colon_separator)
     val coolingPrefix = stringResource(R.string.temperature_degree_day_cooling) +
         stringResource(R.string.colon_separator)
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -221,7 +233,7 @@ fun DetailsConditions(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "temp_header", contentType = "header") {
             TemperatureHeader(
                 location,
                 daily,
@@ -231,11 +243,11 @@ fun DetailsConditions(
                 temperatureUnit
             )
         }
-        item {
+        item(key = "temp_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "temp_chart", contentType = "chart") {
                 TemperatureChart(
                     location,
                     mappedValues,
@@ -247,14 +259,14 @@ fun DetailsConditions(
                 )
             }
         } else {
-            item {
+            item(key = "temp_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
-        item {
+        item(key = "temp_switcher", contentType = "switcher") {
             TemperatureSwitcher(setShowRealTemp, selectedChart != DetailScreen.TAG_FEELS_LIKE)
         }
-        item {
+        item(key = "temp_details_caption", contentType = "caption") {
             Text(
                 text = stringResource(
                     if (selectedChart != DetailScreen.TAG_FEELS_LIKE) {
@@ -270,13 +282,13 @@ fun DetailsConditions(
         if ((daily.day?.weatherSummary != null && daily.day!!.weatherText != daily.day!!.weatherSummary) ||
             (daily.night?.weatherSummary != null && daily.night!!.weatherText != daily.night!!.weatherSummary)
         ) {
-            item {
+            item(key = "summary_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            item {
+            item(key = "summary_header", contentType = "section_header") {
                 DetailsSectionHeader(stringResource(R.string.daily_summary))
             }
-            item {
+            item(key = "summary_card", contentType = "card_text") {
                 DetailsCardText(
                     buildString {
                         if (daily.day?.weatherSummary == daily.night?.weatherSummary) {
@@ -314,11 +326,11 @@ fun DetailsConditions(
                         .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
             }
 
-            item {
+            item(key = "degree_day_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
             if ((daily.degreeDay?.heating?.value ?: 0) > 0) {
-                item {
+                item(key = "degree_day_heating", contentType = "degree_day") {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
@@ -349,7 +361,7 @@ fun DetailsConditions(
                     }
                 }
             } else if ((daily.degreeDay?.cooling?.value ?: 0) > 0) {
-                item {
+                item(key = "degree_day_cooling", contentType = "degree_day") {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
@@ -385,29 +397,29 @@ fun DetailsConditions(
             daily.night?.precipitationProbability != null ||
             mappedProbabilityValues.isNotEmpty()
         ) {
-            item {
+            item(key = "prec_prob_top_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            item {
+            item(key = "prec_prob_divider", contentType = "divider") {
                 DetailsSectionDivider()
             }
-            item {
+            item(key = "prec_prob_title", contentType = "section_title") {
                 Text(
                     text = stringResource(R.string.precipitation_probability),
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
-            item {
+            item(key = "prec_prob_title_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            item {
+            item(key = "prec_prob_header", contentType = "header") {
                 PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
             }
-            item {
+            item(key = "prec_prob_header_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-                item {
+                item(key = "prec_prob_chart", contentType = "chart") {
                     PrecipitationProbabilityChart(
                         location,
                         mappedProbabilityValues,
@@ -416,12 +428,12 @@ fun DetailsConditions(
                     )
                 }
             } else {
-                item {
+                item(key = "prec_prob_chart_unavailable", contentType = "unavailable_chart") {
                     UnavailableChart(mappedProbabilityValues.size)
                 }
             }
             // TODO: Short explanation
-            item {
+            item(key = "prec_prob_details", contentType = "details") {
                 PrecipitationProbabilityDetails(
                     daily.day?.precipitationProbability,
                     daily.night?.precipitationProbability
@@ -481,7 +493,7 @@ private fun TemperatureSwitcher(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConditionsPillShape)
             .background(trackColor)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -489,7 +501,7 @@ private fun TemperatureSwitcher(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(ConditionsPillShape)
                 .background(if (showRealTemp) Color(0x2EFFFFFF) else Color.Transparent)
                 .clickable { onRealTempSwitch(true) }
                 .padding(vertical = 7.dp),
@@ -507,7 +519,7 @@ private fun TemperatureSwitcher(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(ConditionsPillShape)
                 .background(if (!showRealTemp) Color(0x2EFFFFFF) else Color.Transparent)
                 .clickable { onRealTempSwitch(false) }
                 .padding(vertical = 7.dp),
@@ -762,7 +774,8 @@ fun WeatherCondition(
         modifier = modifier.fillMaxWidth()
     ) {
         if (weatherCode != null) {
-            val provider = ResourcesProviderFactory.newInstance
+            val iconProviderKey = remember(context) { SettingsManager.getInstance(context).iconProvider }
+            val provider = remember(iconProviderKey) { ResourcesProviderFactory.newInstance }
             if (animated) {
                 AndroidView(
                     factory = {
@@ -781,8 +794,14 @@ fun WeatherCondition(
                         .size(dimensionResource(R.dimen.small_weather_icon_size))
                 )
             } else {
+                val iconSizePx = with(LocalDensity.current) {
+                    dimensionResource(R.dimen.small_weather_icon_size).roundToPx()
+                }
+                val iconBitmap = remember(iconProviderKey, weatherCode, isDaytime, iconSizePx) {
+                    DetailsChartIconCache.getWeatherIcon(provider, iconProviderKey, weatherCode, isDaytime, iconSizePx)
+                }
                 Image(
-                    bitmap = provider.getWeatherIcon(weatherCode, isDaytime).toBitmap().asImageBitmap(),
+                    bitmap = iconBitmap,
                     contentDescription = null,
                     modifier = Modifier
                         .size(dimensionResource(R.dimen.small_weather_icon_size))
@@ -827,10 +846,11 @@ private fun TemperatureChart(
 ) {
     val locale = currentLocale()
     val normalShortLabel = stringResource(R.string.temperature_normal_short)
-
-    val provider = ResourcesProviderFactory.newInstance
+    val context = LocalContext.current
+    val iconProviderKey = remember(context) { SettingsManager.getInstance(context).iconProvider }
+    val provider = remember(iconProviderKey) { ResourcesProviderFactory.newInstance }
     val step = temperatureUnit.chartStep
-    val minY = remember(mappedValues, showRealTemp, normals) {
+    val minY = remember(mappedValues, showRealTemp, normals, temperatureUnit) {
         if (showRealTemp) {
             mappedValues.values.minOf { it.temperature!!.temperature!!.inDeciCelsius }
         } else {
@@ -844,7 +864,7 @@ private fun TemperatureChart(
             } ?: it
         }.deciCelsius.toDouble(temperatureUnit).roundDownToNearestMultiplier(step)
     }
-    val maxY = remember(mappedValues, showRealTemp, normals) {
+    val maxY = remember(mappedValues, showRealTemp, normals, temperatureUnit) {
         if (showRealTemp) {
             mappedValues.values.maxOf { it.temperature!!.temperature!!.inDeciCelsius }
         } else {
@@ -861,9 +881,8 @@ private fun TemperatureChart(
 
     val modelProducer = remember { CartesianChartModelProducer() }
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
-    val context = LocalContext.current
 
-    LaunchedEffect(mappedValues, showRealTemp) {
+    LaunchedEffect(mappedValues, showRealTemp, temperatureUnit) {
         modelProducer.runTransaction {
             lineModel {
                 series(
@@ -889,27 +908,36 @@ private fun TemperatureChart(
     }
 
     // Pre-compute formatter - use non-composable formatMeasure to avoid @Composable calls in remember blocks
-    val endAxisFormatter = remember(locale, temperatureUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, temperatureUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toTemperature(temperatureUnit)
                 .format(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW, locale = locale)
         }
     }
 
-    val topIcons = remember(mappedValues, provider, iconSizePx) {
-        val iconCache = mutableMapOf<Pair<WeatherCode, Boolean>, androidx.compose.ui.graphics.ImageBitmap>()
-        buildMap {
+    val topIcons = remember(mappedValues, iconProviderKey, iconSizePx) {
+        buildMap(mappedValues.size) {
             mappedValues.forEach { (x, hourly) ->
                 val code = hourly.weatherCode ?: return@forEach
-                val key = code to hourly.isDaylight
-                val bmp = iconCache.getOrPut(key) {
-                    ResourceHelper.getWeatherIcon(provider, code, hourly.isDaylight)
-                        .toBitmap(iconSizePx, iconSizePx)
-                        .asImageBitmap()
-                }
-                put(x, bmp)
+                put(
+                    x,
+                    DetailsChartIconCache.getWeatherIcon(provider, iconProviderKey, code, hourly.isDaylight, iconSizePx)
+                )
             }
         }
+    }
+
+    val trendHorizontalLines = remember(normals, temperatureUnit, normalShortLabel) {
+        buildMap {
+            normals?.let {
+                it.daytimeTemperature?.let { normal ->
+                    put(normal.toDouble(temperatureUnit), normalShortLabel)
+                }
+                it.nighttimeTemperature?.let { normal ->
+                    put(normal.toDouble(temperatureUnit), normalShortLabel)
+                }
+            }
+        }.toImmutableMap()
     }
 
     BreezyLineChart(
@@ -919,8 +947,8 @@ private fun TemperatureChart(
         maxY = maxY,
         topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
         topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        colors = remember {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(temperatureUnit) {
             persistentListOf(
                 persistentMapOf(
                     47.celsius.toDouble(temperatureUnit).toFloat() to Color(71, 14, 0),
@@ -943,24 +971,9 @@ private fun TemperatureChart(
                 )
             )
         },
-        trendHorizontalLines = buildMap {
-            normals?.let {
-                it.daytimeTemperature?.let { normal ->
-                    put(
-                        normal.toDouble(temperatureUnit),
-                        normalShortLabel
-                    )
-                }
-                it.nighttimeTemperature?.let { normal ->
-                    put(
-                        normal.toDouble(temperatureUnit),
-                        normalShortLabel
-                    )
-                }
-            }
-        }.toImmutableMap(),
+        trendHorizontalLines = trendHorizontalLines,
         minY = minY,
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
+        endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }

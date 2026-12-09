@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +47,7 @@ import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Hourly
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -72,6 +75,7 @@ import org.breezyweather.domain.weather.model.getRangeContentDescriptionSummary
 import org.breezyweather.domain.weather.model.getRangeSummary
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.TimeTopAxisItemPlacer
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.ratio.Ratio
 import org.breezyweather.unit.ratio.Ratio.Companion.percent
@@ -108,11 +112,12 @@ fun DetailsHumidity(
         }.toImmutableMap()
     }
     var activeHumidityItem: Pair<Date, Ratio>? by remember { mutableStateOf(null) }
+    val currentMappedHumidityValues by rememberUpdatedState(mappedHumidityValues)
     val humidityMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeHumidityItem = targets.firstOrNull()?.let { target ->
-                    mappedHumidityValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedHumidityValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -137,11 +142,12 @@ fun DetailsHumidity(
         }.toImmutableMap()
     }
     var activeDewPointItem: Pair<Date, Temperature>? by remember { mutableStateOf(null) }
+    val currentMappedDewPointValues by rememberUpdatedState(mappedDewPointValues)
     val dewPointMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeDewPointItem = targets.firstOrNull()?.let { target ->
-                    mappedDewPointValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedDewPointValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -156,9 +162,13 @@ fun DetailsHumidity(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -166,65 +176,65 @@ fun DetailsHumidity(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "humidity_header", contentType = "header") {
             HumidityHeader(location, daily, activeHumidityItem, defaultHumidityValue)
         }
-        item {
+        item(key = "humidity_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedHumidityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "humidity_chart", contentType = "chart") {
                 HumidityChart(location, mappedHumidityValues, daily, humidityMarkerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "humidity_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedHumidityValues.size)
             }
         }
         // TODO: Daily summary
-        item {
+        item(key = "humidity_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "humidity_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.humidity_about))
         }
-        item {
+        item(key = "humidity_about_card", contentType = "card_text") {
             DetailsCardText(stringResource(R.string.humidity_about_description))
         }
-        item {
+        item(key = "dew_point_divider", contentType = "divider") {
             DetailsSectionDivider()
         }
-        item {
+        item(key = "dew_point_title", contentType = "section_title") {
             Text(
                 text = stringResource(R.string.dew_point),
                 style = MaterialTheme.typography.headlineSmall
             )
         }
-        item {
+        item(key = "dew_point_title_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "dew_point_header", contentType = "header") {
             DewPointHeader(location, daily, activeDewPointItem, defaultDewPointValue, temperatureUnit)
         }
-        item {
+        item(key = "dew_point_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedDewPointValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "dew_point_chart", contentType = "chart") {
                 DewPointChart(location, mappedDewPointValues, daily, temperatureUnit, dewPointMarkerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "dew_point_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedDewPointValues.size)
             }
         }
-        item {
+        item(key = "dew_point_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "dew_point_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.dew_point_about))
         }
-        item {
+        item(key = "dew_point_about_card", contentType = "card_text") {
             DetailsCardText(
                 stringResource(
                     R.string.dew_point_about_description,
@@ -337,11 +347,11 @@ private fun HumidityChart(
         }
     }
 
-    val endAxisFormatter = remember(context, locale) {
-        { value: Double -> value.percent.formatPercent(context) }
+    val endAxisValueFormatter = remember(context, locale) {
+        CartesianValueFormatter { _, value, _ -> value.percent.formatPercent(context) }
     }
-    val topAxisFormatter = remember(mappedValues, context, locale) {
-        { value: Double ->
+    val topAxisValueFormatter = remember(mappedValues, context, locale) {
+        CartesianValueFormatter { _, value, _ ->
             mappedValues.getOrElse(value.toLong()) { null }?.formatPercent(context, UnitWidth.NARROW) ?: "-"
         }
     }
@@ -354,7 +364,7 @@ private fun HumidityChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
+        endAxisValueFormatter = endAxisValueFormatter,
         colors = remember {
             persistentListOf(
                 persistentMapOf(
@@ -375,7 +385,7 @@ private fun HumidityChart(
                 )
             )
         },
-        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
+        topAxisValueFormatter = topAxisValueFormatter,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
         markerVisibilityListener = markerVisibilityListener
     )
@@ -516,14 +526,14 @@ private fun DewPointChart(
 
     val context = LocalContext.current
 
-    val endAxisFormatter = remember(context, locale, temperatureUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, temperatureUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toTemperature(temperatureUnit)
                 .formatMeasure(context, temperatureUnit, valueWidth = UnitWidth.NARROW, unitWidth = UnitWidth.NARROW)
         }
     }
-    val topAxisFormatter = remember(mappedValues, context, locale, temperatureUnit) {
-        { value: Double ->
+    val topAxisValueFormatter = remember(mappedValues, context, locale, temperatureUnit) {
+        CartesianValueFormatter { _, value, _ ->
             mappedValues.getOrElse(value.toLong()) { null }?.formatMeasure(
                 context,
                 temperatureUnit,
@@ -541,8 +551,8 @@ private fun DewPointChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        colors = remember {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(temperatureUnit) {
             persistentListOf(
                 persistentMapOf(
                     // TODO: Duplicate of temperature colors
@@ -562,9 +572,9 @@ private fun DewPointChart(
                 )
             )
         },
-        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
+        topAxisValueFormatter = topAxisValueFormatter,
         minY = minY,
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
+        endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }

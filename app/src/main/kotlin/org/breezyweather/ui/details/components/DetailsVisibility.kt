@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,7 @@ import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Hourly
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -84,6 +87,7 @@ import org.breezyweather.domain.weather.model.getRangeSummary
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.TimeTopAxisItemPlacer
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.distance.Distance
 import org.breezyweather.unit.distance.Distance.Companion.meters
 import org.breezyweather.unit.distance.toDistance
@@ -110,11 +114,12 @@ fun DetailsVisibility(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, Distance>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -129,9 +134,13 @@ fun DetailsVisibility(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -139,38 +148,38 @@ fun DetailsVisibility(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "vis_header", contentType = "header") {
             VisibilityHeader(location, daily, activeItem, defaultValue)
         }
-        item {
+        item(key = "vis_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "vis_chart", contentType = "chart") {
                 VisibilityChart(location, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "vis_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
-        item {
+        item(key = "vis_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         // TODO: Daily summary
-        item {
+        item(key = "vis_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.visibility_about))
         }
-        item {
+        item(key = "vis_about_card", contentType = "card_text") {
             DetailsCardText(stringResource(R.string.visibility_about_description))
         }
-        item {
+        item(key = "vis_scale_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "vis_scale_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.visibility_scale))
         }
-        item {
+        item(key = "vis_scale", contentType = "scale") {
             VisibilityScale()
         }
         bottomDetailsInset()
@@ -301,24 +310,24 @@ private fun VisibilityChart(
     val context = LocalContext.current
     val locale = currentLocale()
 
-    val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
-    val maxY = remember(mappedValues) {
+    val distanceUnit = remember(context) { SettingsManager.getInstance(context).getDistanceUnit(context) }
+    val maxY = remember(mappedValues, distanceUnit) {
         max(
             // This value makes it, once rounded, a minimum of 75000 ft
             22850.0, // TODO: Make this a const
             mappedValues.values.maxOf { it.inMeters }
         ).meters.toDouble(distanceUnit)
     }
-    val step = remember(mappedValues) {
+    val step = remember(maxY, distanceUnit) {
         distanceUnit.chartStep(maxY)
     }
-    val maxYRounded = remember(mappedValues) {
+    val maxYRounded = remember(maxY, step) {
         maxY.roundUpToNearestMultiplier(step)
     }
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
-    LaunchedEffect(mappedValues) {
+    LaunchedEffect(mappedValues, distanceUnit) {
         modelProducer.runTransaction {
             lineModel {
                 series(
@@ -329,14 +338,13 @@ private fun VisibilityChart(
         }
     }
 
-    // Pre-compute formatters to avoid composable calls in remember blocks
-    val endAxisFormatter = remember(context, locale, distanceUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, distanceUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toDistance(distanceUnit).formatMeasure(context)
         }
     }
-    val topAxisFormatter = remember(mappedValues, context, locale) {
-        { value: Double ->
+    val topAxisValueFormatter = remember(mappedValues, context, locale) {
+        CartesianValueFormatter { _, value, _ ->
             mappedValues.getOrElse(value.toLong()) { null }?.formatValue(context) ?: "-"
         }
     }
@@ -349,8 +357,8 @@ private fun VisibilityChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        colors = remember {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(distanceUnit) {
             persistentListOf(
                 persistentMapOf(
                     20000.meters.toDouble(distanceUnit).toFloat() to Color(119, 141, 120),
@@ -365,8 +373,8 @@ private fun VisibilityChart(
                 )
             )
         },
-        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
+        topAxisValueFormatter = topAxisValueFormatter,
+        endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }

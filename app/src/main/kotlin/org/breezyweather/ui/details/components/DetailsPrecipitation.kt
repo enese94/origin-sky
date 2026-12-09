@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +57,7 @@ import breezyweather.domain.weather.model.PrecipitationDuration
 import breezyweather.domain.weather.model.PrecipitationProbability
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
@@ -82,6 +85,7 @@ import org.breezyweather.common.utils.UnitUtils
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.charts.compose.BreezyBarChart
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.precipitation.Precipitation
 import org.breezyweather.unit.precipitation.Precipitation.Companion.millimeters
@@ -112,11 +116,12 @@ fun DetailsPrecipitation(
     var activeQuantityItem: Pair<Date, Precipitation>? by remember {
         mutableStateOf(null)
     }
+    val currentMappedQuantityValues by rememberUpdatedState(mappedQuantityValues)
     val quantityMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeQuantityItem = targets.firstOrNull()?.let { target ->
-                    mappedQuantityValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedQuantityValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -141,11 +146,12 @@ fun DetailsPrecipitation(
         }.toImmutableMap()
     }
     var activeProbabilityItem: Pair<Date, Ratio>? by remember { mutableStateOf(null) }
+    val currentMappedProbabilityValues by rememberUpdatedState(mappedProbabilityValues)
     val probabilityMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeProbabilityItem = targets.firstOrNull()?.let { target ->
-                    mappedProbabilityValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedProbabilityValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -160,9 +166,13 @@ fun DetailsPrecipitation(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -170,48 +180,48 @@ fun DetailsPrecipitation(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "prec_header", contentType = "header") {
             PrecipitationHeader(location, daily, activeQuantityItem)
         }
-        item {
+        item(key = "prec_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedQuantityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "prec_chart", contentType = "chart") {
                 PrecipitationChart(location, mappedQuantityValues, daily, quantityMarkerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "prec_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedQuantityValues.size)
             }
         }
-        item {
+        item(key = "prec_details", contentType = "details") {
             PrecipitationDetails(daily.day?.precipitation, daily.night?.precipitation)
         }
         if (daily.day?.precipitationProbability != null ||
             daily.night?.precipitationProbability != null ||
             mappedProbabilityValues.isNotEmpty()
         ) {
-            item {
+            item(key = "prec_prob_divider", contentType = "divider") {
                 DetailsSectionDivider()
             }
-            item {
+            item(key = "prec_prob_title", contentType = "section_title") {
                 Text(
                     text = stringResource(R.string.precipitation_probability),
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
-            item {
+            item(key = "prec_prob_title_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            item {
+            item(key = "prec_prob_header", contentType = "header") {
                 PrecipitationProbabilityHeader(location, daily, activeProbabilityItem)
             }
-            item {
+            item(key = "prec_prob_header_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
-                item {
+                item(key = "prec_prob_chart", contentType = "chart") {
                     PrecipitationProbabilityChart(
                         location,
                         mappedProbabilityValues,
@@ -220,12 +230,12 @@ fun DetailsPrecipitation(
                     )
                 }
             } else {
-                item {
+                item(key = "prec_prob_chart_unavailable", contentType = "unavailable_chart") {
                     UnavailableChart(mappedProbabilityValues.size)
                 }
             }
             // TODO: Short explanation
-            item {
+            item(key = "prec_prob_details", contentType = "details") {
                 PrecipitationProbabilityDetails(
                     daily.day?.precipitationProbability,
                     daily.night?.precipitationProbability
@@ -235,19 +245,19 @@ fun DetailsPrecipitation(
         if ((daily.day?.precipitationDuration?.total?.inWholeMinutes ?: 0) > 0 ||
             (daily.night?.precipitationDuration?.total?.inWholeMinutes ?: 0) > 0
         ) {
-            item {
+            item(key = "prec_dur_divider", contentType = "divider") {
                 DetailsSectionDivider()
             }
-            item {
+            item(key = "prec_dur_title", contentType = "section_title") {
                 Text(
                     text = stringResource(R.string.precipitation_duration),
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
-            item {
+            item(key = "prec_dur_title_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            item {
+            item(key = "prec_dur_summary", contentType = "details") {
                 PrecipitationDurationSummary(
                     daily.day?.precipitationDuration,
                     daily.night?.precipitationDuration
@@ -361,9 +371,11 @@ internal fun PrecipitationChart(
     val context = LocalContext.current
     val locale = currentLocale()
 
-    val precipitationUnit = SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    val precipitationUnit = remember(context) {
+        SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    }
     val step = precipitationUnit.chartStep
-    val maxY = remember(mappedValues) {
+    val maxY = remember(mappedValues, precipitationUnit) {
         max(
             breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_HEAVY,
             mappedValues.values.maxOf { it.inMillimeters }
@@ -375,7 +387,7 @@ internal fun PrecipitationChart(
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
-    LaunchedEffect(mappedValues) {
+    LaunchedEffect(mappedValues, precipitationUnit) {
         modelProducer.runTransaction {
             columnModel {
                 series(
@@ -386,9 +398,8 @@ internal fun PrecipitationChart(
         }
     }
 
-    // Pre-compute formatter to avoid composable calls in remember blocks
-    val endAxisFormatter = remember(context, locale, precipitationUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, precipitationUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toPrecipitation(precipitationUnit).formatMeasure(
                 context,
                 precipitationUnit,
@@ -397,28 +408,8 @@ internal fun PrecipitationChart(
             )
         }
     }
-
-    BreezyBarChart(
-        location = location,
-        modelProducer = modelProducer,
-        theDay = daily.date,
-        maxY = maxY,
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        barColorFill = remember { Fill(Color(60, 116, 160)) },
-        /*colors = remember {
-            persistentMapOf(
-                50 to Fill(Color(168, 168, 168).toArgb()),
-                31 to Fill(Color(161, 59, 161).toArgb()),
-                20 to Fill(Color(161, 59, 59).toArgb()),
-                15 to Fill(Color(161, 161, 59).toArgb()),
-                10 to Fill(Color(130, 161, 59).toArgb()),
-                8 to Fill(Color(59, 161, 61).toArgb()),
-                6 to Fill(Color(59, 161, 161).toArgb()),
-                0.6 to Fill(Color(60, 116, 160).toArgb()),
-                0.0 to Fill(Color(111, 111, 111).toArgb())
-            )
-        }*/
-        trendHorizontalLines = buildMap {
+    val trendHorizontalLines = remember(maxY, precipitationUnit, heavyLabel, mediumLabel, lightLabel) {
+        buildMap {
             put(
                 breezyweather.domain.weather.model.Precipitation.PRECIPITATION_HOURLY_HEAVY
                     .millimeters.toDouble(precipitationUnit),
@@ -438,8 +429,18 @@ internal fun PrecipitationChart(
                     lightLabel
                 )
             }
-        }.toImmutableMap(),
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
+        }.toImmutableMap()
+    }
+
+    BreezyBarChart(
+        location = location,
+        modelProducer = modelProducer,
+        theDay = daily.date,
+        maxY = maxY,
+        endAxisValueFormatter = endAxisValueFormatter,
+        barColorFill = remember { Fill(Color(60, 116, 160)) },
+        trendHorizontalLines = trendHorizontalLines,
+        endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }
@@ -643,9 +644,8 @@ internal fun PrecipitationProbabilityChart(
 
     val context = LocalContext.current
 
-    // Pre-compute formatter to avoid composable calls in remember blocks
-    val endAxisFormatter = remember(context, locale) {
-        { value: Double -> value.percent.formatPercent(context) }
+    val endAxisValueFormatter = remember(context, locale) {
+        CartesianValueFormatter { _, value, _ -> value.percent.formatPercent(context) }
     }
 
     BreezyLineChart(
@@ -653,7 +653,7 @@ internal fun PrecipitationProbabilityChart(
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = maxY,
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
+        endAxisValueFormatter = endAxisValueFormatter,
         colors = remember {
             persistentListOf(
                 persistentMapOf(

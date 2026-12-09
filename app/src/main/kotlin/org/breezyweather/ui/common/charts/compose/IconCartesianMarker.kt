@@ -84,6 +84,7 @@ class IconCartesianMarker(
     private val paint = Paint().apply {
         tint?.let { colorFilter = ColorFilter.tint(it, BlendMode.SrcAtop) }
     }
+    private val selectedSet = HashSet<Double>()
 
     override fun drawOverLayers(
         context: CartesianDrawingContext,
@@ -100,13 +101,15 @@ class IconCartesianMarker(
                 fullXRange = ranges.minX..ranges.maxX,
                 maxLabelWidth = iconSizePx
             )
-            val selectedSet = if (selectedValues is Set<*>) selectedValues else selectedValues.toHashSet()
+            selectedSet.clear()
+            selectedSet.addAll(selectedValues)
             val iconSizePxInt = iconSizePx.roundToInt()
             val top = (layerBounds.top - iconSizePx - verticalPadding.pixels).roundToInt()
 
-            targets.forEach { target ->
-                if (target.x !in selectedSet) return@forEach
-                val bitmap = iconProvider(target.x) ?: return@forEach
+            for (i in targets.indices) {
+                val target = targets[i]
+                if (target.x !in selectedSet) continue
+                val bitmap = iconProvider(target.x) ?: continue
                 canvas.drawImageRect(
                     image = bitmap,
                     dstOffset = IntOffset((target.canvasX - iconSizePx / 2f).roundToInt(), top),

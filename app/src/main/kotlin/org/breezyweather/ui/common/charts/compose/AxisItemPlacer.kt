@@ -74,40 +74,58 @@ class TimeTopAxisItemPlacer(
     shiftExtremeLines = shiftExtremeLines
 ) {
 
+    private val possibleValuesDouble: List<Double> = possibleValues.map { it.toDouble() }
+    private var cachedMinX: Double = Double.NaN
+    private var cachedMaxX: Double = Double.NaN
+    private var cachedWidth: Float = Float.NaN
+    private var cachedMaxLabelWidth: Float = Float.NaN
+    private var cachedLabels: List<Double> = emptyList()
+
     override fun getLabelValues(
         context: CartesianDrawingContext,
         visibleXRange: ClosedFloatingPointRange<Double>,
         fullXRange: ClosedFloatingPointRange<Double>,
         maxLabelWidth: Float,
     ): List<Double> {
+        val minX = context.ranges.minX
+        val maxX = context.ranges.maxX
+        val width = context.layerBounds.width
+        if (minX == cachedMinX && maxX == cachedMaxX && width == cachedWidth && maxLabelWidth == cachedMaxLabelWidth) {
+            return cachedLabels
+        }
         // Can be 23, 24 or 25 hours
-        val nbHoursDisplayed = (context.ranges.maxX - context.ranges.minX).milliseconds.inWholeHours
-        if (nbHoursDisplayed <= 0L || maxLabelWidth <= 0f || context.layerBounds.width <= 0f) {
+        val nbHoursDisplayed = (maxX - minX).milliseconds.inWholeHours
+        if (nbHoursDisplayed <= 0L || maxLabelWidth <= 0f || width <= 0f) {
             return emptyList()
         }
         // Divide layer width by max label width to know how many labels can fit. For example 16
-        val maxLabelsThatCanFit = floor(context.layerBounds.width / maxLabelWidth).coerceAtLeast(1f)
+        val maxLabelsThatCanFit = floor(width / maxLabelWidth).coerceAtLeast(1f)
         // If there are 16 labels that can fit in a 24-hour chart, then a minimum of 2 hours is needed between hours
         val hoursToSkip = ceil(nbHoursDisplayed / maxLabelsThatCanFit).coerceAtLeast(1f).toInt()
 
         val stepSkip = (hoursToSkip - 1).coerceAtLeast(1)
-        val firstDisplayableLabel = (context.ranges.minX.milliseconds + stepSkip.hours)
+        val firstDisplayableLabel = (minX.milliseconds + stepSkip.hours)
             .inWholeMilliseconds
-        val lastDisplayableLabel = (context.ranges.maxX.milliseconds - stepSkip.hours)
+        val lastDisplayableLabel = (maxX.milliseconds - stepSkip.hours)
             .inWholeMilliseconds
+        val minGapMs = hoursToSkip.hours.inWholeMilliseconds
 
-        val labelsToDisplay = mutableListOf<Double>()
+        val labelsToDisplay = ArrayList<Double>(possibleValues.size)
 
         var previousValue = 0L
-        possibleValues
-            .filter { it in firstDisplayableLabel..lastDisplayableLabel }
-            .forEach { value ->
-                if (value >= (previousValue + hoursToSkip.hours.inWholeMilliseconds)) {
-                    labelsToDisplay.add(value.toDouble())
-                    previousValue = value
-                }
+        for (i in possibleValues.indices) {
+            val value = possibleValues[i]
+            if (value in firstDisplayableLabel..lastDisplayableLabel && value >= (previousValue + minGapMs)) {
+                labelsToDisplay.add(value.toDouble())
+                previousValue = value
             }
+        }
 
+        cachedMinX = minX
+        cachedMaxX = maxX
+        cachedWidth = width
+        cachedMaxLabelWidth = maxLabelWidth
+        cachedLabels = labelsToDisplay
         return labelsToDisplay
     }
 
@@ -122,9 +140,7 @@ class TimeTopAxisItemPlacer(
         context: CartesianMeasuringContext,
         layerDimensions: CartesianLayerDimensions,
         fullXRange: ClosedFloatingPointRange<Double>,
-    ): List<Double> {
-        return possibleValues.map { it.toDouble() }
-    }
+    ): List<Double> = possibleValuesDouble
 }
 
 /**

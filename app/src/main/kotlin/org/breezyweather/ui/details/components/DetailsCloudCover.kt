@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,7 @@ import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Hourly
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -83,6 +86,7 @@ import org.breezyweather.domain.weather.model.getRangeDescriptionSummary
 import org.breezyweather.domain.weather.model.getRangeSummary
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.ratio.Ratio
 import org.breezyweather.unit.ratio.Ratio.Companion.percent
@@ -108,11 +112,12 @@ fun DetailsCloudCover(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, Ratio>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -127,9 +132,13 @@ fun DetailsCloudCover(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -137,55 +146,55 @@ fun DetailsCloudCover(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "cloud_header", contentType = "header") {
             CloudCoverHeader(location, daily, activeItem, defaultValue)
         }
-        item {
+        item(key = "cloud_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "cloud_chart", contentType = "chart") {
                 CloudCoverChart(location, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "cloud_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
         daily.sunshineDuration?.let { sunshineDuration ->
-            item {
+            item(key = "sunshine_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
-            item {
+            item(key = "sunshine_item", contentType = "sunshine") {
                 SunshineItem(sunshineDuration)
             }
         }
-        item {
+        item(key = "cloud_summary_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         daily.cloudCover?.summary?.let {
             if (it.isNotEmpty()) {
-                item {
+                item(key = "cloud_summary_header", contentType = "section_header") {
                     DetailsSectionHeader(stringResource(R.string.daily_summary))
                 }
-                item {
+                item(key = "cloud_summary_card", contentType = "card_text") {
                     DetailsCardText(it)
                 }
             }
         }
-        item {
+        item(key = "cloud_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.cloud_cover_about))
         }
-        item {
+        item(key = "cloud_about_card", contentType = "card_text") {
             DetailsCardText(stringResource(R.string.cloud_cover_about_description))
         }
-        item {
+        item(key = "cloud_scale_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "cloud_scale_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.cloud_cover_scale))
         }
-        item {
+        item(key = "cloud_scale", contentType = "scale") {
             CloudCoverScale()
         }
         bottomDetailsInset()
@@ -291,9 +300,8 @@ private fun CloudCoverChart(
         }
     }
 
-    // Pre-compute formatter to avoid context usage in lambda
-    val endAxisFormatter = remember(context, locale) {
-        { value: Double -> value.percent.formatPercent(context) }
+    val endAxisValueFormatter = remember(context, locale) {
+        CartesianValueFormatter { _, value, _ -> value.percent.formatPercent(context) }
     }
 
     BreezyLineChart(
@@ -301,7 +309,7 @@ private fun CloudCoverChart(
         modelProducer = modelProducer,
         theDay = daily.date,
         maxY = 100.0,
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
+        endAxisValueFormatter = endAxisValueFormatter,
         colors = remember {
             persistentListOf(
                 persistentMapOf(

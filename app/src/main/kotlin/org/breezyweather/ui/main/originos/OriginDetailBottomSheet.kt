@@ -16,6 +16,7 @@
 
 package org.breezyweather.ui.main.originos
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,6 +90,7 @@ import org.breezyweather.domain.weather.originos.YesterdayComparisonHelper
 import org.breezyweather.ui.details.DailyPagerContent
 import org.breezyweather.ui.details.DailyPagerIndicator
 import org.breezyweather.ui.details.OriginDetailMetricSelectorBar
+import org.breezyweather.ui.details.rememberDetailsPagerCache
 import org.breezyweather.ui.theme.originos.DisableSheetNavigationBarContrast
 import org.breezyweather.ui.theme.originos.LocalOriginBackdrop
 import org.breezyweather.ui.theme.originos.LocalOriginOverlayBackdrop
@@ -148,7 +150,7 @@ fun OriginDetailBottomSheet(
     val pagerState = rememberPagerState(initialPage = safeInitialIndex) {
         weather.dailyForecast.size
     }
-    val currentPage by remember { derivedStateOf { pagerState.currentPage } }
+    val pagerCache = rememberDetailsPagerCache(weather, location.timeZone)
 
     LaunchedEffect(safeInitialIndex) {
         if (pagerState.currentPage != safeInitialIndex) {
@@ -156,21 +158,29 @@ fun OriginDetailBottomSheet(
         }
     }
 
-    val temperatureUnit = remember(context) {
-        SettingsManager.getInstance(context).getTemperatureUnit(context)
+    val showComparisonPill = selectedChart == DetailScreen.TAG_CONDITIONS ||
+        selectedChart == DetailScreen.TAG_FEELS_LIKE
+    val comparisonText = remember(showComparisonPill, location, context) {
+        if (!showComparisonPill) {
+            ""
+        } else {
+            val temperatureUnit = SettingsManager.getInstance(context).getTemperatureUnit(context)
+            val yesterdayComp = YesterdayComparisonHelper.getYesterdayComparison(context, location, temperatureUnit)
+            val normalsLabel = YesterdayComparisonHelper.getNormalsDeltaLabel(context, location, temperatureUnit)
+            listOfNotNull(
+                yesterdayComp?.label?.takeIf { it.isNotBlank() },
+                normalsLabel?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+        }
     }
-    val yesterdayComp = remember(location, temperatureUnit) {
-        YesterdayComparisonHelper.getYesterdayComparison(context, location, temperatureUnit)
-    }
-    val normalsLabel = remember(location, temperatureUnit) {
-        YesterdayComparisonHelper.getNormalsDeltaLabel(context, location, temperatureUnit)
-    }
-
-    val comparisonText = remember(yesterdayComp, normalsLabel) {
-        listOfNotNull(
-            yesterdayComp?.label?.takeIf { it.isNotBlank() },
-            normalsLabel?.takeIf { it.isNotBlank() }
-        ).joinToString(" · ")
+    val onSelectChart = remember { { chart: DetailScreen -> selectedChart = chart } }
+    val onSelectPollutant = remember { { pollutant: PollutantIndex? -> selectedPollutant = pollutant } }
+    val headerTitleStyle = remember(typography) {
+        typography.bodyCompact.copy(
+            fontSize = 18.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 
     ModalBottomSheet(
@@ -185,7 +195,6 @@ fun OriginDetailBottomSheet(
     ) {
         DisableSheetNavigationBarContrast()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val sheetBackdrop = rememberLayerBackdrop()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,7 +203,6 @@ fun OriginDetailBottomSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(sheetBackdrop)
                     .drawWithCache {
                         val skyBrush = Brush.verticalGradient(
                             colors = listOf(colors.skyTop, colors.skyMid, colors.skyBottom)
@@ -235,8 +243,8 @@ fun OriginDetailBottomSheet(
                     }
             )
             CompositionLocalProvider(
-                LocalOriginBackdrop provides sheetBackdrop,
-                LocalOriginOverlayBackdrop provides sheetBackdrop
+                LocalOriginBackdrop provides null,
+                LocalOriginOverlayBackdrop provides null
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize()
@@ -274,11 +282,7 @@ fun OriginDetailBottomSheet(
                         } else {
                             selectedChart.getName(context)
                         },
-                        style = typography.bodyCompact.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
+                        style = headerTitleStyle,
                         color = colors.onGlassPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -293,7 +297,7 @@ fun OriginDetailBottomSheet(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .clickable { onOpenFullScreen(selectedChart, currentPage) },
+                            .clickable { onOpenFullScreen(selectedChart, pagerState.currentPage) },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -344,25 +348,23 @@ fun OriginDetailBottomSheet(
             OriginDetailMetricSelectorBar(
                 availableScreens = availableScreens,
                 selectedChart = selectedChart,
-                onSelectChart = { selectedChart = it }
+                onSelectChart = onSelectChart
             )
 
             // Yesterday & Historical Normals contextual pill on Conditions / Feels Like
-            if (selectedChart == DetailScreen.TAG_CONDITIONS || selectedChart == DetailScreen.TAG_FEELS_LIKE) {
-                if (comparisonText.isNotBlank()) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
-                        OriginGlassPill(
-                            text = comparisonText,
-                            leadingVector = Icons.Outlined.CompareArrows,
-                            accentColor = colors.accentSecondary
-                        )
-                    }
+            if (showComparisonPill && comparisonText.isNotBlank()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                    OriginGlassPill(
+                        text = comparisonText,
+                        leadingVector = Icons.Outlined.CompareArrows,
+                        accentColor = colors.accentSecondary
+                    )
                 }
             }
 
             DailyPagerIndicator(
                 pages = pages,
-                selected = currentPage,
+                selectedProvider = { pagerState.currentPage },
                 location = location,
                 onClick = { targetPage ->
                     scope.launch {
@@ -380,16 +382,16 @@ fun OriginDetailBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .originBottomGestureEdgeFade(fadeHeight = navBottom)
             ) { page ->
                 DailyPagerContent(
                     location = location,
                     selected = page,
                     selectedChart = selectedChart,
-                    setSelectedChart = { selectedChart = it },
+                    setSelectedChart = onSelectChart,
                     selectedPollutant = selectedPollutant,
-                    setSelectedPollutant = { selectedPollutant = it },
+                    setSelectedPollutant = onSelectPollutant,
                     pollenIndexSource = pollenIndexSource,
+                    pagerCache = pagerCache,
                     bottomContentPadding = navBottom
                 )
             }

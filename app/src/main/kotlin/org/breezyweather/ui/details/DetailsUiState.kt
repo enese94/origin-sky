@@ -16,10 +16,12 @@
 
 package org.breezyweather.ui.details
 
+import androidx.compose.runtime.Immutable
 import breezyweather.domain.location.model.Location
 import org.breezyweather.common.options.appearance.DetailScreen
 import org.breezyweather.domain.weather.index.PollutantIndex
 
+@Immutable
 data class DetailsUiState(
     val location: Location? = null,
     val selectedChart: DetailScreen = DetailScreen.TAG_CONDITIONS,

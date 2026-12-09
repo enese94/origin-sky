@@ -95,22 +95,40 @@ fun EphemerisChart(
     val isOrigin = LocalIsOriginAtmosphericSurface.current
     val originColors = OriginTheme.colors
 
-    // 90 is the zenith, but add a safe-zone
-    val cartesianLayerRangeProvider = CartesianLayerRangeProvider.fixed(
-        minX = startingDate.toDouble(),
-        maxX = endingDate.toDouble(),
-        minY = -90.0,
-        maxY = 90.0
-    )
+    val isElementsAnimationEnabled = remember(context) {
+        SettingsManager.getInstance(context).isElementsAnimationEnabled
+    }
+    val is12Hour = remember(context) { context.is12Hour }
+    val isRtl = remember(context) { context.isRtl }
+    val chartHeightDp = remember(context) {
+        max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp
+    }
 
-    val timeValueFormatter = CartesianValueFormatter { _, value, _ ->
-        Date(value.toLong()).getFormattedTime(location, context, context.is12Hour)
+    // 90 is the zenith, but add a safe-zone
+    val cartesianLayerRangeProvider = remember(startingDate, endingDate) {
+        CartesianLayerRangeProvider.fixed(
+            minX = startingDate.toDouble(),
+            maxX = endingDate.toDouble(),
+            minY = -90.0,
+            maxY = 90.0
+        )
+    }
+
+    val timeValueFormatter = remember(location, context, is12Hour) {
+        CartesianValueFormatter { _, value, _ ->
+            Date(value.toLong()).getFormattedTime(location, context, is12Hour)
+        }
+    }
+    val bottomAxisItemPlacer = remember(startingDate, location.timeZone) {
+        TimeHorizontalAxisItemPlacer(startingDate.toDate(), location.timeZone)
     }
 
     val lineColor = if (isOrigin) {
         originColors.glassDivider
     } else {
-        Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+        remember(context) {
+            Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+        }
     }
     val guidelineColor = if (isOrigin) originColors.glassDivider.copy(alpha = 0.65f) else lineColor
     val verticalGuidelineColor = if (isOrigin) originColors.glassDivider.copy(alpha = 0.28f) else lineColor
@@ -121,58 +139,63 @@ fun EphemerisChart(
             if (ThemeManager.isLightTheme(context, location)) R.color.colorTextGrey else R.color.colorTextGrey2nd
         )
     }
-    val axisLabelStyle = if (isOrigin) {
-        TextStyle(
-            color = labelColor,
-            fontSize = 10.5.sp,
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Normal,
-            fontFeatureSettings = "tnum"
-        )
-    } else {
-        TextStyle(color = labelColor)
+    val axisLabelStyle = remember(isOrigin, labelColor) {
+        if (isOrigin) {
+            TextStyle(
+                color = labelColor,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Normal,
+                fontFeatureSettings = "tnum"
+            )
+        } else {
+            TextStyle(color = labelColor)
+        }
     }
     val strokeThickness = if (isOrigin) ORIGIN_LINE_THICKNESS_DP.dp else LINE_THICKNESS_DP.dp
     val areaAlpha = if (isOrigin) 0.24f else 0.5f
+
+    val verticalAxisPos = if (isRtl) Axis.Position.Vertical.Start else Axis.Position.Vertical.End
+    val lineStroke = remember(strokeThickness) {
+        LineCartesianLayer.LineStroke.Continuous(strokeThickness)
+    }
+    val lineInterpolator = remember {
+        LineCartesianLayer.Interpolator.cubic(
+            curvature = ((PI - 2.0) / PI).toFloat()
+        )
+    }
+    val lineSpecs = remember(lineColors, verticalAxisPos, areaAlpha) {
+        val belowAlpha = (255 * 0.42).roundToInt()
+        val areaAlphaInt = (255 * areaAlpha).roundToInt()
+        lineColors.map { fillColor ->
+            val lineFill = LineCartesianLayer.LineFill.colorScale(verticalAxisPos) {
+                Color(fillColor) at 0.1f
+                Color(ColorUtils.setAlphaComponent(fillColor, belowAlpha)) at -0.1f
+            }
+            val areaFill = LineCartesianLayer.AreaFill.colorScale(verticalAxisPos) {
+                Color(ColorUtils.setAlphaComponent(fillColor, areaAlphaInt)) at 0.1f
+                Color.Transparent at -0.1f
+            }
+            lineFill to areaFill
+        }
+    }
+    val lines = lineSpecs.map { (lineFill, areaFill) ->
+        LineCartesianLayer.rememberLine(
+            fill = lineFill,
+            stroke = lineStroke,
+            areaFill = areaFill,
+            interpolator = lineInterpolator
+        )
+    }
+    val lineProvider = remember(lines) {
+        LineCartesianLayer.LineProvider.series(lines)
+    }
 
     val chartHost: @Composable (Modifier) -> Unit = { hostModifier ->
         CartesianChartHost(
             chart = rememberCartesianChart(
                 rememberLineCartesianLayer(
-                    LineCartesianLayer.LineProvider.series(
-                        lineColors.map { fillColor ->
-                            LineCartesianLayer.rememberLine(
-                                fill = LineCartesianLayer.LineFill.colorScale(
-                                    if (context.isRtl) {
-                                        Axis.Position.Vertical.Start
-                                    } else {
-                                        Axis.Position.Vertical.End
-                                    }
-                                ) {
-                                    Color(fillColor) at 0.1f
-                                    Color(
-                                        ColorUtils.setAlphaComponent(fillColor, (255 * 0.42).roundToInt())
-                                    ) at -0.1f
-                                },
-                                stroke = LineCartesianLayer.LineStroke.Continuous(strokeThickness),
-                                areaFill = LineCartesianLayer.AreaFill.colorScale(
-                                    if (context.isRtl) {
-                                        Axis.Position.Vertical.Start
-                                    } else {
-                                        Axis.Position.Vertical.End
-                                    }
-                                ) {
-                                    Color(
-                                        ColorUtils.setAlphaComponent(fillColor, (255 * areaAlpha).roundToInt())
-                                    ) at 0.1f
-                                    Color.Transparent at -0.1f
-                                },
-                                interpolator = LineCartesianLayer.Interpolator.cubic(
-                                    curvature = ((PI - 2.0) / PI).toFloat()
-                                )
-                            )
-                        }
-                    ),
+                    lineProvider = lineProvider,
                     rangeProvider = cartesianLayerRangeProvider
                 ),
                 endAxis = VerticalAxis.rememberEnd(
@@ -206,17 +229,14 @@ fun EphemerisChart(
                         fill = Fill(verticalGuidelineColor),
                         thickness = if (isOrigin) 0.6.dp else 1.dp
                     ),
-                    itemPlacer = remember {
-                        TimeHorizontalAxisItemPlacer(startingDate.toDate(), location.timeZone)
-                    }
+                    itemPlacer = bottomAxisItemPlacer
                 ),
                 markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
             ),
             modelProducer = modelProducer,
-            modifier = hostModifier
-                .height(max(LINE_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp),
+            modifier = hostModifier.height(chartHeightDp),
             scrollState = rememberVicoScrollState(scrollEnabled = false),
-            animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
+            animateIn = isElementsAnimationEnabled
         )
     }
 
@@ -225,7 +245,7 @@ fun EphemerisChart(
             modifier = modifier
                 .fillMaxWidth()
                 .originGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = EphemerisChartPlateShape,
                     role = OriginGlassSurfaceRole.CHART_PLATE
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -237,6 +257,7 @@ fun EphemerisChart(
     }
 }
 
+private val EphemerisChartPlateShape = RoundedCornerShape(22.dp)
 private const val LINE_CHART_HEIGHT_MIN_DP = 100
 private const val LINE_THICKNESS_DP = 5f
 private const val ORIGIN_LINE_THICKNESS_DP = 2.2f

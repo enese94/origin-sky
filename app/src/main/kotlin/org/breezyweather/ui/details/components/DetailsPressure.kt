@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,7 @@ import breezyweather.domain.weather.model.Daily
 import breezyweather.domain.weather.model.Hourly
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -73,6 +76,7 @@ import org.breezyweather.common.utils.UnitUtils
 import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.IconCartesianMarker
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.pressure.Pressure
 import org.breezyweather.unit.pressure.Pressure.Companion.hectopascals
@@ -101,11 +105,12 @@ fun DetailsPressure(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, Pressure>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -120,9 +125,13 @@ fun DetailsPressure(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -130,29 +139,29 @@ fun DetailsPressure(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "pressure_header", contentType = "header") {
             PressureHeader(location, daily, activeItem, defaultValue)
         }
-        item {
+        item(key = "pressure_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "pressure_chart", contentType = "chart") {
                 PressureChart(location, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "pressure_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
-        item {
+        item(key = "pressure_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         // TODO: Daily summary
-        item {
+        item(key = "pressure_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.pressure_about))
         }
-        item {
+        item(key = "pressure_about_card", contentType = "card_text") {
             DetailsCardText(
                 stringResource(R.string.pressure_about_description1),
                 stringResource(R.string.pressure_about_description2)
@@ -234,15 +243,15 @@ private fun PressureChart(
     val context = LocalContext.current
     val locale = currentLocale()
 
-    val pressureUnit = SettingsManager.getInstance(context).getPressureUnit(context)
+    val pressureUnit = remember(context) { SettingsManager.getInstance(context).getPressureUnit(context) }
     val chartStep = pressureUnit.chartStep
-    val maxY = remember(mappedValues) {
+    val maxY = remember(mappedValues, pressureUnit) {
         max(
             PressureUnit.STANDARD.pascals.toDouble(pressureUnit) + chartStep.times(1.6),
             mappedValues.values.maxOf { it.toDouble(pressureUnit) }
         ).roundUpToNearestMultiplier(chartStep)
     }
-    val minY = remember(mappedValues) {
+    val minY = remember(mappedValues, pressureUnit) {
         min(
             PressureUnit.STANDARD.pascals.toDouble(pressureUnit) - chartStep.times(1.6),
             mappedValues.values.minOf { it.toDouble(pressureUnit) }
@@ -254,7 +263,7 @@ private fun PressureChart(
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
-    LaunchedEffect(mappedValues) {
+    LaunchedEffect(mappedValues, pressureUnit) {
         modelProducer.runTransaction {
             lineModel {
                 series(
@@ -265,9 +274,8 @@ private fun PressureChart(
         }
     }
 
-    // Pre-compute formatter to avoid composable calls in remember blocks
-    val endAxisFormatter = remember(context, locale, pressureUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, pressureUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toPressure(pressureUnit).formatMeasure(
                 context = context,
                 valueWidth = UnitWidth.SHORT,
@@ -277,9 +285,8 @@ private fun PressureChart(
     }
 
     val topIcons = remember(mappedValues, context, iconSizePx) {
-        val iconCache = mutableMapOf<Int, androidx.compose.ui.graphics.ImageBitmap?>()
         val entries = mappedValues.entries.toList()
-        buildMap {
+        buildMap(entries.size) {
             for (index in entries.indices) {
                 val x = entries[index].key
                 val effectiveIndex = if (index == 0) 1 else index
@@ -294,18 +301,16 @@ private fun PressureChart(
                             else -> R.drawable.ic_equal
                         }
                     }
-                    val bmp = iconCache.getOrPut(trendIcon) {
-                        AppCompatResources.getDrawable(context, trendIcon)?.let {
-                            // Clear the vector's own baked-in `android:tint`
-                            it.mutate()
-                            it.setTintList(null)
-                            it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
-                        }
-                    }
+                    val bmp = DetailsChartIconCache.getUntintedDrawableIcon(context, trendIcon, iconSizePx)
                     if (bmp != null) put(x, bmp)
                 }
             }
         }
+    }
+    val trendHorizontalLines = remember(pressureUnit, standardLabel) {
+        persistentMapOf(
+            PressureUnit.STANDARD.pascals.toDouble(pressureUnit) to standardLabel
+        )
     }
 
     BreezyLineChart(
@@ -316,8 +321,8 @@ private fun PressureChart(
         topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
         topIconTint = iconColor,
         topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        colors = remember {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(pressureUnit) {
             persistentListOf(
                 persistentMapOf(
                     1080.0.hectopascals.toDouble(pressureUnit).toFloat() to Color(48, 8, 24),
@@ -339,12 +344,9 @@ private fun PressureChart(
                 )
             )
         },
-        trendHorizontalLines = persistentMapOf(
-            PressureUnit.STANDARD.pascals.toDouble(pressureUnit) to
-                standardLabel
-        ),
+        trendHorizontalLines = trendHorizontalLines,
         minY = minY,
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ chartStep }) },
+        endAxisItemPlacer = remember(chartStep) { VerticalAxis.ItemPlacer.step({ chartStep }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }

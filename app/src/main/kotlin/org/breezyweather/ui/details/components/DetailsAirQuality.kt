@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -49,10 +50,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +112,7 @@ import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.SpecificVerticalAxisItemPlacer
 import org.breezyweather.ui.common.charts.compose.TimeTopAxisItemPlacer
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import java.util.Date
@@ -125,6 +129,10 @@ private val PRIMARY_DETAIL_POLLUTANTS = persistentListOf(
 
 private val SECONDARY_DETAIL_POLLUTANTS = persistentListOf(PollutantIndex.SO2, PollutantIndex.CO)
 
+private val AqiPillShape = RoundedCornerShape(999.dp)
+private val AqiProgressTrackShape = RoundedCornerShape(5.dp)
+
+@Immutable
 data class AqiItem(
     val pollutantType: PollutantIndex,
     @field:ColorInt val color: Int,
@@ -162,11 +170,12 @@ fun DetailsAirQuality(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, AirQuality>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -247,8 +256,13 @@ fun DetailsAirQuality(
         detailedPollutants.maxByOrNull { it.progress }
     }
 
+    val listState = rememberLazyListState()
+
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -256,26 +270,26 @@ fun DetailsAirQuality(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "aqi_header", contentType = "header") {
             AirQualityHeader(location, daily, selectedPollutant, activeItem, defaultValue)
         }
-        item {
+        item(key = "aqi_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "aqi_chart", contentType = "chart") {
                 AirQualityChart(location, selectedPollutant, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "aqi_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
         if (supportedPollutants.isNotEmpty()) {
-            item {
+            item(key = "aqi_switcher_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
-            item {
+            item(key = "aqi_switcher", contentType = "switcher") {
                 AirQualitySwitcher(
                     supportedPollutants,
                     setSelectedPollutant,
@@ -284,35 +298,35 @@ fun DetailsAirQuality(
             }
         }
         selectedPollutant?.let { pollutant ->
-            item {
+            item(key = "pollutant_about_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
             }
-            item {
+            item(key = "pollutant_about_header", contentType = "section_header") {
                 DetailsSectionHeader(
                     UnitUtils.formatPollutantName(
                         stringResource(pollutant.aboutPollutant, stringResource(pollutant.shortName))
                     )
                 )
             }
-            item {
+            item(key = "pollutant_about_card", contentType = "card_text") {
                 DetailsCardText(stringResource(pollutant.sources))
             }
         } ?: run {
             selectedAirQuality?.let { airQuality ->
-                item {
+                item(key = "aqi_health_spacer", contentType = "spacer") {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                 }
-                item {
+                item(key = "aqi_health_header", contentType = "section_header") {
                     DetailsSectionHeader(stringResource(R.string.air_quality_health_information))
                 }
-                item {
+                item(key = "aqi_health_card", contentType = "card_text") {
                     DetailsCardText(airQuality.getDescription(context) ?: "")
                 }
                 primaryPollutant?.let {
-                    item {
+                    item(key = "aqi_primary_spacer", contentType = "spacer") {
                         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                     }
-                    item {
+                    item(key = "aqi_primary_header", contentType = "section_header") {
                         DetailsSectionHeader(
                             buildAnnotatedString { append(stringResource(R.string.air_quality_pollutant_primary)) },
                             if (it.pollutantType != PollutantIndex.PM10 && it.pollutantType != PollutantIndex.PM25) {
@@ -324,37 +338,37 @@ fun DetailsAirQuality(
                             }
                         )
                     }
-                    item {
+                    item(key = "aqi_primary_card", contentType = "card_text") {
                         DetailsCardText(stringResource(it.pollutantType.sources))
                     }
                 }
-                item {
+                item(key = "aqi_details_spacer", contentType = "spacer") {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                 }
-                item {
+                item(key = "aqi_details_header", contentType = "section_header") {
                     DetailsSectionHeader(stringResource(R.string.air_quality_pollutant_details))
                 }
-                item {
+                item(key = "aqi_details_grid", contentType = "details") {
                     AirQualityDetails(detailedPollutants)
                 }
             }
         }
-        item {
+        item(key = "aqi_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "aqi_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.air_quality_index_about))
         }
-        item {
+        item(key = "aqi_about_card", contentType = "card_text") {
             DetailsCardText(
                 stringResource(R.string.air_quality_index_about_description_1),
                 stringResource(R.string.air_quality_index_about_description_2)
             )
         }
-        item {
+        item(key = "aqi_scale_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "aqi_scale_header", contentType = "section_header") {
             selectedPollutant?.aboutIndex?.let {
                 DetailsSectionHeader(
                     UnitUtils.formatPollutantName(
@@ -365,7 +379,7 @@ fun DetailsAirQuality(
                 stringResource(R.string.air_quality_index_scale)
             )
         }
-        item {
+        item(key = "aqi_scale", contentType = "scale") {
             AirQualityScale(selectedPollutant)
         }
         bottomDetailsInset()
@@ -566,7 +580,7 @@ private fun AirQualityChart(
                     } ?: "-"
             }
         },
-        endAxisItemPlacer = remember(selectedPollutant) {
+        endAxisItemPlacer = remember(selectedPollutant, maxY) {
             SpecificVerticalAxisItemPlacer(
                 (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds)
                     .map { it.toDouble() }
@@ -595,7 +609,7 @@ private fun AirQualitySwitcher(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(999.dp))
+            .clip(AqiPillShape)
             .background(trackColor)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -604,7 +618,7 @@ private fun AirQualitySwitcher(
         val aqiSelected = selectedPollutant == null
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(AqiPillShape)
                 .background(if (aqiSelected) activeColor else Color.Transparent)
                 .clickable { setSelectedPollutant(null) }
                 .padding(horizontal = 13.dp, vertical = 6.dp),
@@ -623,7 +637,7 @@ private fun AirQualitySwitcher(
             val isSelected = selectedPollutant == pollutant
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(AqiPillShape)
                     .background(if (isSelected) activeColor else Color.Transparent)
                     .clickable { setSelectedPollutant(pollutant) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -707,7 +721,7 @@ fun DetailsAirQualityItem(
             modifier = Modifier
                 .height(10.dp)
                 // We don't use trackColor cause it leaves an empty space between color and trackColor with round shape
-                .background(color = color.copy(alpha = 0.14f), shape = RoundedCornerShape(5.dp))
+                .background(color = color.copy(alpha = 0.14f), shape = AqiProgressTrackShape)
                 .fillMaxWidth(),
             progress = { progress },
             color = color,

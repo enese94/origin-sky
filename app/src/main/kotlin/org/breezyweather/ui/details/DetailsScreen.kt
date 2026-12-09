@@ -16,6 +16,7 @@
 
 package org.breezyweather.ui.details
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -102,6 +103,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import breezyweather.domain.location.model.Location
+import breezyweather.domain.weather.model.Astro
+import breezyweather.domain.weather.model.Hourly
+import breezyweather.domain.weather.model.Weather
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -157,6 +161,87 @@ private val DetailsMetricPillShape = RoundedCornerShape(percent = 50)
 private val DetailsDayTabShape = RoundedCornerShape(16.dp)
 
 @Immutable
+class DetailsPagerCache(
+    val hourlyByDayIndex: List<ImmutableList<Hourly>>,
+    val currentUpdateTime: Date?,
+    private val weather: Weather,
+) {
+    val supportedPollutants: ImmutableList<PollutantIndex> by lazy(LazyThreadSafetyMode.NONE) {
+        PollutantIndex.entries
+            .filter { pollutant ->
+                weather.dailyForecast.any {
+                    it.airQuality?.getConcentration(pollutant) != null
+                } ||
+                    weather.hourlyForecast.any {
+                        it.airQuality?.getConcentration(pollutant) != null
+                    } ||
+                    weather.current?.airQuality?.getConcentration(pollutant) != null
+            }.toImmutableList()
+    }
+
+    val sunTimes: ImmutableList<Astro> by lazy(LazyThreadSafetyMode.NONE) {
+        weather.dailyForecast.mapNotNull { it.sun }.toImmutableList()
+    }
+
+    val moonTimes: ImmutableList<Astro> by lazy(LazyThreadSafetyMode.NONE) {
+        weather.dailyForecast.mapNotNull { it.moon }.toImmutableList()
+    }
+}
+
+@Composable
+fun rememberDetailsPagerCache(
+    weather: Weather,
+    timeZone: java.util.TimeZone,
+): DetailsPagerCache = remember(weather, timeZone) {
+    val dailyList = weather.dailyForecast
+    val hourlyList = weather.hourlyForecast
+    val hourlyByDay = if (hourlyList.isEmpty() || dailyList.isEmpty()) {
+        List(dailyList.size) { persistentListOf() }
+    } else {
+        val cal = Calendar.getInstance(timeZone)
+        var scanIdx = 0
+        val hourlySize = hourlyList.size
+        dailyList.map { daily ->
+            val startingDate = daily.date.toTimezoneSpecificHour(timeZone, 0)
+            cal.time = daily.date
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+            val endingDate = cal.time.toTimezoneSpecificHour(timeZone, 0)
+
+            while (scanIdx < hourlySize && hourlyList[scanIdx].date < startingDate) {
+                scanIdx++
+            }
+            if (scanIdx >= hourlySize) {
+                persistentListOf()
+            } else {
+                val firstHourlyIndex = if (scanIdx > 0 && hourlyList[scanIdx].date > startingDate) {
+                    scanIdx - 1
+                } else {
+                    scanIdx
+                }
+                var lastIdx = scanIdx
+                while (lastIdx < hourlySize && hourlyList[lastIdx].date < endingDate) {
+                    lastIdx++
+                }
+                val lastHourlyIndex = if (lastIdx >= hourlySize) hourlySize - 1 else lastIdx
+                if (firstHourlyIndex > lastHourlyIndex) {
+                    persistentListOf()
+                } else {
+                    hourlyList.subList(firstHourlyIndex, lastHourlyIndex + 1).toImmutableList()
+                }
+            }
+        }
+    }
+    val currentUpdateTime = weather.base.currentUpdateTime
+        ?: weather.base.forecastUpdateTime
+        ?: weather.base.refreshTime
+    DetailsPagerCache(
+        hourlyByDayIndex = hourlyByDay,
+        currentUpdateTime = currentUpdateTime,
+        weather = weather
+    )
+}
+
+@Immutable
 private data class DailyPagerTabModel(
     val timeMs: Long,
     val weekLabel: String,
@@ -189,12 +274,10 @@ internal fun DailyWeatherScreen(
         val typography = OriginTheme.typography
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val detailsBackdrop = rememberLayerBackdrop()
         Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .layerBackdrop(detailsBackdrop)
                         .drawWithCache {
                             val skyBrush = colors.skyBackdropBrush
                             val topGlowCenter = Offset(size.width * 0.84f, size.height * 0.14f)
@@ -233,8 +316,8 @@ internal fun DailyWeatherScreen(
                         }
                 )
                 CompositionLocalProvider(
-                    LocalOriginBackdrop provides detailsBackdrop,
-                    LocalOriginOverlayBackdrop provides detailsBackdrop
+                    LocalOriginBackdrop provides null,
+                    LocalOriginOverlayBackdrop provides null
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize()
@@ -333,19 +416,23 @@ internal fun DailyWeatherScreen(
                         val pagerState = rememberPagerState(initialPage = safeInitialPage) {
                             weather.dailyForecast.size
                         }
-                        val pagerPage by remember {
-                            derivedStateOf { pagerState.currentPage }
+                        val pagerCache = rememberDetailsPagerCache(weather, loc.timeZone)
+                        val onSelectChart = remember(detailsViewModel) {
+                            detailsViewModel::setSelectedChart
+                        }
+                        val onSelectPollutant = remember(detailsViewModel) {
+                            detailsViewModel::setSelectedPollutant
                         }
 
                         OriginDetailMetricSelectorBar(
                             availableScreens = availableScreens,
                             selectedChart = detailsUiState.selectedChart,
-                            onSelectChart = { chart -> detailsViewModel.setSelectedChart(chart) }
+                            onSelectChart = onSelectChart
                         )
 
                         DailyPagerIndicator(
                             pages = pages,
-                            selected = pagerPage,
+                            selectedProvider = { pagerState.currentPage },
                             location = loc,
                             onClick = {
                                 scope.launch {
@@ -367,16 +454,16 @@ internal fun DailyWeatherScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .originBottomGestureEdgeFade()
                         ) { page ->
                             DailyPagerContent(
                                 location = loc,
                                 selected = page,
                                 selectedChart = detailsUiState.selectedChart,
-                                setSelectedChart = { chart -> detailsViewModel.setSelectedChart(chart) },
+                                setSelectedChart = onSelectChart,
                                 selectedPollutant = detailsUiState.selectedPollutant,
-                                setSelectedPollutant = { pollutant -> detailsViewModel.setSelectedPollutant(pollutant) },
+                                setSelectedPollutant = onSelectPollutant,
                                 pollenIndexSource = pollenIndexSource,
+                                pagerCache = pagerCache,
                                 bottomContentPadding = navBottom
                             )
                         }
@@ -398,6 +485,26 @@ fun OriginDetailMetricSelectorBar(
     val context = LocalContext.current
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val screenLabels = remember(availableScreens, context) {
+        availableScreens.map { it.getName(context) }
+    }
+    val selectedStyle = remember(typography) {
+        typography.bodyCompact.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+    val unselectedStyle = remember(typography) {
+        typography.bodyCompact.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Normal
+        )
+    }
+    val selectedFill = remember(colors.accentPrimary) { colors.accentPrimary.copy(alpha = 0.24f) }
+    val selectedBorder = remember(colors.accentPrimary) { colors.accentPrimary.copy(alpha = 0.42f) }
+    val unselectedFill = if (colors.isLightSky) Color(0x180F1E36) else Color.White.copy(alpha = 0.12f)
 
     Row(
         modifier = modifier
@@ -407,23 +514,18 @@ fun OriginDetailMetricSelectorBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        availableScreens.forEach { screen ->
+        availableScreens.forEachIndexed { index, screen ->
             val isSelected = selectedChart == screen ||
                 (selectedChart == DetailScreen.TAG_FEELS_LIKE && screen == DetailScreen.TAG_CONDITIONS)
-            val fillColor = when {
-                isSelected -> colors.accentPrimary.copy(alpha = 0.24f)
-                colors.isLightSky -> Color(0x180F1E36)
-                else -> Color.White.copy(alpha = 0.12f)
-            }
             Row(
                 modifier = Modifier
                     .clip(DetailsMetricPillShape)
-                    .background(fillColor, DetailsMetricPillShape)
+                    .background(if (isSelected) selectedFill else unselectedFill, DetailsMetricPillShape)
                     .then(
                         if (isSelected) {
                             Modifier.border(
                                 width = 0.6.dp,
-                                color = colors.accentPrimary.copy(alpha = 0.42f),
+                                color = selectedBorder,
                                 shape = DetailsMetricPillShape
                             )
                         } else {
@@ -446,12 +548,8 @@ fun OriginDetailMetricSelectorBar(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = screen.getName(context),
-                    style = typography.bodyCompact.copy(
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                    ),
+                    text = screenLabels[index],
+                    style = if (isSelected) selectedStyle else unselectedStyle,
                     color = if (isSelected) colors.onGlassPrimary else colors.onGlassSecondary,
                     maxLines = 1
                 )
@@ -463,12 +561,15 @@ fun OriginDetailMetricSelectorBar(
 @Composable
 fun DailyPagerIndicator(
     pages: ImmutableList<Date>,
-    selected: Int,
+    selectedProvider: () -> Int,
     location: Location,
     onClick: (index: Int) -> Unit,
     modifier: Modifier = Modifier,
     todayIndex: Int? = null,
 ) {
+    val selected by remember(selectedProvider) {
+        derivedStateOf(selectedProvider)
+    }
     val context = LocalContext.current
     val alternateCalendar = remember(context) {
         CalendarHelper.getAlternateCalendarSetting(context)
@@ -521,6 +622,23 @@ fun DailyPagerIndicator(
     }
     val colors = OriginTheme.colors
     val typography = OriginTheme.typography
+    val weekSelectedStyle = remember(typography) {
+        typography.bodyCompact.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+    }
+    val weekUnselectedStyle = remember(typography) {
+        typography.bodyCompact.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal)
+    }
+    val daySelectedStyle = remember(typography) {
+        typography.bodyCompact.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    }
+    val dayUnselectedStyle = remember(typography) {
+        typography.bodyCompact.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
+    }
+    val monthStyle = remember(typography) {
+        typography.bodyCompact.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal)
+    }
+    val selectedBg = remember(colors.accentPrimary) { colors.accentPrimary.copy(alpha = 0.24f) }
+    val selectedBorder = remember(colors.accentPrimary) { colors.accentPrimary.copy(alpha = 0.42f) }
     val listState = rememberLazyListState()
     LaunchedEffect(selected) {
         if (pages.isNotEmpty()) {
@@ -547,10 +665,10 @@ fun DailyPagerIndicator(
                         .then(
                             if (isSelected) {
                                 Modifier
-                                    .background(colors.accentPrimary.copy(alpha = 0.24f), DetailsDayTabShape)
+                                    .background(selectedBg, DetailsDayTabShape)
                                     .border(
                                         width = 0.6.dp,
-                                        color = colors.accentPrimary.copy(alpha = 0.42f),
+                                        color = selectedBorder,
                                         shape = DetailsDayTabShape
                                     )
                             } else {
@@ -567,31 +685,19 @@ fun DailyPagerIndicator(
                 ) {
                     Text(
                         text = tab.weekLabel,
-                        style = typography.bodyCompact.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                        ),
+                        style = if (isSelected) weekSelectedStyle else weekUnselectedStyle,
                         color = if (isSelected) colors.accentPrimary else colors.onGlassMuted,
                         maxLines = 1
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tab.dayOfMonth,
-                        style = typography.bodyCompact.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                        ),
+                        style = if (isSelected) daySelectedStyle else dayUnselectedStyle,
                         color = if (isSelected) colors.onGlassPrimary else colors.onGlassSecondary
                     )
                     Text(
                         text = tab.monthLabel,
-                        style = typography.bodyCompact.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Normal
-                        ),
+                        style = monthStyle,
                         color = if (isSelected) colors.accentPrimary else colors.onGlassMuted,
                         maxLines = 1
                     )
@@ -610,45 +716,21 @@ fun DailyPagerContent(
     setSelectedPollutant: (PollutantIndex?) -> Unit,
     pollenIndexSource: PollenIndexSource?,
     modifier: Modifier = Modifier,
+    pagerCache: DetailsPagerCache? = null,
     bottomContentPadding: Dp = 0.dp,
 ) {
     val weather = location.weather ?: return
+    val resolvedCache = pagerCache ?: rememberDetailsPagerCache(weather, location.timeZone)
     val daily = remember(weather, selected) {
         weather.dailyForecast.getOrNull(selected)
     } ?: return
 
-    val hourlyList = remember(weather, daily) {
-        if (weather.hourlyForecast.isEmpty()) return@remember persistentListOf()
-        val startingDate = daily.date.toTimezoneSpecificHour(location.timeZone, 0)
-        val endingDate = daily.date.toCalendarWithTimeZone(location.timeZone).apply {
-            add(Calendar.DAY_OF_MONTH, 1)
-        }.time.toTimezoneSpecificHour(location.timeZone, 0)
-
-        val firstHourlyIndex = weather.hourlyForecast.indexOfFirst {
-            it.date >= startingDate
-        }.let {
-            if (it > 0 && weather.hourlyForecast[it].date > startingDate) it - 1 else it
-        }
-        if (firstHourlyIndex == -1) return@remember persistentListOf()
-
-        val lastHourlyIndex = weather.hourlyForecast.indexOfFirst {
-            it.date >= endingDate
-        }.let { if (it == -1) weather.hourlyForecast.size - 1 else it }
-
-        if (firstHourlyIndex > lastHourlyIndex) return@remember persistentListOf()
-
-        // We are doing a subList to take into account 3-hourly/6-hourly
-        // For example, a complete chart can be from 02:00 to 02:00 the next day
-        weather.hourlyForecast.subList(firstHourlyIndex, lastHourlyIndex + 1).toImmutableList()
+    val hourlyList = remember(resolvedCache, selected) {
+        resolvedCache.hourlyByDayIndex.getOrElse(selected) { persistentListOf() }
     }
 
-    val currentUpdateTime = remember(weather) {
-        weather.base.currentUpdateTime
-            ?: weather.base.forecastUpdateTime
-            ?: weather.base.refreshTime
-    }
-
-    val currentWithTime = remember(weather, daily, currentUpdateTime) {
+    val currentWithTime = remember(weather, daily, resolvedCache.currentUpdateTime) {
+        val currentUpdateTime = resolvedCache.currentUpdateTime
         if (daily.isToday(location) && currentUpdateTime != null && currentUpdateTime > daily.date) {
             weather.current?.let { currentUpdateTime to it }
         } else {
@@ -664,13 +746,18 @@ fun DailyPagerContent(
                 val monthNormals = remember(weather.normals, daily.date, location) {
                     weather.normals[daily.date.getCalendarMonth(location)]
                 }
+                val setShowRealTemp = remember(setSelectedChart) {
+                    { showReal: Boolean ->
+                        setSelectedChart(if (showReal) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE)
+                    }
+                }
                 DetailsConditions(
                     location,
                     hourlyList,
                     daily,
                     monthNormals,
                     selectedChart,
-                    { setSelectedChart(if (it) DetailScreen.TAG_CONDITIONS else DetailScreen.TAG_FEELS_LIKE) },
+                    setShowRealTemp,
                     bottomContentPadding = bottomContentPadding
                 )
             }
@@ -683,40 +770,33 @@ fun DailyPagerContent(
                 )
             }
             DetailScreen.TAG_WIND -> {
+                val defaultWind = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.wind?.takeIf { it.isValid }?.let { Pair(time, it) }
+                    }
+                }
                 DetailsWind(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.wind?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    },
+                    defaultWind,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_AIR_QUALITY -> {
-                val supportedPollutants = remember(weather) {
-                    PollutantIndex.entries
-                        .filter { pollutant ->
-                            weather.dailyForecast.any {
-                                it.airQuality?.getConcentration(pollutant) != null
-                            } ||
-                                weather.hourlyForecast.any {
-                                    it.airQuality?.getConcentration(pollutant) != null
-                                } ||
-                                weather.current?.airQuality?.getConcentration(pollutant) != null
-                        }.toImmutableList()
+                val defaultAqi = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.airQuality?.takeIf { it.isValid }?.let { Pair(time, it) }
+                    }
                 }
-
                 DetailsAirQuality(
                     location,
-                    supportedPollutants,
+                    resolvedCache.supportedPollutants,
                     selectedPollutant,
                     setSelectedPollutant,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.airQuality?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    },
+                    defaultAqi,
                     bottomContentPadding = bottomContentPadding
                 )
             }
@@ -728,75 +808,87 @@ fun DailyPagerContent(
                 )
             }
             DetailScreen.TAG_UV_INDEX -> {
+                val defaultUv = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.uV?.takeIf { it.isValid }?.let { Pair(time, it) }
+                    }
+                }
                 DetailsUV(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.uV?.takeIf { it.isValid }?.let { Pair(time, it) }
-                    },
+                    defaultUv,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_HUMIDITY -> {
+                val defaultHumidity = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.relativeHumidity?.let { Pair(time, it) }
+                    }
+                }
+                val defaultDewPoint = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.dewPoint?.let { Pair(time, it) }
+                    }
+                }
                 DetailsHumidity(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.relativeHumidity?.let { Pair(time, it) }
-                    },
-                    currentWithTime?.let { (time, current) ->
-                        current.dewPoint?.let { Pair(time, it) }
-                    },
+                    defaultHumidity,
+                    defaultDewPoint,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_PRESSURE -> {
+                val defaultPressure = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.pressure?.let { Pair(time, it) }
+                    }
+                }
                 DetailsPressure(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.pressure?.let { Pair(time, it) }
-                    },
+                    defaultPressure,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_CLOUD_COVER -> {
+                val defaultCloudCover = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.cloudCover?.let { Pair(time, it) }
+                    }
+                }
                 DetailsCloudCover(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.cloudCover?.let { Pair(time, it) }
-                    },
+                    defaultCloudCover,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_VISIBILITY -> {
+                val defaultVisibility = remember(currentWithTime) {
+                    currentWithTime?.let { (time, current) ->
+                        current.visibility?.let { Pair(time, it) }
+                    }
+                }
                 DetailsVisibility(
                     location,
                     hourlyList,
                     daily,
-                    currentWithTime?.let { (time, current) ->
-                        current.visibility?.let { Pair(time, it) }
-                    },
+                    defaultVisibility,
                     bottomContentPadding = bottomContentPadding
                 )
             }
             DetailScreen.TAG_SUN_MOON -> {
-                val sunTimes = remember(weather) {
-                    weather.dailyForecast.mapNotNull { it.sun }
-                }
-                val moonTimes = remember(weather) {
-                    weather.dailyForecast.mapNotNull { it.moon }
-                }
                 DetailsSunMoon(
                     location,
                     daily,
-                    sunTimes,
-                    moonTimes,
+                    resolvedCache.sunTimes,
+                    resolvedCache.moonTimes,
                     bottomContentPadding = bottomContentPadding
                 )
             }

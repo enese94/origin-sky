@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,7 @@ import breezyweather.domain.weather.model.Hourly
 import breezyweather.domain.weather.model.UV
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -81,6 +84,7 @@ import org.breezyweather.domain.weather.model.getUVColor
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.TimeTopAxisItemPlacer
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.format
 import java.util.Date
 import kotlin.math.max
@@ -106,11 +110,12 @@ fun DetailsUV(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, UV>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -125,9 +130,13 @@ fun DetailsUV(
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -135,18 +144,18 @@ fun DetailsUV(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "uv_header", contentType = "header") {
             UVHeader(location, daily, activeItem, defaultValue)
         }
-        item {
+        item(key = "uv_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "uv_chart", contentType = "chart") {
                 UVChart(location, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "uv_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
@@ -154,22 +163,22 @@ fun DetailsUV(
             // TODO: UV description of the maximum value
             // TODO: Sun protection recommended from XX:XX to YY:YY
         }*/
-        item {
+        item(key = "uv_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "uv_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.uv_index_about))
         }
-        item {
+        item(key = "uv_about_card", contentType = "card_text") {
             DetailsCardText(stringResource(R.string.uv_index_about_description))
         }
-        item {
+        item(key = "uv_scale_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "uv_scale_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.uv_index_scale))
         }
-        item {
+        item(key = "uv_scale", contentType = "scale") {
             UVScale()
         }
         bottomDetailsInset()
@@ -290,15 +299,21 @@ private fun UVChart(
         }
     }
 
-    // Pre-compute formatters to avoid composable calls in remember blocks
-    val endAxisFormatter = remember(locale) { { value: Double ->
-        value.roundToInt().format(decimals = 0, locale = locale)
-    } }
-    val topAxisFormatter = remember(mappedValues, locale) { { value: Double ->
-        mappedValues.getOrElse(value.toLong()) { null }?.index?.roundToInt()
-            ?.format(decimals = 0, locale = locale)
-            ?: "-"
-    } }
+    val endAxisValueFormatter = remember(locale) {
+        CartesianValueFormatter { _, value, _ ->
+            value.roundToInt().format(decimals = 0, locale = locale)
+        }
+    }
+    val topAxisValueFormatter = remember(mappedValues, locale) {
+        CartesianValueFormatter { _, value, _ ->
+            mappedValues.getOrElse(value.toLong()) { null }?.index?.roundToInt()
+                ?.format(decimals = 0, locale = locale)
+                ?: "-"
+        }
+    }
+    val trendHorizontalLines = remember(alertLabel) {
+        persistentMapOf(UV.UV_INDEX_MIDDLE to alertLabel)
+    }
 
     BreezyLineChart(
         location = location,
@@ -308,8 +323,8 @@ private fun UVChart(
         topAxisItemPlacer = remember(mappedValues) {
             TimeTopAxisItemPlacer(mappedValues.keys.toImmutableList())
         },
-        endAxisValueFormatter = { _: Any?, value: Double, _: Any? -> endAxisFormatter(value) },
-        colors = remember {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(colorLevel5, colorLevel4, colorLevel3, colorLevel2, colorLevel1) {
             persistentListOf(
                 persistentMapOf(
                     19f to Color(255, 255, 255),
@@ -322,10 +337,8 @@ private fun UVChart(
                 )
             )
         },
-        topAxisValueFormatter = { _: Any?, value: Double, _: Any? -> topAxisFormatter(value) },
-        trendHorizontalLines = persistentMapOf(
-            UV.UV_INDEX_MIDDLE to alertLabel
-        ),
+        topAxisValueFormatter = topAxisValueFormatter,
+        trendHorizontalLines = trendHorizontalLines,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 1.0 }) }, // Every rounded UVI
         markerVisibilityListener = markerVisibilityListener
     )

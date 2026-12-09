@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +66,7 @@ import breezyweather.domain.weather.model.Hourly
 import breezyweather.domain.weather.model.Wind
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarkerVisibilityListener
@@ -93,6 +96,7 @@ import org.breezyweather.domain.weather.model.getIndex
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.IconCartesianMarker
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.unit.formatting.UnitWidth
 import org.breezyweather.unit.formatting.format
 import org.breezyweather.unit.speed.Speed.Companion.beaufort
@@ -122,11 +126,13 @@ fun DetailsWind(
         }.toImmutableMap()
     }
     var activeItem: Pair<Date, Wind>? by remember { mutableStateOf(null) }
+    val currentMappedValues by rememberUpdatedState(mappedValues)
+    val currentDefaultValue by rememberUpdatedState(defaultValue)
     val markerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
                 activeItem = targets.firstOrNull()?.let { target ->
-                    mappedValues.getOrElse(target.x.toLong()) { null }?.let {
+                    currentMappedValues.getOrElse(target.x.toLong()) { null }?.let {
                         Pair(target.x.toLong().toDate(), it)
                     }
                 }
@@ -137,13 +143,17 @@ fun DetailsWind(
             }
 
             override fun onHidden(marker: CartesianMarker) {
-                activeItem = defaultValue
+                activeItem = currentDefaultValue
             }
         }
     }
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -151,38 +161,38 @@ fun DetailsWind(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        item {
+        item(key = "wind_header", contentType = "header") {
             WindHeader(location, daily, activeItem, defaultValue)
         }
-        item {
+        item(key = "wind_header_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
-            item {
+            item(key = "wind_chart", contentType = "chart") {
                 WindChart(location, mappedValues, daily, markerVisibilityListener)
             }
         } else {
-            item {
+            item(key = "wind_chart_unavailable", contentType = "unavailable_chart") {
                 UnavailableChart(mappedValues.size)
             }
         }
-        item {
+        item(key = "wind_about_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
         // TODO: Daily summary
-        item {
+        item(key = "wind_about_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.wind_speed_about))
         }
-        item {
+        item(key = "wind_about_card", contentType = "card_text") {
             DetailsCardText(stringResource(R.string.wind_speed_about_description))
         }
-        item {
+        item(key = "wind_scale_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
         }
-        item {
+        item(key = "wind_scale_header", contentType = "section_header") {
             DetailsSectionHeader(stringResource(R.string.wind_strength_scale))
         }
-        item {
+        item(key = "wind_scale", contentType = "scale") {
             WindScale()
         }
         bottomDetailsInset()
@@ -347,9 +357,9 @@ private fun WindChart(
     val locale = currentLocale()
     val context = LocalContext.current
 
-    val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context)
+    val speedUnit = remember(context) { SettingsManager.getInstance(context).getSpeedUnit(context) }
     val step = speedUnit.chartStep
-    val maxY = remember(mappedValues) {
+    val maxY = remember(mappedValues, speedUnit) {
         max(
             15.0, // TODO: Make this a const
             max(
@@ -363,7 +373,7 @@ private fun WindChart(
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
-    LaunchedEffect(mappedValues) {
+    LaunchedEffect(mappedValues, speedUnit) {
         modelProducer.runTransaction {
             lineModel {
                 series(
@@ -382,9 +392,8 @@ private fun WindChart(
         }
     }
 
-    // Pre-compute formatters to avoid context usage in lambdas
-    val endAxisFormatter = remember(context, locale, speedUnit) {
-        { value: Double ->
+    val endAxisValueFormatter = remember(context, locale, speedUnit) {
+        CartesianValueFormatter { _, value, _ ->
             value.toSpeed(speedUnit).formatMeasure(context)
         }
     }
@@ -414,21 +423,24 @@ private fun WindChart(
     }
 
     val topIcons = remember(mappedValues, context, iconSizePx) {
-        val iconCache = mutableMapOf<Int, androidx.compose.ui.graphics.ImageBitmap?>()
-        buildMap {
+        buildMap(mappedValues.size) {
             mappedValues.forEach { (x, wind) ->
                 val drawableArrow = wind.drawableArrow ?: return@forEach
-                val bmp = iconCache.getOrPut(drawableArrow) {
-                    AppCompatResources.getDrawable(context, drawableArrow)?.let {
-                        // Clear the vector's own baked-in `android:tint`
-                        it.mutate()
-                        it.setTintList(null)
-                        it.toBitmap(iconSizePx, iconSizePx).asImageBitmap()
-                    }
-                }
+                val bmp = DetailsChartIconCache.getUntintedDrawableIcon(context, drawableArrow, iconSizePx)
                 if (bmp != null) put(x, bmp)
             }
         }
+    }
+    val trendHorizontalLines = remember(maxY, speedUnit, beaufort7Strength, beaufort3Strength) {
+        buildMap {
+            if (maxY > 7.beaufort.toDouble(speedUnit)) {
+                put(7.beaufort.toDouble(speedUnit), beaufort7Strength!!)
+            }
+            // TODO: Make this a const:
+            if (maxY < (7.beaufort.inMetersPerSecond + 5.0).metersPerSecond.toDouble(speedUnit)) {
+                put(3.beaufort.toDouble(speedUnit), beaufort3Strength!!)
+            }
+        }.toImmutableMap()
     }
 
     BreezyLineChart(
@@ -439,8 +451,8 @@ private fun WindChart(
         topIconValues = remember(mappedValues) { mappedValues.keys.toImmutableList() },
         topIconTint = iconColor,
         topIconProvider = remember(topIcons) { { x: Long -> topIcons[x] } },
-        endAxisValueFormatter = { _, value, _ -> endAxisFormatter(value) },
-        colors = remember(windStrengthColors, windStrengthColorsAlpha) {
+        endAxisValueFormatter = endAxisValueFormatter,
+        colors = remember(windStrengthColors, windStrengthColorsAlpha, speedUnit) {
             persistentListOf(
                 persistentMapOf(
                     104.0.metersPerSecond.toDouble(speedUnit).toFloat() to Color(128, 128, 128),
@@ -488,16 +500,8 @@ private fun WindChart(
                 )
             )
         },
-        trendHorizontalLines = buildMap {
-            if (maxY > 7.beaufort.toDouble(speedUnit)) {
-                put(7.beaufort.toDouble(speedUnit), beaufort7Strength!!)
-            }
-            // TODO: Make this a const:
-            if (maxY < (7.beaufort.inMetersPerSecond + 5.0).metersPerSecond.toDouble(speedUnit)) {
-                put(3.beaufort.toDouble(speedUnit), beaufort3Strength!!)
-            }
-        }.toImmutableMap(),
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ step }) },
+        trendHorizontalLines = trendHorizontalLines,
+        endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
         markerVisibilityListener = markerVisibilityListener
     )
 }

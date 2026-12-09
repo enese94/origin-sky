@@ -82,6 +82,12 @@ import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.originos.originGlassSurface
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 
+private val ShareSheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val ShareSheetHandleShape = RoundedCornerShape(999.dp)
+private val ShareSheetPillShape = RoundedCornerShape(percent = 50)
+private val ShareSheetPreviewShape = RoundedCornerShape(24.dp)
+private val ShareSheetButtonShape = RoundedCornerShape(20.dp)
+
 @Composable
 fun OriginShareWeatherSheet(
     location: Location,
@@ -109,6 +115,12 @@ fun OriginShareWeatherSheet(
     } else {
         colors.skyBottom
     }
+    val sheetBgBrush = remember(colors.skyTop, sheetBottom) {
+        Brush.verticalGradient(colors = listOf(colors.skyTop, sheetBottom))
+    }
+    val previewImageBitmap = remember(previewBitmap) {
+        previewBitmap?.asImageBitmap()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -117,21 +129,22 @@ fun OriginShareWeatherSheet(
         scrimColor = Color(0xA60F172A),
         contentColor = colors.onGlassPrimary,
         contentWindowInsets = { WindowInsets(0) },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = ShareSheetTopShape,
         dragHandle = null
     ) {
         DisableSheetNavigationBarContrast()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val scrollState = rememberScrollState()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(colors = listOf(colors.skyTop, sheetBottom)))
+                .background(sheetBgBrush)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .originBottomGestureEdgeFade(fadeHeight = navBottom)
-                    .verticalScroll(rememberScrollState())
+                    .originBottomGestureEdgeFade(fadeHeight = navBottom, scrollableState = scrollState)
+                    .verticalScroll(scrollState)
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -140,7 +153,7 @@ fun OriginShareWeatherSheet(
                     modifier = Modifier
                         .padding(top = 4.dp, bottom = 6.dp)
                         .size(width = 34.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ShareSheetHandleShape)
                         .background(Color(0x45FFFFFF))
                 )
             Row(
@@ -180,7 +193,7 @@ fun OriginShareWeatherSheet(
                         modifier = Modifier
                             .weight(1f)
                             .originGlassSurface(
-                                shape = RoundedCornerShape(percent = 50),
+                                shape = ShareSheetPillShape,
                                 role = OriginGlassSurfaceRole.PILL,
                                 tintOverride = if (selected) colors.accentPrimary.copy(alpha = 0.28f) else null
                             )
@@ -202,16 +215,16 @@ fun OriginShareWeatherSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            previewBitmap?.let { bmp ->
+            previewImageBitmap?.let { imageBitmap ->
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth(0.72f)
                         .aspectRatio(3f / 4f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(0.8.dp, colors.glassBorderBrush, RoundedCornerShape(24.dp))
+                        .clip(ShareSheetPreviewShape)
+                        .border(0.8.dp, colors.glassBorderBrush, ShareSheetPreviewShape)
                 )
             }
 
@@ -224,9 +237,9 @@ fun OriginShareWeatherSheet(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(ShareSheetButtonShape)
                         .background(colors.glassSurfaceElevated)
-                        .border(0.8.dp, colors.glassBorderBrush, RoundedCornerShape(20.dp))
+                        .border(0.8.dp, colors.glassBorderBrush, ShareSheetButtonShape)
                         .clickable {
                             onDismiss()
                             onShareTextFallback()
@@ -252,7 +265,7 @@ fun OriginShareWeatherSheet(
                 Row(
                     modifier = Modifier
                         .weight(1.25f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(ShareSheetButtonShape)
                         .background(colors.accentPrimary)
                         .clickable {
                             val bmp = previewBitmap ?: return@clickable

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import org.breezyweather.domain.weather.model.getPollenWithMaxIndex
 import org.breezyweather.domain.weather.model.isIndexValid
 import org.breezyweather.ui.common.composables.PollenGrid
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
+import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 
 /**
  * TODO: Save pollen hourly data, and display a hourly index chart of the pollen with the maximum index on that day
@@ -48,8 +50,12 @@ fun DetailsPollen(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .originBottomGestureEdgeFade(fadeHeight = bottomContentPadding, scrollableState = listState),
         contentPadding = PaddingValues(
             start = dimensionResource(R.dimen.normal_margin),
             top = dimensionResource(R.dimen.small_margin),
@@ -59,20 +65,20 @@ fun DetailsPollen(
     ) {
         if (pollen?.isIndexValid == true) {
             pollen.getPollenWithMaxIndex()?.let {
-                item {
+                item(key = "pollen_primary_header", contentType = "section_header") {
                     DetailsSectionHeader(
                         stringResource(R.string.pollen_primary),
                         stringResource(it.pollenName)
                     )
                 }
-                item {
+                item(key = "pollen_primary_spacer", contentType = "spacer") {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.normal_margin)))
                 }
             }
-            item {
+            item(key = "pollen_details_header", contentType = "section_header") {
                 DetailsSectionHeader(stringResource(R.string.pollen_details))
             }
-            item {
+            item(key = "pollen_grid", contentType = "pollen_grid") {
                 Material3ExpressiveCardListItem(isFirst = true, isLast = true) {
                     PollenGrid(
                         pollen = pollen,
@@ -81,7 +87,7 @@ fun DetailsPollen(
                 }
             }
         } else {
-            item {
+            item(key = "pollen_no_data", contentType = "empty") {
                 Text(
                     text = stringResource(R.string.chart_no_daily_data),
                     fontStyle = FontStyle.Italic,

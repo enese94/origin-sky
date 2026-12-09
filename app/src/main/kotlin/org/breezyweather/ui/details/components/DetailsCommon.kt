@@ -16,7 +16,10 @@
 
 package org.breezyweather.ui.details.components
 
+import android.content.Context
+import android.util.LruCache
 import androidx.annotation.DrawableRes
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
@@ -72,10 +77,51 @@ import kotlinx.coroutines.launch
 import org.breezyweather.R
 import org.breezyweather.common.extensions.pxToDp
 import org.breezyweather.common.extensions.spToPx
+import org.breezyweather.common.extensions.toBitmap
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.OriginTheme
+import org.breezyweather.ui.theme.resource.ResourceHelper
+import org.breezyweather.ui.theme.resource.providers.ResourceProvider
+import breezyweather.domain.weather.reference.WeatherCode
 import kotlin.math.roundToInt
+
+internal object DetailsChartIconCache {
+    private val weatherIconCache = LruCache<String, ImageBitmap>(64)
+    private val drawableIconCache = LruCache<String, ImageBitmap>(32)
+
+    fun getWeatherIcon(
+        provider: ResourceProvider,
+        providerKey: String?,
+        code: WeatherCode,
+        isDaylight: Boolean,
+        sizePx: Int,
+    ): ImageBitmap {
+        val cacheKey = "${providerKey ?: "default"}_${code.name}_${isDaylight}_$sizePx"
+        return weatherIconCache.get(cacheKey) ?: run {
+            val bmp = ResourceHelper.getWeatherIcon(provider, code, isDaylight)
+                .toBitmap(sizePx, sizePx)
+                .asImageBitmap()
+            weatherIconCache.put(cacheKey, bmp)
+            bmp
+        }
+    }
+
+    fun getUntintedDrawableIcon(
+        context: Context,
+        @DrawableRes resId: Int,
+        sizePx: Int,
+    ): ImageBitmap? {
+        val cacheKey = "${resId}_$sizePx"
+        drawableIconCache.get(cacheKey)?.let { return it }
+        val drawable = AppCompatResources.getDrawable(context, resId) ?: return null
+        drawable.mutate()
+        drawable.setTintList(null)
+        val bmp = drawable.toBitmap(sizePx, sizePx).asImageBitmap()
+        drawableIconCache.put(cacheKey, bmp)
+        return bmp
+    }
+}
 
 @Composable
 fun DetailsItem(
@@ -482,7 +528,7 @@ fun TextFixedHeight(
  *  our side (hence the * 3 multiplier)
  */
 fun LazyListScope.bottomDetailsInset(modifier: Modifier = Modifier) {
-    item(key = "bottom_inset") {
+    item(key = "bottom_inset", contentType = "bottom_inset") {
         Spacer(modifier = modifier.height(16.dp))
     }
 }

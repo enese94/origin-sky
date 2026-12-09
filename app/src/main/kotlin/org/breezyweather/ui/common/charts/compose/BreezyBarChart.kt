@@ -112,23 +112,36 @@ fun BreezyBarChart(
     val isOrigin = LocalIsOriginAtmosphericSurface.current
     val originColors = OriginTheme.colors
 
-    val isTrendHorizontalLinesEnabled = SettingsManager.getInstance(context).isTrendHorizontalLinesEnabled
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val isTrendHorizontalLinesEnabled = remember(settings) { settings.isTrendHorizontalLinesEnabled }
+    val isElementsAnimationEnabled = remember(settings) { settings.isElementsAnimationEnabled }
+    val is12Hour = remember(context) { context.is12Hour }
+    val chartHeightDp = remember(context) {
+        max(BAR_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp
+    }
 
-    val startingDate = remember(theDay) {
+    val startingDate = remember(theDay, location.timeZone) {
         theDay.toTimezoneSpecificHour(location.timeZone, 0)
     }
-    val cartesianLayerRangeProvider = CartesianLayerRangeProvider.fixed(
-        minX = startingDate.time.toDouble(),
-        maxX = theDay.toCalendarWithTimeZone(location.timeZone).apply {
+    val endingDate = remember(theDay, location.timeZone) {
+        theDay.toCalendarWithTimeZone(location.timeZone).apply {
             add(Calendar.DAY_OF_MONTH, 1)
-        }.time.toTimezoneSpecificHour(location.timeZone, 0).time.toDouble(),
-        maxY = maxY
-    )
+        }.time.toTimezoneSpecificHour(location.timeZone, 0)
+    }
+    val cartesianLayerRangeProvider = remember(startingDate, endingDate, maxY) {
+        CartesianLayerRangeProvider.fixed(
+            minX = startingDate.time.toDouble(),
+            maxX = endingDate.time.toDouble(),
+            maxY = maxY
+        )
+    }
 
     val lineColor = if (isOrigin) {
         originColors.glassDivider
     } else {
-        Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+        remember(context) {
+            Color(context.getThemeColor(com.google.android.material.R.attr.colorOutline))
+        }
     }
     val guidelineColor = if (isOrigin) {
         originColors.glassDivider.copy(alpha = 0.65f)
@@ -151,61 +164,70 @@ fun BreezyBarChart(
             }
         )
     }
-    val axisLabelStyle = if (isOrigin) {
-        TextStyle(
-            color = labelColor,
-            fontSize = 10.5.sp,
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Normal,
-            fontFeatureSettings = "tnum"
-        )
-    } else {
-        TextStyle(color = labelColor)
+    val axisLabelStyle = remember(isOrigin, labelColor) {
+        if (isOrigin) {
+            TextStyle(
+                color = labelColor,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Normal,
+                fontFeatureSettings = "tnum"
+            )
+        } else {
+            TextStyle(color = labelColor)
+        }
     }
 
+    val markerTextStyle = remember(isOrigin, originColors.onGlassPrimary, context) {
+        TextStyle(
+            color = if (isOrigin) {
+                originColors.onGlassPrimary
+            } else {
+                Color(
+                    context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary)
+                )
+            },
+            fontSize = if (isOrigin) 11.5.sp else 12.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum",
+            textAlign = TextAlign.Center
+        )
+    }
+    val markerShadows = remember(isOrigin) {
+        if (isOrigin) {
+            emptyList()
+        } else {
+            listOf(
+                Shadow(
+                    radius = LABEL_BACKGROUND_SHADOW_RADIUS_DP.dp,
+                    spread = LABEL_BACKGROUND_SHADOW_SPREAD_DP.dp
+                )
+            )
+        }
+    }
+    val markerBackgroundFill = remember(isOrigin, originColors.glassSurfaceElevated, context) {
+        Fill(
+            if (isOrigin) {
+                originColors.glassSurfaceElevated
+            } else {
+                Color(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
+            }
+        )
+    }
     val marker = rememberDefaultCartesianMarker(
         label = if (markerFormatter == null) {
             // TODO: Report upstream to have a way to hide it
             rememberTextComponent(
-                style = TextStyle(
-                    color = Color.Transparent
-                )
+                style = TransparentTextStyle
             )
         } else {
             rememberTextComponent(
-                style = TextStyle(
-                    color = if (isOrigin) {
-                        originColors.onGlassPrimary
-                    } else {
-                        Color(
-                            context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary)
-                        )
-                    },
-                    fontSize = if (isOrigin) 11.5.sp else 12.sp,
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                    textAlign = TextAlign.Center
-                ),
+                style = markerTextStyle,
                 background = rememberShapeComponent(
-                    fill = Fill(
-                        if (isOrigin) {
-                            originColors.glassSurfaceElevated
-                        } else {
-                            Color(context.getThemeColor(androidx.appcompat.R.attr.colorPrimary))
-                        }
-                    ),
-                    shape = RoundedCornerShape(50),
-                    shadows = if (isOrigin) {
-                        emptyList()
-                    } else {
-                        listOf(
-                            Shadow(
-                                radius = LABEL_BACKGROUND_SHADOW_RADIUS_DP.dp,
-                                spread = LABEL_BACKGROUND_SHADOW_SPREAD_DP.dp
-                            )
-                        )
-                    }
+                    fill = markerBackgroundFill,
+                    shape = BarMarkerPillShape,
+                    shadows = markerShadows
                 ),
                 padding = Insets(
                     if (isOrigin) 10.dp else dimensionResource(R.dimen.normal_margin),
@@ -223,27 +245,55 @@ fun BreezyBarChart(
         }
     )
 
-    val timeValueFormatter = CartesianValueFormatter { _, value, _ ->
-        Date(value.toLong()).getFormattedTime(location, context, context.is12Hour)
+    val timeValueFormatter = remember(location, context, is12Hour) {
+        CartesianValueFormatter { _, value, _ ->
+            Date(value.toLong()).getFormattedTime(location, context, is12Hour)
+        }
+    }
+    val bottomAxisItemPlacer = remember(startingDate, location.timeZone) {
+        TimeHorizontalAxisItemPlacer(startingDate, location.timeZone)
+    }
+
+    val barComponent = rememberLineComponent(
+        fill = if (isOrigin) Fill(originColors.accentPrimary) else barColorFill,
+        thickness = if (isOrigin) ORIGIN_BAR_THICKNESS_DP.dp else BAR_THICKNESS_DP.dp,
+        shape = if (isOrigin) OriginBarShape else ClassicBarShape
+    )
+    val columnProvider = remember(barComponent) {
+        ColumnCartesianLayer.ColumnProvider.series(barComponent)
+    }
+
+    val trendLineComponent = rememberLineComponent(
+        fill = Fill(guidelineColor),
+        thickness = if (isOrigin) 0.7.dp else 1.dp
+    )
+    val trendLabelComponent = rememberTextComponent(style = axisLabelStyle)
+    val decorations = remember(
+        isTrendHorizontalLinesEnabled,
+        trendHorizontalLines,
+        trendLineComponent,
+        trendLabelComponent
+    ) {
+        if (isTrendHorizontalLinesEnabled && trendHorizontalLines.isNotEmpty()) {
+            trendHorizontalLines.entries.map { line ->
+                HorizontalLine(
+                    y = { line.key },
+                    verticalLabelPosition = Position.Vertical.Bottom,
+                    line = trendLineComponent,
+                    labelComponent = trendLabelComponent,
+                    label = { line.value }
+                )
+            }
+        } else {
+            emptyList()
+        }
     }
 
     val chartHost: @Composable (Modifier) -> Unit = { hostModifier ->
         CartesianChartHost(
             rememberCartesianChart(
                 rememberColumnCartesianLayer(
-                    ColumnCartesianLayer.ColumnProvider.series(
-                        rememberLineComponent(
-                            fill = if (isOrigin) Fill(originColors.accentPrimary) else barColorFill,
-                            thickness = if (isOrigin) ORIGIN_BAR_THICKNESS_DP.dp else BAR_THICKNESS_DP.dp,
-                            shape = remember(isOrigin) {
-                                if (isOrigin) {
-                                    RoundedCornerShape(topStartPercent = 50, topEndPercent = 50)
-                                } else {
-                                    RoundedCornerShape(15)
-                                }
-                            }
-                        )
-                    ),
+                    columnProvider = columnProvider,
                     rangeProvider = cartesianLayerRangeProvider
                 ),
                 endAxis = VerticalAxis.rememberEnd(
@@ -275,35 +325,17 @@ fun BreezyBarChart(
                         fill = Fill(verticalGuidelineColor),
                         thickness = if (isOrigin) 0.6.dp else 1.dp
                     ),
-                    itemPlacer = remember {
-                        TimeHorizontalAxisItemPlacer(startingDate, location.timeZone)
-                    }
+                    itemPlacer = bottomAxisItemPlacer
                 ),
-                decorations = if (isTrendHorizontalLinesEnabled) {
-                    trendHorizontalLines.entries.map { line ->
-                        HorizontalLine(
-                            y = { line.key },
-                            verticalLabelPosition = Position.Vertical.Bottom,
-                            line = rememberLineComponent(
-                                fill = Fill(guidelineColor),
-                                thickness = if (isOrigin) 0.7.dp else 1.dp
-                            ),
-                            labelComponent = rememberTextComponent(style = axisLabelStyle),
-                            label = { line.value }
-                        )
-                    }
-                } else {
-                    emptyList()
-                },
+                decorations = decorations,
                 marker = marker,
                 markerVisibilityListener = markerVisibilityListener,
                 markerController = CartesianMarkerController.rememberShowOnPress(consumeMoveEvents = true)
             ),
             modelProducer = modelProducer,
-            modifier = hostModifier
-                .height(max(BAR_CHART_HEIGHT_MIN_DP.toFloat(), context.windowHeightInDp.div(4.3f)).dp),
+            modifier = hostModifier.height(chartHeightDp),
             scrollState = rememberVicoScrollState(scrollEnabled = false),
-            animateIn = SettingsManager.getInstance(context).isElementsAnimationEnabled
+            animateIn = isElementsAnimationEnabled
         )
     }
 
@@ -312,7 +344,7 @@ fun BreezyBarChart(
             modifier = modifier
                 .fillMaxWidth()
                 .originGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = BarChartPlateShape,
                     role = OriginGlassSurfaceRole.CHART_PLATE
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -324,6 +356,11 @@ fun BreezyBarChart(
     }
 }
 
+private val BarChartPlateShape = RoundedCornerShape(22.dp)
+private val BarMarkerPillShape = RoundedCornerShape(50)
+private val OriginBarShape = RoundedCornerShape(topStartPercent = 50, topEndPercent = 50)
+private val ClassicBarShape = RoundedCornerShape(15)
+private val TransparentTextStyle = TextStyle(color = Color.Transparent)
 private const val BAR_CHART_HEIGHT_MIN_DP = 100
 private const val BAR_THICKNESS_DP = 500f
 private const val ORIGIN_BAR_THICKNESS_DP = 7f
