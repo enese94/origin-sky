@@ -64,7 +64,9 @@ class DefaultResourceProvider : ResourceProvider() {
 
     // weather icon.
     override fun getWeatherIcon(code: WeatherCode?, dayTime: Boolean): Drawable {
-        return getDrawable(getWeatherIconName(code, dayTime))!!
+        return getDrawable(getWeatherIconName(code, dayTime))
+            ?: getDrawable("weather_cloudy")
+            ?: ResourcesCompat.getDrawable(mContext.resources, R.drawable.weather_clear_day, null)!!
     }
 
     override fun getWeatherIconUri(code: WeatherCode?, dayTime: Boolean): Uri {
