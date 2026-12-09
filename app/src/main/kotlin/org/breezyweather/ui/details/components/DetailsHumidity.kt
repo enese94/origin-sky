@@ -162,6 +162,36 @@ fun DetailsHumidity(
             }
         }
     }
+    val humidityModelProducer = remember { CartesianChartModelProducer() }
+    val humidityChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedHumidityValues) {
+        if (mappedHumidityValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            humidityModelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedHumidityValues.keys,
+                        y = mappedHumidityValues.values.map { it.inPercent }
+                    )
+                }
+            }
+        }
+    }
+
+    val dewPointModelProducer = remember { CartesianChartModelProducer() }
+    val dewPointChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedDewPointValues, temperatureUnit) {
+        if (mappedDewPointValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            dewPointModelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedDewPointValues.keys,
+                        y = mappedDewPointValues.values.map { it.toDouble(temperatureUnit) }
+                    )
+                }
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -184,7 +214,14 @@ fun DetailsHumidity(
         }
         if (mappedHumidityValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "humidity_chart", contentType = "chart") {
-                HumidityChart(location, mappedHumidityValues, daily, humidityMarkerVisibilityListener)
+                HumidityChart(
+                    location = location,
+                    modelProducer = humidityModelProducer,
+                    mappedValues = mappedHumidityValues,
+                    daily = daily,
+                    markerVisibilityListener = humidityMarkerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(humidityChartAnimTracker)
+                )
             }
         } else {
             item(key = "humidity_chart_unavailable", contentType = "unavailable_chart") {
@@ -221,7 +258,15 @@ fun DetailsHumidity(
         }
         if (mappedDewPointValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "dew_point_chart", contentType = "chart") {
-                DewPointChart(location, mappedDewPointValues, daily, temperatureUnit, dewPointMarkerVisibilityListener)
+                DewPointChart(
+                    location = location,
+                    modelProducer = dewPointModelProducer,
+                    mappedValues = mappedDewPointValues,
+                    daily = daily,
+                    temperatureUnit = temperatureUnit,
+                    markerVisibilityListener = dewPointMarkerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(dewPointChartAnimTracker)
+                )
             }
         } else {
             item(key = "dew_point_chart_unavailable", contentType = "unavailable_chart") {
@@ -325,27 +370,16 @@ private fun HumidityItem(
 @Composable
 private fun HumidityChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Ratio>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val locale = currentLocale()
 
     val maxY = 100.0
-
-    val modelProducer = remember { CartesianChartModelProducer() }
     val context = LocalContext.current
-
-    LaunchedEffect(mappedValues) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.inPercent }
-                )
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale) {
         CartesianValueFormatter { _, value, _ -> value.percent.formatPercent(context) }
@@ -387,7 +421,8 @@ private fun HumidityChart(
         },
         topAxisValueFormatter = topAxisValueFormatter,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
 
@@ -496,32 +531,21 @@ private fun DewPointItem(
 @Composable
 private fun DewPointChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Temperature>,
     daily: Daily,
     temperatureUnit: TemperatureUnit,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val locale = currentLocale()
 
     val step = temperatureUnit.chartStep
-    val maxY = remember(mappedValues) {
+    val maxY = remember(mappedValues, temperatureUnit) {
         mappedValues.values.max().toDouble(temperatureUnit).roundUpToNearestMultiplier(step)
     }
-    val minY = remember(mappedValues) {
+    val minY = remember(mappedValues, temperatureUnit) {
         mappedValues.values.min().toDouble(temperatureUnit).roundDownToNearestMultiplier(step)
-    }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.toDouble(temperatureUnit) }
-                )
-            }
-        }
     }
 
     val context = LocalContext.current
@@ -575,6 +599,7 @@ private fun DewPointChart(
         topAxisValueFormatter = topAxisValueFormatter,
         minY = minY,
         endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }

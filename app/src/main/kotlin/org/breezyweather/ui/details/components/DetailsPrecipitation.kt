@@ -166,6 +166,39 @@ fun DetailsPrecipitation(
             }
         }
     }
+    val context = LocalContext.current
+    val precipitationUnit = remember(context) {
+        SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    }
+    val quantityModelProducer = remember { CartesianChartModelProducer() }
+    val quantityChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedQuantityValues, precipitationUnit) {
+        if (mappedQuantityValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            quantityModelProducer.runTransaction {
+                columnModel {
+                    series(
+                        x = mappedQuantityValues.keys,
+                        y = mappedQuantityValues.values.map { it.toDouble(precipitationUnit) }
+                    )
+                }
+            }
+        }
+    }
+
+    val probModelProducer = remember { CartesianChartModelProducer() }
+    val probChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedProbabilityValues) {
+        if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            probModelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedProbabilityValues.keys,
+                        y = mappedProbabilityValues.values.map { it.inPercent }
+                    )
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -188,7 +221,14 @@ fun DetailsPrecipitation(
         }
         if (mappedQuantityValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "prec_chart", contentType = "chart") {
-                PrecipitationChart(location, mappedQuantityValues, daily, quantityMarkerVisibilityListener)
+                PrecipitationChart(
+                    location = location,
+                    modelProducer = quantityModelProducer,
+                    mappedValues = mappedQuantityValues,
+                    daily = daily,
+                    markerVisibilityListener = quantityMarkerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(quantityChartAnimTracker)
+                )
             }
         } else {
             item(key = "prec_chart_unavailable", contentType = "unavailable_chart") {
@@ -223,10 +263,11 @@ fun DetailsPrecipitation(
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
                 item(key = "prec_prob_chart", contentType = "chart") {
                     PrecipitationProbabilityChart(
-                        location,
-                        mappedProbabilityValues,
-                        daily,
-                        probabilityMarkerVisibilityListener
+                        location = location,
+                        modelProducer = probModelProducer,
+                        daily = daily,
+                        markerVisibilityListener = probabilityMarkerVisibilityListener,
+                        animateIn = consumeChartAnimateIn(probChartAnimTracker)
                     )
                 }
             } else {
@@ -297,7 +338,9 @@ private fun PrecipitationItem(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val precipitationUnit = SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    val precipitationUnit = remember(context) {
+        SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -364,9 +407,11 @@ private fun PrecipitationSummary(
 @Composable
 internal fun PrecipitationChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Precipitation>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean = true,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -384,19 +429,6 @@ internal fun PrecipitationChart(
     val heavyLabel = stringResource(R.string.precipitation_intensity_heavy)
     val mediumLabel = stringResource(R.string.precipitation_intensity_medium)
     val lightLabel = stringResource(R.string.precipitation_intensity_light)
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues, precipitationUnit) {
-        modelProducer.runTransaction {
-            columnModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.toDouble(precipitationUnit) }
-                )
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale, precipitationUnit) {
         CartesianValueFormatter { _, value, _ ->
@@ -441,7 +473,8 @@ internal fun PrecipitationChart(
         barColorFill = remember { Fill(Color(60, 116, 160)) },
         trendHorizontalLines = trendHorizontalLines,
         endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
 
@@ -450,26 +483,29 @@ private fun PrecipitationDetails(
     daytimePrecipitation: breezyweather.domain.weather.model.Precipitation?,
     nighttimePrecipitation: breezyweather.domain.weather.model.Precipitation?,
 ) {
-    val daytimePrecipitationItems = mutableListOf<Pair<Int, Precipitation?>>()
-    val nighttimePrecipitationItems = mutableListOf<Pair<Int, Precipitation?>>()
+    val (daytimePrecipitationItems, nighttimePrecipitationItems) = remember(daytimePrecipitation, nighttimePrecipitation) {
+        val dayItems = mutableListOf<Pair<Int, Precipitation?>>()
+        val nightItems = mutableListOf<Pair<Int, Precipitation?>>()
 
-    if ((daytimePrecipitation?.rain?.value ?: 0) > 0 || (nighttimePrecipitation?.rain?.value ?: 0) > 0) {
-        daytimePrecipitationItems.add(Pair(R.string.precipitation_rain, daytimePrecipitation?.rain))
-        nighttimePrecipitationItems.add(Pair(R.string.precipitation_rain, nighttimePrecipitation?.rain))
-    }
-    if ((daytimePrecipitation?.snow?.value ?: 0) > 0 || (nighttimePrecipitation?.snow?.value ?: 0) > 0) {
-        daytimePrecipitationItems.add(Pair(R.string.precipitation_snow, daytimePrecipitation?.snow))
-        nighttimePrecipitationItems.add(Pair(R.string.precipitation_snow, nighttimePrecipitation?.snow))
-    }
-    if ((daytimePrecipitation?.ice?.value ?: 0) > 0 || (nighttimePrecipitation?.ice?.value ?: 0) > 0) {
-        daytimePrecipitationItems.add(Pair(R.string.precipitation_ice, daytimePrecipitation?.ice))
-        nighttimePrecipitationItems.add(Pair(R.string.precipitation_ice, nighttimePrecipitation?.ice))
-    }
-    if ((daytimePrecipitation?.thunderstorm?.value ?: 0) > 0 ||
-        (nighttimePrecipitation?.thunderstorm?.value ?: 0) > 0
-    ) {
-        daytimePrecipitationItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecipitation?.thunderstorm))
-        nighttimePrecipitationItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecipitation?.thunderstorm))
+        if ((daytimePrecipitation?.rain?.value ?: 0) > 0 || (nighttimePrecipitation?.rain?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_rain, daytimePrecipitation?.rain))
+            nightItems.add(Pair(R.string.precipitation_rain, nighttimePrecipitation?.rain))
+        }
+        if ((daytimePrecipitation?.snow?.value ?: 0) > 0 || (nighttimePrecipitation?.snow?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_snow, daytimePrecipitation?.snow))
+            nightItems.add(Pair(R.string.precipitation_snow, nighttimePrecipitation?.snow))
+        }
+        if ((daytimePrecipitation?.ice?.value ?: 0) > 0 || (nighttimePrecipitation?.ice?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_ice, daytimePrecipitation?.ice))
+            nightItems.add(Pair(R.string.precipitation_ice, nighttimePrecipitation?.ice))
+        }
+        if ((daytimePrecipitation?.thunderstorm?.value ?: 0) > 0 ||
+            (nighttimePrecipitation?.thunderstorm?.value ?: 0) > 0
+        ) {
+            dayItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecipitation?.thunderstorm))
+            nightItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecipitation?.thunderstorm))
+        }
+        dayItems to nightItems
     }
 
     if (daytimePrecipitationItems.isNotEmpty()) {
@@ -512,10 +548,12 @@ fun DailyPrecipitationDetail(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-    val unit = if (item.first == R.string.precipitation_snow) {
-        SettingsManager.getInstance(context).getSnowfallUnit(context)
-    } else {
-        SettingsManager.getInstance(context).getPrecipitationUnit(context)
+    val unit = remember(context, item.first) {
+        if (item.first == R.string.precipitation_snow) {
+            SettingsManager.getInstance(context).getSnowfallUnit(context)
+        } else {
+            SettingsManager.getInstance(context).getPrecipitationUnit(context)
+        }
     }
     val contentDesc = item.second?.let { prec ->
         stringResource(item.first) +
@@ -621,27 +659,14 @@ private fun PrecipitationProbabilitySummary(
 @Composable
 internal fun PrecipitationProbabilityChart(
     location: Location,
-    mappedValues: ImmutableMap<Long, Ratio>,
+    modelProducer: CartesianChartModelProducer,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean = true,
 ) {
     val locale = currentLocale()
 
     val maxY = 100.0
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.inPercent }
-                )
-            }
-        }
-    }
-
     val context = LocalContext.current
 
     val endAxisValueFormatter = remember(context, locale) {
@@ -663,8 +688,9 @@ internal fun PrecipitationProbabilityChart(
                 )
             )
         },
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
-        markerVisibilityListener = markerVisibilityListener
+        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
 
@@ -673,24 +699,27 @@ internal fun PrecipitationProbabilityDetails(
     daytimePrecProb: PrecipitationProbability?,
     nighttimePrecProb: PrecipitationProbability?,
 ) {
-    val daytimePrecProbItems = mutableListOf<Pair<Int, Ratio?>>()
-    val nighttimePrecProbItems = mutableListOf<Pair<Int, Ratio?>>()
+    val (daytimePrecProbItems, nighttimePrecProbItems) = remember(daytimePrecProb, nighttimePrecProb) {
+        val dayItems = mutableListOf<Pair<Int, Ratio?>>()
+        val nightItems = mutableListOf<Pair<Int, Ratio?>>()
 
-    if ((daytimePrecProb?.rain?.value ?: 0) > 0 || (nighttimePrecProb?.rain?.value ?: 0) > 0) {
-        daytimePrecProbItems.add(Pair(R.string.precipitation_rain, daytimePrecProb?.rain))
-        nighttimePrecProbItems.add(Pair(R.string.precipitation_rain, nighttimePrecProb?.rain))
-    }
-    if ((daytimePrecProb?.snow?.value ?: 0) > 0 || (nighttimePrecProb?.snow?.value ?: 0) > 0) {
-        daytimePrecProbItems.add(Pair(R.string.precipitation_snow, daytimePrecProb?.snow))
-        nighttimePrecProbItems.add(Pair(R.string.precipitation_snow, nighttimePrecProb?.snow))
-    }
-    if ((daytimePrecProb?.ice?.value ?: 0) > 0 || (nighttimePrecProb?.ice?.value ?: 0) > 0) {
-        daytimePrecProbItems.add(Pair(R.string.precipitation_ice, daytimePrecProb?.ice))
-        nighttimePrecProbItems.add(Pair(R.string.precipitation_ice, nighttimePrecProb?.ice))
-    }
-    if ((daytimePrecProb?.thunderstorm?.value ?: 0) > 0 || (nighttimePrecProb?.thunderstorm?.value ?: 0) > 0) {
-        daytimePrecProbItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecProb?.thunderstorm))
-        nighttimePrecProbItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecProb?.thunderstorm))
+        if ((daytimePrecProb?.rain?.value ?: 0) > 0 || (nighttimePrecProb?.rain?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_rain, daytimePrecProb?.rain))
+            nightItems.add(Pair(R.string.precipitation_rain, nighttimePrecProb?.rain))
+        }
+        if ((daytimePrecProb?.snow?.value ?: 0) > 0 || (nighttimePrecProb?.snow?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_snow, daytimePrecProb?.snow))
+            nightItems.add(Pair(R.string.precipitation_snow, nighttimePrecProb?.snow))
+        }
+        if ((daytimePrecProb?.ice?.value ?: 0) > 0 || (nighttimePrecProb?.ice?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_ice, daytimePrecProb?.ice))
+            nightItems.add(Pair(R.string.precipitation_ice, nighttimePrecProb?.ice))
+        }
+        if ((daytimePrecProb?.thunderstorm?.value ?: 0) > 0 || (nighttimePrecProb?.thunderstorm?.value ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecProb?.thunderstorm))
+            nightItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecProb?.thunderstorm))
+        }
+        dayItems to nightItems
     }
 
     if (daytimePrecProbItems.isNotEmpty()) {
@@ -756,26 +785,29 @@ private fun PrecipitationDurationSummary(
     nighttimePrecDur: PrecipitationDuration?,
 ) {
     val locale = currentLocale()
-    val daytimePrecDurItems = mutableListOf<Pair<Int, Duration?>>()
-    val nighttimePrecDurItems = mutableListOf<Pair<Int, Duration?>>()
+    val (daytimePrecDurItems, nighttimePrecDurItems) = remember(daytimePrecDur, nighttimePrecDur) {
+        val dayItems = mutableListOf<Pair<Int, Duration?>>()
+        val nightItems = mutableListOf<Pair<Int, Duration?>>()
 
-    if ((daytimePrecDur?.rain?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.rain?.inWholeMinutes ?: 0) > 0) {
-        daytimePrecDurItems.add(Pair(R.string.precipitation_rain, daytimePrecDur?.rain))
-        nighttimePrecDurItems.add(Pair(R.string.precipitation_rain, nighttimePrecDur?.rain))
-    }
-    if ((daytimePrecDur?.snow?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.snow?.inWholeMinutes ?: 0) > 0) {
-        daytimePrecDurItems.add(Pair(R.string.precipitation_snow, daytimePrecDur?.snow))
-        nighttimePrecDurItems.add(Pair(R.string.precipitation_snow, nighttimePrecDur?.snow))
-    }
-    if ((daytimePrecDur?.ice?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.ice?.inWholeMinutes ?: 0) > 0) {
-        daytimePrecDurItems.add(Pair(R.string.precipitation_ice, daytimePrecDur?.ice))
-        nighttimePrecDurItems.add(Pair(R.string.precipitation_ice, nighttimePrecDur?.ice))
-    }
-    if ((daytimePrecDur?.thunderstorm?.inWholeMinutes ?: 0) > 0 ||
-        (nighttimePrecDur?.thunderstorm?.inWholeMinutes ?: 0) > 0
-    ) {
-        daytimePrecDurItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecDur?.thunderstorm))
-        nighttimePrecDurItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecDur?.thunderstorm))
+        if ((daytimePrecDur?.rain?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.rain?.inWholeMinutes ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_rain, daytimePrecDur?.rain))
+            nightItems.add(Pair(R.string.precipitation_rain, nighttimePrecDur?.rain))
+        }
+        if ((daytimePrecDur?.snow?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.snow?.inWholeMinutes ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_snow, daytimePrecDur?.snow))
+            nightItems.add(Pair(R.string.precipitation_snow, nighttimePrecDur?.snow))
+        }
+        if ((daytimePrecDur?.ice?.inWholeMinutes ?: 0) > 0 || (nighttimePrecDur?.ice?.inWholeMinutes ?: 0) > 0) {
+            dayItems.add(Pair(R.string.precipitation_ice, daytimePrecDur?.ice))
+            nightItems.add(Pair(R.string.precipitation_ice, nighttimePrecDur?.ice))
+        }
+        if ((daytimePrecDur?.thunderstorm?.inWholeMinutes ?: 0) > 0 ||
+            (nighttimePrecDur?.thunderstorm?.inWholeMinutes ?: 0) > 0
+        ) {
+            dayItems.add(Pair(R.string.precipitation_thunderstorm, daytimePrecDur?.thunderstorm))
+            nightItems.add(Pair(R.string.precipitation_thunderstorm, nighttimePrecDur?.thunderstorm))
+        }
+        dayItems to nightItems
     }
 
     Row(

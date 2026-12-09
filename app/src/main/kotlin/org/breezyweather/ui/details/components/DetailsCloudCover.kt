@@ -75,6 +75,7 @@ import org.breezyweather.common.extensions.formatPercent
 import org.breezyweather.common.extensions.formatPercentCompose
 import org.breezyweather.common.extensions.formatTimeCompose
 import org.breezyweather.common.extensions.formatValueCompose
+import org.breezyweather.common.extensions.getCloudCoverDescription
 import org.breezyweather.common.extensions.getCloudCoverDescriptionCompose
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
@@ -132,6 +133,20 @@ fun DetailsCloudCover(
             }
         }
     }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map { it.inPercent }
+                    )
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -154,7 +169,13 @@ fun DetailsCloudCover(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "cloud_chart", contentType = "chart") {
-                CloudCoverChart(location, mappedValues, daily, markerVisibilityListener)
+                CloudCoverChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "cloud_chart_unavailable", contentType = "unavailable_chart") {
@@ -281,24 +302,13 @@ private fun CloudCoverSummary(
 @Composable
 private fun CloudCoverChart(
     location: Location,
-    mappedValues: ImmutableMap<Long, Ratio>,
+    modelProducer: CartesianChartModelProducer,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-    LaunchedEffect(mappedValues) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.inPercent }
-                )
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale) {
         CartesianValueFormatter { _, value, _ -> value.percent.formatPercent(context) }
@@ -322,8 +332,9 @@ private fun CloudCoverChart(
                 )
             )
         },
-        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
-        markerVisibilityListener = markerVisibilityListener
+        endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 20.0 }) }, // Every 20 %
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
 
@@ -354,20 +365,25 @@ fun SunshineItem(
     )
 }
 
+private val CloudCoverScaleThresholds = listOf(
+    0.0.percent,
+    CLOUD_COVER_SKC.percent,
+    CLOUD_COVER_FEW.percent,
+    CLOUD_COVER_SCT.percent,
+    CLOUD_COVER_BKN.percent,
+    CLOUD_COVER_OVC.percent
+)
+
 // TODO: Accessibility
 @Composable
 fun CloudCoverScale(
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val locale = currentLocale()
-    val cloudCoverScaleThresholds = listOf(
-        0.0.percent,
-        CLOUD_COVER_SKC.percent,
-        CLOUD_COVER_FEW.percent,
-        CLOUD_COVER_SCT.percent,
-        CLOUD_COVER_BKN.percent,
-        CLOUD_COVER_OVC.percent
-    )
+    val scaleDescriptions = remember(context) {
+        CloudCoverScaleThresholds.dropLast(1).map { it.getCloudCoverDescription(context)!! }
+    }
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -397,9 +413,9 @@ fun CloudCoverScale(
                     modifier = Modifier.weight(1f)
                 )
             }
-            cloudCoverScaleThresholds.dropLast(1).forEachIndexed { index, startingValue ->
+            CloudCoverScaleThresholds.dropLast(1).forEachIndexed { index, startingValue ->
                 val startingValueFormatted = startingValue.formatValueCompose(locale)
-                val endingValueFormatted = cloudCoverScaleThresholds.getOrElse(index + 1) { null }
+                val endingValueFormatted = CloudCoverScaleThresholds.getOrElse(index + 1) { null }
                     ?.let { it.formatValueCompose(locale) }
                     ?.let { " – $it" }
                     ?: "+"
@@ -411,7 +427,7 @@ fun CloudCoverScale(
                         .padding(top = dimensionResource(R.dimen.small_margin))
                 ) {
                     Text(
-                        text = startingValue.getCloudCoverDescriptionCompose(locale)!!,
+                        text = scaleDescriptions[index],
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(

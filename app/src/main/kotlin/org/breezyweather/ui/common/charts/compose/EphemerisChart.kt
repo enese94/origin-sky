@@ -90,6 +90,7 @@ fun EphemerisChart(
     startingDate: Long,
     endingDate: Long,
     modifier: Modifier = Modifier,
+    animateIn: Boolean = true,
 ) {
     val context = LocalContext.current
     val isOrigin = LocalIsOriginAtmosphericSurface.current
@@ -236,7 +237,7 @@ fun EphemerisChart(
             modelProducer = modelProducer,
             modifier = hostModifier.height(chartHeightDp),
             scrollState = rememberVicoScrollState(scrollEnabled = false),
-            animateIn = isElementsAnimationEnabled
+            animateIn = animateIn && isElementsAnimationEnabled
         )
     }
 

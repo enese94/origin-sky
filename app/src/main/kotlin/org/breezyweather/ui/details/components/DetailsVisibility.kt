@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -134,6 +135,24 @@ fun DetailsVisibility(
             }
         }
     }
+    val context = LocalContext.current
+    val distanceUnit = remember(context) {
+        SettingsManager.getInstance(context).getDistanceUnit(context)
+    }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues, distanceUnit) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map { it.toDouble(distanceUnit) }
+                    )
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -156,7 +175,14 @@ fun DetailsVisibility(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "vis_chart", contentType = "chart") {
-                VisibilityChart(location, mappedValues, daily, markerVisibilityListener)
+                VisibilityChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    mappedValues = mappedValues,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "vis_chart_unavailable", contentType = "unavailable_chart") {
@@ -228,7 +254,7 @@ private fun VisibilityItem(
 ) {
     val locale = currentLocale()
     val context = LocalContext.current
-    val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
+    val distanceUnit = remember(context) { SettingsManager.getInstance(context).getDistanceUnit(context) }
 
     // Pre-compute semantic string to avoid @Composable call in clearAndSetSemantics
     val visibilityContentDesc = visibility?.formatMeasureCompose(locale, distanceUnit, unitWidth = UnitWidth.LONG)
@@ -303,9 +329,11 @@ private fun VisibilitySummary(
 @Composable
 private fun VisibilityChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Distance>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -323,19 +351,6 @@ private fun VisibilityChart(
     }
     val maxYRounded = remember(maxY, step) {
         maxY.roundUpToNearestMultiplier(step)
-    }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues, distanceUnit) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.toDouble(distanceUnit) }
-                )
-            }
-        }
     }
 
     val endAxisValueFormatter = remember(context, locale, distanceUnit) {
@@ -375,9 +390,16 @@ private fun VisibilityChart(
         },
         topAxisValueFormatter = topAxisValueFormatter,
         endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
+
+@Immutable
+private data class VisibilityScaleRow(
+    val description: String,
+    val rangeText: String,
+)
 
 // TODO: Accessibility
 @Composable
@@ -386,13 +408,34 @@ fun VisibilityScale(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-    val distanceUnit = SettingsManager.getInstance(context).getDistanceUnit(context)
-    val useMeasureFormat = SettingsManager.getInstance(context).useMeasureFormat
-    val unitDisplayName = distanceUnit.getDisplayName(
-        context,
-        locale,
-        useMeasureFormat = useMeasureFormat
-    )
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val distanceUnit = remember(context, settings) { settings.getDistanceUnit(context) }
+    val unitDisplayName = remember(context, locale, distanceUnit, settings) {
+        distanceUnit.getDisplayName(
+            context,
+            locale,
+            useMeasureFormat = settings.useMeasureFormat
+        )
+    }
+    val scaleRows = remember(context, locale, distanceUnit) {
+        visibilityScaleThresholds.mapIndexed { index, startingValue ->
+            val startingValueFormatted = startingValue.toDouble(distanceUnit)
+                .format(decimals = distanceUnit.decimals.short, locale = locale)
+            val endingValueFormatted = visibilityScaleThresholds.getOrElse(index + 1) { null }
+                ?.let {
+                    " – ${
+                        it.toDouble(distanceUnit).minus(if (distanceUnit.decimals.short == 0) 1.0 else 0.1)
+                            .format(decimals = distanceUnit.decimals.short, locale = locale)
+                    }"
+                }
+                ?: "+"
+            VisibilityScaleRow(
+                description = startingValue.toDouble(distanceUnit).plus(0.1).toDistance(distanceUnit)
+                    .getVisibilityDescription(context)!!,
+                rangeText = "$startingValueFormatted$endingValueFormatted"
+            )
+        }
+    }
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -422,17 +465,7 @@ fun VisibilityScale(
                     modifier = Modifier.weight(1f)
                 )
             }
-            visibilityScaleThresholds.forEachIndexed { index, startingValue ->
-                val startingValueFormatted = startingValue.toDouble(distanceUnit)
-                    .format(decimals = distanceUnit.decimals.short, locale = locale)
-                val endingValueFormatted = visibilityScaleThresholds.getOrElse(index + 1) { null }
-                    ?.let {
-                        " – ${
-                            it.toDouble(distanceUnit).minus(if (distanceUnit.decimals.short == 0) 1.0 else 0.1)
-                                .format(decimals = distanceUnit.decimals.short, locale = locale)
-                        }"
-                    }
-                    ?: "+"
+            scaleRows.forEach { row ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
@@ -441,12 +474,11 @@ fun VisibilityScale(
                         .padding(top = dimensionResource(R.dimen.small_margin))
                 ) {
                     Text(
-                        text = startingValue.toDouble(distanceUnit).plus(0.1).toDistance(distanceUnit)
-                            .getVisibilityDescription(context)!!,
+                        text = row.description,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(
-                        text = "$startingValueFormatted$endingValueFormatted",
+                        text = row.rangeText,
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1f)
                     )

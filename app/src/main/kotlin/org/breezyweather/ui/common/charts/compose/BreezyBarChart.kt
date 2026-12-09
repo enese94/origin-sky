@@ -107,6 +107,7 @@ fun BreezyBarChart(
     trendHorizontalLines: ImmutableMap<Double, String> = persistentMapOf(),
     markerFormatter: DefaultCartesianMarker.ValueFormatter? = null,
     markerVisibilityListener: CartesianMarkerVisibilityListener? = null,
+    animateIn: Boolean = true,
 ) {
     val context = LocalContext.current
     val isOrigin = LocalIsOriginAtmosphericSurface.current
@@ -335,7 +336,7 @@ fun BreezyBarChart(
             modelProducer = modelProducer,
             modifier = hostModifier.height(chartHeightDp),
             scrollState = rememberVicoScrollState(scrollEnabled = false),
-            animateIn = isElementsAnimationEnabled
+            animateIn = animateIn && isElementsAnimationEnabled
         )
     }
 

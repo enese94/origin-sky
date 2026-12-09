@@ -49,6 +49,8 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +87,22 @@ import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.providers.ResourceProvider
 import breezyweather.domain.weather.reference.WeatherCode
 import kotlin.math.roundToInt
+
+internal class ChartAnimationTracker(
+    var hasAnimated: Boolean = false,
+)
+
+@Composable
+internal fun rememberChartAnimationTracker(): ChartAnimationTracker = remember { ChartAnimationTracker() }
+
+@Composable
+internal fun consumeChartAnimateIn(tracker: ChartAnimationTracker): Boolean {
+    val shouldAnimate = remember(tracker) { !tracker.hasAnimated }
+    DisposableEffect(tracker) {
+        onDispose { tracker.hasAnimated = true }
+    }
+    return shouldAnimate
+}
 
 internal object DetailsChartIconCache {
     private val weatherIconCache = LruCache<String, ImageBitmap>(64)

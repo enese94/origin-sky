@@ -125,6 +125,24 @@ fun DetailsPressure(
             }
         }
     }
+    val context = LocalContext.current
+    val pressureUnit = remember(context) {
+        SettingsManager.getInstance(context).getPressureUnit(context)
+    }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues, pressureUnit) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map { it.toDouble(pressureUnit) }
+                    )
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -147,7 +165,14 @@ fun DetailsPressure(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "pressure_chart", contentType = "chart") {
-                PressureChart(location, mappedValues, daily, markerVisibilityListener)
+                PressureChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    mappedValues = mappedValues,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "pressure_chart_unavailable", contentType = "unavailable_chart") {
@@ -207,7 +232,7 @@ private fun PressureItem(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-    val pressureUnit = SettingsManager.getInstance(context).getPressureUnit(context)
+    val pressureUnit = remember(context) { SettingsManager.getInstance(context).getPressureUnit(context) }
     val pressureContentDesc = pressure?.formatMeasureCompose(locale, pressureUnit, unitWidth = UnitWidth.LONG)
 
     Column(
@@ -236,9 +261,11 @@ private fun PressureItem(
 @Composable
 private fun PressureChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Pressure>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -260,19 +287,6 @@ private fun PressureChart(
     val iconColor = MaterialTheme.colorScheme.onSurface
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
     val standardLabel = stringResource(R.string.pressure_standard)
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues, pressureUnit) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.toDouble(pressureUnit) }
-                )
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale, pressureUnit) {
         CartesianValueFormatter { _, value, _ ->
@@ -347,6 +361,7 @@ private fun PressureChart(
         trendHorizontalLines = trendHorizontalLines,
         minY = minY,
         endAxisItemPlacer = remember(chartStep) { VerticalAxis.ItemPlacer.step({ chartStep }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }

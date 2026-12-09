@@ -256,6 +256,27 @@ fun DetailsAirQuality(
         detailedPollutants.maxByOrNull { it.progress }
     }
 
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues, selectedPollutant) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map {
+                            if (selectedPollutant == null) {
+                                it.getIndex()!!
+                            } else {
+                                it.getConcentration(selectedPollutant)!!
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -278,7 +299,15 @@ fun DetailsAirQuality(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "aqi_chart", contentType = "chart") {
-                AirQualityChart(location, selectedPollutant, mappedValues, daily, markerVisibilityListener)
+                AirQualityChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    selectedPollutant = selectedPollutant,
+                    mappedValues = mappedValues,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "aqi_chart_unavailable", contentType = "unavailable_chart") {
@@ -487,10 +516,12 @@ private fun AirQualityItem(
 @Composable
 private fun AirQualityChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     selectedPollutant: PollutantIndex?,
     mappedValues: ImmutableMap<Long, AirQuality>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -507,25 +538,6 @@ private fun AirQualityChart(
                 }
             }
         )
-    }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues, selectedPollutant) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map {
-                        if (selectedPollutant == null) {
-                            it.getIndex()!!
-                        } else {
-                            it.getConcentration(selectedPollutant)!!
-                        }
-                    }
-                )
-            }
-        }
     }
 
     val reversedLevelColors = remember {
@@ -592,7 +604,8 @@ private fun AirQualityChart(
                     }
             )
         },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
 
@@ -738,6 +751,14 @@ fun DetailsAirQualityItem(
     }
 }
 
+@Immutable
+private data class AqiScaleRow(
+    @field:ColorInt val color: Int,
+    val name: String,
+    val harmlessExposure: String,
+    val rangeText: String,
+)
+
 // TODO: Accessibility
 @Composable
 fun AirQualityScale(
@@ -746,13 +767,13 @@ fun AirQualityScale(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-    val settings = SettingsManager.getInstance(context)
+    val settings = remember(context) { SettingsManager.getInstance(context) }
 
     // Pre-compute string resources
     val airQualityIndexShort = stringResource(R.string.air_quality_index_short)
 
     // Pre-compute display name for selected pollutant unit
-    val pollutantUnitDisplayName = remember(selectedPollutant, locale, settings) {
+    val pollutantUnitDisplayName = remember(selectedPollutant, locale, settings, airQualityIndexShort) {
         selectedPollutant?.let {
             PollutantIndex.getUnit(it).getDisplayName(
                 context,
@@ -762,18 +783,24 @@ fun AirQualityScale(
         } ?: airQualityIndexShort
     }
 
-    // Pre-compute AQI color, name, and harmless exposure for each threshold
-    val aqiData = remember(selectedPollutant, context, locale) {
-        (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds).mapIndexed { index, startingValue ->
+    // Pre-compute AQI color, name, harmless exposure, and formatted range for each threshold
+    val aqiScaleRows = remember(selectedPollutant, context, locale) {
+        val thresholds = selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds
+        thresholds.mapIndexed { index, startingValue ->
             val aqi = if (selectedPollutant == null) {
                 startingValue
             } else {
                 selectedPollutant.getIndex(startingValue.toDouble())
             }
-            Triple(
-                PollutantIndex.getAqiToColor(context, aqi),
-                PollutantIndex.getAqiToName(context, aqi)!!,
-                PollutantIndex.getAqiToHarmlessExposure(context, aqi)!!
+            val endingValue = thresholds
+                .getOrElse(index + 1) { null }
+                ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
+                ?: "+"
+            AqiScaleRow(
+                color = PollutantIndex.getAqiToColor(context, aqi),
+                name = PollutantIndex.getAqiToName(context, aqi)!!,
+                harmlessExposure = PollutantIndex.getAqiToHarmlessExposure(context, aqi)!!,
+                rangeText = "${startingValue.format(decimals = 0, locale = locale)}$endingValue"
             )
         }
     }
@@ -811,12 +838,7 @@ fun AirQualityScale(
                     modifier = Modifier.weight(1.5f)
                 )
             }
-            (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds).forEachIndexed { index, startingValue ->
-                val (color, name, harmlessExposure) = aqiData[index]
-                val endingValue = (selectedPollutant?.thresholds ?: PollutantIndex.aqiThresholds)
-                    .getOrElse(index + 1) { null }
-                    ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
-                    ?: "+"
+            aqiScaleRows.forEach { row ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
@@ -834,18 +856,18 @@ fun AirQualityScale(
                                 .size(dimensionResource(R.dimen.material_icon_size)),
                             painter = painterResource(R.drawable.ic_circle),
                             contentDescription = null,
-                            tint = Color(color)
+                            tint = Color(row.color)
                         )
                         Text(
-                            text = name
+                            text = row.name
                         )
                     }
                     Text(
-                        text = harmlessExposure,
+                        text = row.harmlessExposure,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(
-                        text = "${startingValue.format(decimals = 0, locale = locale)}$endingValue",
+                        text = row.rangeText,
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1.5f)
                     )

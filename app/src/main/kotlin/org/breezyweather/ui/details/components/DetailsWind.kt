@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +81,8 @@ import org.breezyweather.R
 import org.breezyweather.common.extensions.currentLocale
 import org.breezyweather.common.extensions.formatMeasure
 import org.breezyweather.common.extensions.formatMeasureCompose
-import org.breezyweather.common.extensions.getBeaufortScaleColorCompose
+import org.breezyweather.common.extensions.getBeaufortScaleColor
+import org.breezyweather.common.extensions.getBeaufortScaleStrength
 import org.breezyweather.common.extensions.getBeaufortScaleStrengthCompose
 import org.breezyweather.common.extensions.getFormattedTime
 import org.breezyweather.common.extensions.is12Hour
@@ -147,6 +149,32 @@ fun DetailsWind(
             }
         }
     }
+    val context = LocalContext.current
+    val speedUnit = remember(context) {
+        SettingsManager.getInstance(context).getSpeedUnit(context)
+    }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues, speedUnit) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map { it.speed!!.toDouble(speedUnit) }
+                    )
+                    if (mappedValues.values.any { it.gusts != null }) {
+                        series(
+                            x = mappedValues.keys,
+                            y = mappedValues.values.map {
+                                (it.gusts?.takeIf { g -> g > it.speed!! } ?: it.speed!!).toDouble(speedUnit)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -169,7 +197,14 @@ fun DetailsWind(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "wind_chart", contentType = "chart") {
-                WindChart(location, mappedValues, daily, markerVisibilityListener)
+                WindChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    mappedValues = mappedValues,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "wind_chart_unavailable", contentType = "unavailable_chart") {
@@ -281,7 +316,7 @@ private fun WindItem(
 ) {
     val locale = currentLocale()
     val context = LocalContext.current
-    val speedUnit = SettingsManager.getInstance(context).getSpeedUnit(context)
+    val speedUnit = remember(context) { SettingsManager.getInstance(context).getSpeedUnit(context) }
 
     // Pre-compute semantic strings to avoid @Composable calls in clearAndSetSemantics lambdas
     val speedContentDesc = wind?.speed?.let { speed ->
@@ -350,9 +385,11 @@ private fun WindItem(
 @Composable
 private fun WindChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Wind>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val locale = currentLocale()
     val context = LocalContext.current
@@ -370,27 +407,6 @@ private fun WindChart(
     }
     val iconColor = MaterialTheme.colorScheme.onSurface
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues, speedUnit) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.speed!!.toDouble(speedUnit) }
-                )
-                if (mappedValues.values.any { it.gusts != null }) {
-                    series(
-                        x = mappedValues.keys,
-                        y = mappedValues.values.map {
-                            (it.gusts?.takeIf { g -> g > it.speed!! } ?: it.speed!!).toDouble(speedUnit)
-                        }
-                    )
-                }
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale, speedUnit) {
         CartesianValueFormatter { _, value, _ ->
@@ -502,9 +518,18 @@ private fun WindChart(
         },
         trendHorizontalLines = trendHorizontalLines,
         endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
+
+@Immutable
+private data class WindScaleRow(
+    val color: Int,
+    val indexText: String,
+    val strengthText: String,
+    val rangeText: String,
+)
 
 // TODO: Accessibility
 @Composable
@@ -513,18 +538,54 @@ fun WindScale(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-    val settings = SettingsManager.getInstance(context)
-    val speedUnit = settings.getSpeedUnit(context).let {
-        if (it == SpeedUnit.BEAUFORT_SCALE) SpeedUnit.getDefaultUnit(locale) else it
+    val settings = remember(context) { SettingsManager.getInstance(context) }
+    val speedUnit = remember(context, locale, settings) {
+        settings.getSpeedUnit(context).let {
+            if (it == SpeedUnit.BEAUFORT_SCALE) SpeedUnit.getDefaultUnit(locale) else it
+        }
     }
 
     // Pre-compute display names to avoid context usage in lambdas
-    val beaufortDisplayName = SpeedUnit.BEAUFORT_SCALE.getDisplayName(context, locale)
-    val speedUnitDisplayName = speedUnit.getDisplayName(
-        context,
-        locale,
-        useMeasureFormat = settings.useMeasureFormat
-    )
+    val beaufortDisplayName = remember(context, locale) {
+        SpeedUnit.BEAUFORT_SCALE.getDisplayName(context, locale)
+    }
+    val speedUnitDisplayName = remember(context, locale, speedUnit, settings) {
+        speedUnit.getDisplayName(
+            context,
+            locale,
+            useMeasureFormat = settings.useMeasureFormat
+        )
+    }
+    val scaleRows = remember(context, locale, speedUnit, settings) {
+        val useNumberFormatter = settings.useNumberFormatter
+        val useMeasureFormat = settings.useMeasureFormat
+        (0..12).map { index ->
+            val beaufort = index.beaufort
+            val nextBeaufort = if (index < 12) (index + 1).beaufort else null
+            val startingValueFormatted = beaufort.formatValue(
+                unit = speedUnit,
+                locale = locale,
+                useNumberFormatter = useNumberFormatter,
+                useMeasureFormat = useMeasureFormat
+            )
+            val endingValueFormatted = nextBeaufort?.let {
+                " – ${
+                    it.toDouble(speedUnit).minus(0.1).toSpeed(speedUnit).formatValue(
+                        unit = speedUnit,
+                        locale = locale,
+                        useNumberFormatter = useNumberFormatter,
+                        useMeasureFormat = useMeasureFormat
+                    )
+                }"
+            } ?: "+"
+            WindScaleRow(
+                color = beaufort.getBeaufortScaleColor(context),
+                indexText = index.format(decimals = 0, locale = locale),
+                strengthText = beaufort.getBeaufortScaleStrength(context)!!,
+                rangeText = "$startingValueFormatted$endingValueFormatted"
+            )
+        }
+    }
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -559,27 +620,7 @@ fun WindScale(
                     modifier = Modifier.weight(1.5f)
                 )
             }
-            (0..12).forEach { index ->
-                val beaufort = index.beaufort
-                val nextBeaufort = if (index < 12) (index + 1).beaufort else null
-
-                // Pre-compute formatters for this index (inline, not in remember)
-                val startingValueFormatted = beaufort.formatValue(
-                    unit = speedUnit,
-                    locale = locale,
-                    useNumberFormatter = settings.useNumberFormatter,
-                    useMeasureFormat = settings.useMeasureFormat
-                )
-                val endingValueFormatted = nextBeaufort?.let {
-                    " – ${
-                        it.toDouble(speedUnit).minus(0.1).toSpeed(speedUnit).formatValue(
-                            unit = speedUnit,
-                            locale = locale,
-                            useNumberFormatter = settings.useNumberFormatter,
-                            useMeasureFormat = settings.useMeasureFormat
-                        )
-                    }"
-                } ?: "+"
+            scaleRows.forEach { row ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
@@ -597,18 +638,18 @@ fun WindScale(
                                 .size(dimensionResource(R.dimen.material_icon_size)),
                             painter = painterResource(R.drawable.ic_circle),
                             contentDescription = null,
-                            tint = Color(index.beaufort.getBeaufortScaleColorCompose(locale))
+                            tint = Color(row.color)
                         )
                         Text(
-                            text = index.format(decimals = 0, locale = locale)
+                            text = row.indexText
                         )
                     }
                     Text(
-                        text = index.beaufort.getBeaufortScaleStrengthCompose(locale)!!,
+                        text = row.strengthText,
                         modifier = Modifier.weight(1.5f)
                     )
                     Text(
-                        text = "$startingValueFormatted$endingValueFormatted",
+                        text = row.rangeText,
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1.5f)
                     )

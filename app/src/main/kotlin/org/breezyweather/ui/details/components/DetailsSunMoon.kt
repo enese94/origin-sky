@@ -16,6 +16,7 @@
 
 package org.breezyweather.ui.details.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -33,12 +34,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.OriginTheme
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
@@ -49,7 +53,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import breezyweather.domain.location.model.Location
 import breezyweather.domain.weather.model.Astro
@@ -78,7 +81,6 @@ import org.breezyweather.common.extensions.toTimezoneSpecificHour
 import org.breezyweather.domain.weather.model.getDescription
 import org.breezyweather.ui.common.charts.compose.EphemerisChart
 import org.breezyweather.ui.common.widgets.Material3ExpressiveCardListItem
-import org.breezyweather.ui.common.widgets.astro.MoonPhaseView
 import org.breezyweather.ui.common.widgets.defaultCardListItemElevation
 import org.breezyweather.ui.theme.weatherView.materialWeatherView.WeatherThemeColors
 import org.breezyweather.unit.formatting.UnitWidth
@@ -87,6 +89,8 @@ import org.shredzone.commons.suncalc.MoonPosition
 import org.shredzone.commons.suncalc.SunPosition
 import java.util.Calendar
 import java.util.Date
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.time.DurationUnit
 
 @Composable
@@ -98,6 +102,47 @@ fun DetailsSunMoon(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val hasAstroChart = today.sun?.isValid == true || today.moon?.isValid == true
+    val startingDate = remember(today, location.timeZone) {
+        today.date.toTimezoneSpecificHour(location.timeZone)
+    }
+    val endingDate = remember(today, location.timeZone) {
+        today.date.toCalendarWithTimeZone(location.timeZone).apply {
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.time.toTimezoneSpecificHour(location.timeZone, 0)
+    }
+    val hasMoonSeries = remember(moonTimes) {
+        moonTimes.any { it.riseDate != null } && moonTimes.any { it.setDate != null }
+    }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+
+    LaunchedEffect(hasAstroChart, today, sunTimes, moonTimes, location) {
+        if (hasAstroChart) {
+            val (mappedSunValues, mappedMoonValues) = withContext(Dispatchers.Default) {
+                val sun = getMappedAstroValues(location, sunTimes, isSun = true, startingDate, endingDate)
+                val moon = getMappedAstroValues(location, moonTimes, isSun = false, startingDate, endingDate)
+                sun to moon
+            }
+            modelProducer.runTransaction {
+                lineModel {
+                    if (mappedMoonValues.isNotEmpty()) {
+                        series(
+                            x = mappedMoonValues.keys,
+                            y = mappedMoonValues.values
+                        )
+                    }
+                    if (mappedSunValues.isNotEmpty()) {
+                        series(
+                            x = mappedSunValues.keys,
+                            y = mappedSunValues.values
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
@@ -111,9 +156,16 @@ fun DetailsSunMoon(
             bottom = dimensionResource(R.dimen.small_margin) + bottomContentPadding
         )
     ) {
-        if (today.sun?.isValid == true || today.moon?.isValid == true) {
+        if (hasAstroChart) {
             item(key = "ephemeris_chart", contentType = "chart") {
-                EphemerisChart(location, today, sunTimes, moonTimes)
+                EphemerisChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    startingDate = startingDate,
+                    endingDate = endingDate,
+                    hasMoonSeries = hasMoonSeries,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         }
         item(key = "ephemeris_card", contentType = "ephemeris_card") {
@@ -169,50 +221,14 @@ fun DetailsSunMoon(
 @Composable
 fun EphemerisChart(
     location: Location,
-    today: Daily,
-    sunTimes: ImmutableList<Astro>,
-    moonTimes: ImmutableList<Astro>,
+    modelProducer: CartesianChartModelProducer,
+    startingDate: Date,
+    endingDate: Date,
+    hasMoonSeries: Boolean,
+    animateIn: Boolean = true,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
-
-    val startingDate = remember(today, location.timeZone) {
-        today.date.toTimezoneSpecificHour(location.timeZone)
-    }
-    val endingDate = remember(today, location.timeZone) {
-        today.date.toCalendarWithTimeZone(location.timeZone).apply {
-            add(Calendar.DAY_OF_MONTH, 1)
-        }.time.toTimezoneSpecificHour(location.timeZone, 0)
-    }
-    val hasMoonSeries = remember(moonTimes) {
-        moonTimes.any { it.riseDate != null } && moonTimes.any { it.setDate != null }
-    }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(today, sunTimes, moonTimes, location) {
-        val (mappedSunValues, mappedMoonValues) = withContext(Dispatchers.Default) {
-            val sun = getMappedAstroValues(location, sunTimes, isSun = true, startingDate, endingDate)
-            val moon = getMappedAstroValues(location, moonTimes, isSun = false, startingDate, endingDate)
-            sun to moon
-        }
-        modelProducer.runTransaction {
-            lineModel {
-                if (mappedMoonValues.isNotEmpty()) {
-                    series(
-                        x = mappedMoonValues.keys,
-                        y = mappedMoonValues.values
-                    )
-                }
-                if (mappedSunValues.isNotEmpty()) {
-                    series(
-                        x = mappedSunValues.keys,
-                        y = mappedSunValues.values
-                    )
-                }
-            }
-        }
-    }
 
     val endAxisValueFormatter = remember(context, locale) {
         CartesianValueFormatter { _, value, _ ->
@@ -239,12 +255,13 @@ fun EphemerisChart(
     }
 
     EphemerisChart(
-        location,
-        modelProducer,
-        endAxisValueFormatter,
+        location = location,
+        modelProducer = modelProducer,
+        endAxisValueFormatter = endAxisValueFormatter,
         lineColors = lineColors,
         startingDate = startingDate.time,
-        endingDate = endingDate.time
+        endingDate = endingDate.time,
+        animateIn = animateIn
     )
 }
 
@@ -616,7 +633,6 @@ fun DailyMoonPhase(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val locale = currentLocale()
     val isOrigin = LocalIsOriginAtmosphericSurface.current
     val itemColors = if (isOrigin) {
         ListItemDefaults.colors(
@@ -626,26 +642,138 @@ fun DailyMoonPhase(
     } else {
         ListItemDefaults.colors()
     }
+    val lightColor = remember(context) {
+        Color(ContextCompat.getColor(context, R.color.colorTextLight2nd))
+    }
+    val darkColor = remember(context) {
+        Color(ContextCompat.getColor(context, R.color.colorTextDark2nd))
+    }
+    val strokeColor = remember(context) {
+        Color(context.getThemeColor(R.attr.colorBodyText))
+    }
+    val description = remember(moonPhase, context) {
+        moonPhase.getDescription(context) ?: ""
+    }
+    val surfaceAngle = remember(moonPhase.angle) {
+        val raw = moonPhase.angle!!.toFloat()
+        if (raw >= 360f) raw % 360f else raw
+    }
     ListItem(
         colors = itemColors,
         leadingContent = {
-            AndroidView(
-                modifier = Modifier.size(dimensionResource(R.dimen.material_icon_size)),
-                factory = {
-                    MoonPhaseView(context).apply {
-                        setSurfaceAngle(moonPhase.angle!!.toFloat())
-                        setColor(
-                            ContextCompat.getColor(context, R.color.colorTextLight2nd),
-                            ContextCompat.getColor(context, R.color.colorTextDark2nd),
-                            context.getThemeColor(R.attr.colorBodyText)
+            Canvas(
+                modifier = Modifier.size(dimensionResource(R.dimen.material_icon_size))
+            ) {
+                val pad = 4.dp.toPx().toInt().toFloat()
+                val lineWidth = 1.dp.toPx()
+                val left = pad
+                val top = pad
+                val bgWidth = (size.width - pad * 2f).coerceAtLeast(0f)
+                val bgHeight = (size.height - pad * 2f).coerceAtLeast(0f)
+                val centerX = left + bgWidth / 2f
+                val centerY = top + bgHeight / 2f
+                val radius = bgWidth / 2f
+                val bgTopLeft = Offset(left, top)
+                val bgSize = Size(bgWidth, bgHeight)
+                val center = Offset(centerX, centerY)
+
+                when {
+                    surfaceAngle == 0f -> {
+                        drawCircle(color = darkColor, radius = radius, center = center)
+                    }
+                    surfaceAngle < 90f -> {
+                        drawCircle(color = lightColor, radius = radius, center = center)
+                        drawArc(darkColor, 90f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                        val halfWidth = (radius * cos(Math.toRadians(surfaceAngle.toDouble()))).toFloat()
+                        drawArc(
+                            darkColor,
+                            270f,
+                            180f,
+                            true,
+                            topLeft = Offset(centerX - halfWidth, top),
+                            size = Size(halfWidth * 2f, bgHeight)
+                        )
+                    }
+                    surfaceAngle == 90f -> {
+                        drawCircle(color = darkColor, radius = radius, center = center)
+                        drawArc(lightColor, 270f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                    }
+                    surfaceAngle < 180f -> {
+                        drawCircle(color = darkColor, radius = radius, center = center)
+                        drawArc(lightColor, 270f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                        val halfWidth = (radius * sin(Math.toRadians((surfaceAngle - 90f).toDouble()))).toFloat()
+                        drawArc(
+                            lightColor,
+                            90f,
+                            180f,
+                            true,
+                            topLeft = Offset(centerX - halfWidth, top),
+                            size = Size(halfWidth * 2f, bgHeight)
+                        )
+                    }
+                    surfaceAngle == 180f -> {
+                        drawCircle(color = lightColor, radius = radius, center = center)
+                    }
+                    surfaceAngle < 270f -> {
+                        drawCircle(color = darkColor, radius = radius, center = center)
+                        drawArc(lightColor, 90f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                        val halfWidth = (radius * cos(Math.toRadians((surfaceAngle - 180f).toDouble()))).toFloat()
+                        drawArc(
+                            lightColor,
+                            270f,
+                            180f,
+                            true,
+                            topLeft = Offset(centerX - halfWidth, top),
+                            size = Size(halfWidth * 2f, bgHeight)
+                        )
+                    }
+                    surfaceAngle == 270f -> {
+                        drawCircle(color = darkColor, radius = radius, center = center)
+                        drawArc(lightColor, 90f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                    }
+                    else -> {
+                        drawCircle(color = lightColor, radius = radius, center = center)
+                        drawArc(darkColor, 270f, 180f, true, topLeft = bgTopLeft, size = bgSize)
+                        val halfWidth = (radius * cos(Math.toRadians((360f - surfaceAngle).toDouble()))).toFloat()
+                        drawArc(
+                            darkColor,
+                            90f,
+                            180f,
+                            true,
+                            topLeft = Offset(centerX - halfWidth, top),
+                            size = Size(halfWidth * 2f, bgHeight)
                         )
                     }
                 }
-            )
+
+                if (surfaceAngle < 90f || surfaceAngle > 270f) {
+                    drawLine(
+                        color = darkColor,
+                        start = Offset(centerX, top),
+                        end = Offset(centerX, top + bgHeight),
+                        strokeWidth = lineWidth,
+                        cap = StrokeCap.Round
+                    )
+                } else if (surfaceAngle > 90f && surfaceAngle < 270f) {
+                    drawLine(
+                        color = lightColor,
+                        start = Offset(centerX, top),
+                        end = Offset(centerX, top + bgHeight),
+                        strokeWidth = lineWidth,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCircle(
+                    color = strokeColor,
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = lineWidth, cap = StrokeCap.Round)
+                )
+            }
         },
         headlineContent = {
             Text(
-                text = moonPhase.getDescription(context) ?: "",
+                text = description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

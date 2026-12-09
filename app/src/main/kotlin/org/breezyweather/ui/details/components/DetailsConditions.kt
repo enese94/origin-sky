@@ -112,6 +112,7 @@ import org.breezyweather.domain.settings.SettingsManager
 import org.breezyweather.ui.common.charts.compose.BreezyLineChart
 import org.breezyweather.ui.common.charts.compose.IconCartesianMarker
 import org.breezyweather.ui.common.widgets.AnimatableIconView
+import org.breezyweather.ui.theme.originos.LocalIsOriginAtmosphericSurface
 import org.breezyweather.ui.theme.originos.originBottomGestureEdgeFade
 import org.breezyweather.ui.theme.resource.ResourceHelper
 import org.breezyweather.ui.theme.resource.ResourcesProviderFactory
@@ -215,10 +216,111 @@ fun DetailsConditions(
 
     val tooltipState = rememberTooltipState(isPersistent = true)
     val coroutineScope = rememberCoroutineScope()
-    val heatingPrefix = stringResource(R.string.temperature_degree_day_heating) +
-        stringResource(R.string.colon_separator)
-    val coolingPrefix = stringResource(R.string.temperature_degree_day_cooling) +
-        stringResource(R.string.colon_separator)
+    val showRealTemp = selectedChart != DetailScreen.TAG_FEELS_LIKE
+
+    val tempModelProducer = remember { CartesianChartModelProducer() }
+    val tempChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues, showRealTemp, temperatureUnit) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            tempModelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map {
+                            if (showRealTemp) {
+                                it.temperature!!.temperature!!
+                            } else {
+                                it.temperature!!.feelsLikeTemperature!!
+                            }.toDouble(temperatureUnit)
+                        }
+                    )
+                    if (!showRealTemp) {
+                        series(
+                            x = mappedValues.keys,
+                            y = mappedValues.values.map {
+                                it.temperature!!.temperature!!.toDouble(temperatureUnit)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val probModelProducer = remember { CartesianChartModelProducer() }
+    val probChartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedProbabilityValues) {
+        if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            probModelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedProbabilityValues.keys,
+                        y = mappedProbabilityValues.values.map { it.inPercent }
+                    )
+                }
+            }
+        }
+    }
+
+    val daytimeLabel = stringResource(R.string.daytime)
+    val nighttimeLabel = stringResource(R.string.nighttime)
+    val colonSeparator = stringResource(R.string.colon_separator)
+    val hasDailySummary = (daily.day?.weatherSummary != null && daily.day!!.weatherText != daily.day!!.weatherSummary) ||
+        (daily.night?.weatherSummary != null && daily.night!!.weatherText != daily.night!!.weatherSummary)
+    val dailySummaryText = remember(hasDailySummary, daily.day?.weatherSummary, daily.night?.weatherSummary, daytimeLabel, nighttimeLabel, colonSeparator) {
+        if (!hasDailySummary) {
+            ""
+        } else {
+            buildString {
+                if (daily.day?.weatherSummary == daily.night?.weatherSummary) {
+                    append(daily.day!!.weatherSummary!!)
+                } else {
+                    daily.day?.weatherSummary?.let {
+                        append(daytimeLabel)
+                        append(colonSeparator)
+                        append(it)
+                    }
+                    daily.night?.weatherSummary?.let {
+                        if (it.isNotEmpty()) append("\n")
+                        append(nighttimeLabel)
+                        append(colonSeparator)
+                        append(it)
+                    }
+                }
+            }
+        }
+    }
+
+    val heatingPrefix = stringResource(R.string.temperature_degree_day_heating) + colonSeparator
+    val coolingPrefix = stringResource(R.string.temperature_degree_day_cooling) + colonSeparator
+    val heatingSupportingText = remember(daily.degreeDay?.heating, temperatureUnit, context) {
+        daily.degreeDay?.heating?.takeIf { it.value > 0 }
+            ?.toDoubleDeviation(temperatureUnit)
+            ?.toTemperature(temperatureUnit)
+            ?.formatMeasure(context, temperatureUnit)
+    }
+    val heatingContentDesc = remember(daily.degreeDay?.heating, temperatureUnit, heatingPrefix, context) {
+        daily.degreeDay?.heating?.takeIf { it.value > 0 }?.let {
+            heatingPrefix +
+                it.toDoubleDeviation(temperatureUnit)
+                    .toTemperature(temperatureUnit)
+                    .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+        }
+    }
+    val coolingSupportingText = remember(daily.degreeDay?.cooling, temperatureUnit, context) {
+        daily.degreeDay?.cooling?.takeIf { it.value > 0 }
+            ?.toDoubleDeviation(temperatureUnit)
+            ?.toTemperature(temperatureUnit)
+            ?.formatMeasure(context, temperatureUnit)
+    }
+    val coolingContentDesc = remember(daily.degreeDay?.cooling, temperatureUnit, coolingPrefix, context) {
+        daily.degreeDay?.cooling?.takeIf { it.value > 0 }?.let {
+            coolingPrefix +
+                it.toDoubleDeviation(temperatureUnit)
+                    .toTemperature(temperatureUnit)
+                    .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -249,13 +351,15 @@ fun DetailsConditions(
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "temp_chart", contentType = "chart") {
                 TemperatureChart(
-                    location,
-                    mappedValues,
-                    selectedChart != DetailScreen.TAG_FEELS_LIKE,
-                    normals,
-                    daily,
-                    temperatureUnit,
-                    markerVisibilityListener
+                    location = location,
+                    modelProducer = tempModelProducer,
+                    mappedValues = mappedValues,
+                    showRealTemp = showRealTemp,
+                    normals = normals,
+                    daily = daily,
+                    temperatureUnit = temperatureUnit,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(tempChartAnimTracker)
                 )
             }
         } else {
@@ -279,9 +383,7 @@ fun DetailsConditions(
             )
         }
         // TODO: Short explanation
-        if ((daily.day?.weatherSummary != null && daily.day!!.weatherText != daily.day!!.weatherSummary) ||
-            (daily.night?.weatherSummary != null && daily.night!!.weatherText != daily.night!!.weatherSummary)
-        ) {
+        if (hasDailySummary) {
             item(key = "summary_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
@@ -289,47 +391,15 @@ fun DetailsConditions(
                 DetailsSectionHeader(stringResource(R.string.daily_summary))
             }
             item(key = "summary_card", contentType = "card_text") {
-                DetailsCardText(
-                    buildString {
-                        if (daily.day?.weatherSummary == daily.night?.weatherSummary) {
-                            append(daily.day!!.weatherSummary!!)
-                        } else {
-                            daily.day?.weatherSummary?.let {
-                                append(stringResource(R.string.daytime))
-                                append(stringResource(R.string.colon_separator))
-                                append(it)
-                            }
-                            daily.night?.weatherSummary?.let {
-                                if (it.isNotEmpty()) append("\n")
-                                append(stringResource(R.string.nighttime))
-                                append(stringResource(R.string.colon_separator))
-                                append(it)
-                            }
-                        }
-                    }
-                )
+                DetailsCardText(dailySummaryText)
             }
         }
         // TODO: Make a better design for degree day
         if (daily.degreeDay?.isValid == true) {
-            // Pre-compute degree day content descriptions to avoid composable calls in clearAndSetSemantics
-            val heatingContentDesc = daily.degreeDay?.heating?.let {
-                heatingPrefix +
-                    it.toDoubleDeviation(temperatureUnit)
-                        .toTemperature(temperatureUnit)
-                        .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
-            }
-            val coolingContentDesc = daily.degreeDay?.cooling?.let {
-                coolingPrefix +
-                    it.toDoubleDeviation(temperatureUnit)
-                        .toTemperature(temperatureUnit)
-                        .formatMeasure(context, temperatureUnit, unitWidth = UnitWidth.LONG)
-            }
-
             item(key = "degree_day_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.small_margin)))
             }
-            if ((daily.degreeDay?.heating?.value ?: 0) > 0) {
+            if (heatingSupportingText != null) {
                 item(key = "degree_day_heating", contentType = "degree_day") {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -342,9 +412,7 @@ fun DetailsConditions(
                     ) {
                         DetailsItem(
                             headlineText = stringResource(R.string.temperature_degree_day_heating),
-                            supportingText = daily.degreeDay!!.heating!!.toDoubleDeviation(temperatureUnit)
-                                .toTemperature(temperatureUnit)
-                                .formatMeasure(LocalContext.current, temperatureUnit),
+                            supportingText = heatingSupportingText,
                             icon = R.drawable.ic_mode_heat,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {}
@@ -360,7 +428,7 @@ fun DetailsConditions(
                         )
                     }
                 }
-            } else if ((daily.degreeDay?.cooling?.value ?: 0) > 0) {
+            } else if (coolingSupportingText != null) {
                 item(key = "degree_day_cooling", contentType = "degree_day") {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -373,9 +441,7 @@ fun DetailsConditions(
                     ) {
                         DetailsItem(
                             headlineText = stringResource(R.string.temperature_degree_day_cooling),
-                            supportingText = daily.degreeDay!!.cooling!!.toDoubleDeviation(temperatureUnit)
-                                .toTemperature(temperatureUnit)
-                                .formatMeasure(LocalContext.current, temperatureUnit),
+                            supportingText = coolingSupportingText,
                             icon = R.drawable.ic_mode_cool,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {}
@@ -421,10 +487,11 @@ fun DetailsConditions(
             if (mappedProbabilityValues.size >= DetailScreen.CHART_MIN_COUNT) {
                 item(key = "prec_prob_chart", contentType = "chart") {
                     PrecipitationProbabilityChart(
-                        location,
-                        mappedProbabilityValues,
-                        daily,
-                        probabilityMarkerVisibilityListener
+                        location = location,
+                        modelProducer = probModelProducer,
+                        daily = daily,
+                        markerVisibilityListener = probabilityMarkerVisibilityListener,
+                        animateIn = consumeChartAnimateIn(probChartAnimTracker)
                     )
                 }
             } else {
@@ -774,9 +841,10 @@ fun WeatherCondition(
         modifier = modifier.fillMaxWidth()
     ) {
         if (weatherCode != null) {
+            val isOrigin = LocalIsOriginAtmosphericSurface.current
             val iconProviderKey = remember(context) { SettingsManager.getInstance(context).iconProvider }
             val provider = remember(iconProviderKey) { ResourcesProviderFactory.newInstance }
-            if (animated) {
+            if (animated && !isOrigin) {
                 AndroidView(
                     factory = {
                         AnimatableIconView(context).apply {
@@ -837,12 +905,14 @@ fun WeatherCondition(
 @Composable
 private fun TemperatureChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, Hourly>,
     showRealTemp: Boolean,
     normals: Normals?,
     daily: Daily,
     temperatureUnit: TemperatureUnit,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val locale = currentLocale()
     val normalShortLabel = stringResource(R.string.temperature_normal_short)
@@ -879,33 +949,7 @@ private fun TemperatureChart(
         }.deciCelsius.toDouble(temperatureUnit).roundUpToNearestMultiplier(step)
     }
 
-    val modelProducer = remember { CartesianChartModelProducer() }
     val iconSizePx = with(LocalDensity.current) { IconCartesianMarker.DEFAULT_ICON_SIZE.roundToPx() }
-
-    LaunchedEffect(mappedValues, showRealTemp, temperatureUnit) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map {
-                        if (showRealTemp) {
-                            it.temperature!!.temperature!!
-                        } else {
-                            it.temperature!!.feelsLikeTemperature!!
-                        }.toDouble(temperatureUnit)
-                    }
-                )
-                if (!showRealTemp) {
-                    series(
-                        x = mappedValues.keys,
-                        y = mappedValues.values.map {
-                            it.temperature!!.temperature!!.toDouble(temperatureUnit)
-                        }
-                    )
-                }
-            }
-        }
-    }
 
     // Pre-compute formatter - use non-composable formatMeasure to avoid @Composable calls in remember blocks
     val endAxisValueFormatter = remember(context, locale, temperatureUnit) {
@@ -974,6 +1018,7 @@ private fun TemperatureChart(
         trendHorizontalLines = trendHorizontalLines,
         minY = minY,
         endAxisItemPlacer = remember(step) { VerticalAxis.ItemPlacer.step({ step }) },
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }

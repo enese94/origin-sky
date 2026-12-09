@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +131,20 @@ fun DetailsUV(
             }
         }
     }
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val chartAnimTracker = rememberChartAnimationTracker()
+    LaunchedEffect(mappedValues) {
+        if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
+            modelProducer.runTransaction {
+                lineModel {
+                    series(
+                        x = mappedValues.keys,
+                        y = mappedValues.values.map { it.index ?: 0 }
+                    )
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -152,7 +167,14 @@ fun DetailsUV(
         }
         if (mappedValues.size >= DetailScreen.CHART_MIN_COUNT) {
             item(key = "uv_chart", contentType = "chart") {
-                UVChart(location, mappedValues, daily, markerVisibilityListener)
+                UVChart(
+                    location = location,
+                    modelProducer = modelProducer,
+                    mappedValues = mappedValues,
+                    daily = daily,
+                    markerVisibilityListener = markerVisibilityListener,
+                    animateIn = consumeChartAnimateIn(chartAnimTracker)
+                )
             }
         } else {
             item(key = "uv_chart_unavailable", contentType = "unavailable_chart") {
@@ -265,9 +287,11 @@ private fun UVItem(
 @Composable
 private fun UVChart(
     location: Location,
+    modelProducer: CartesianChartModelProducer,
     mappedValues: ImmutableMap<Long, UV>,
     daily: Daily,
     markerVisibilityListener: CartesianMarkerVisibilityListener,
+    animateIn: Boolean,
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
@@ -284,19 +308,6 @@ private fun UVChart(
             // TODO: Make this a const:
             (mappedValues.values.maxOfOrNull { it.index ?: 0.0 } ?: 0.0).roundToInt().plus(1.0)
         )
-    }
-
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(mappedValues) {
-        modelProducer.runTransaction {
-            lineModel {
-                series(
-                    x = mappedValues.keys,
-                    y = mappedValues.values.map { it.index ?: 0 }
-                )
-            }
-        }
     }
 
     val endAxisValueFormatter = remember(locale) {
@@ -340,9 +351,17 @@ private fun UVChart(
         topAxisValueFormatter = topAxisValueFormatter,
         trendHorizontalLines = trendHorizontalLines,
         endAxisItemPlacer = remember { VerticalAxis.ItemPlacer.step({ 1.0 }) }, // Every rounded UVI
-        markerVisibilityListener = markerVisibilityListener
+        markerVisibilityListener = markerVisibilityListener,
+        animateIn = animateIn
     )
 }
+
+@Immutable
+private data class UVScaleRow(
+    val color: Int,
+    val level: String,
+    val rangeText: String,
+)
 
 // TODO: Accessibility
 @Composable
@@ -351,6 +370,19 @@ fun UVScale(
 ) {
     val context = LocalContext.current
     val locale = currentLocale()
+    val scaleRows = remember(context, locale) {
+        UV.uvThresholds.mapIndexed { index, startingValue ->
+            val endingValue = UV.uvThresholds.getOrElse(index + 1) { null }
+                ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
+                ?: "+"
+            val uv = UV(index = startingValue.toDouble())
+            UVScaleRow(
+                color = uv.getUVColor(context),
+                level = uv.getLevel(context)!!,
+                rangeText = "${startingValue.format(decimals = 0, locale = locale)}$endingValue"
+            )
+        }
+    }
 
     Material3ExpressiveCardListItem(
         modifier = modifier,
@@ -380,11 +412,7 @@ fun UVScale(
                     modifier = Modifier.weight(1f)
                 )
             }
-            UV.uvThresholds.forEachIndexed { index, startingValue ->
-                val endingValue = UV.uvThresholds.getOrElse(index + 1) { null }
-                    ?.let { " – ${(it - 1).format(decimals = 0, locale = locale)}" }
-                    ?: "+"
-                val uv = UV(index = startingValue.toDouble())
+            scaleRows.forEach { row ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_margin)),
@@ -402,14 +430,14 @@ fun UVScale(
                                 .size(dimensionResource(R.dimen.material_icon_size)),
                             painter = painterResource(R.drawable.ic_circle),
                             contentDescription = null,
-                            tint = Color(uv.getUVColor(context))
+                            tint = Color(row.color)
                         )
                         Text(
-                            text = uv.getLevel(context)!!
+                            text = row.level
                         )
                     }
                     Text(
-                        "${startingValue.format(decimals = 0, locale = locale)}$endingValue",
+                        row.rangeText,
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1f)
                     )
